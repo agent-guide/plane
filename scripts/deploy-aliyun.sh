@@ -198,3 +198,8 @@ ok "探活全过"
 step 6 "部署完成"
 echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 'plane|airflow|redis|url-mcp|doc-mcp|platform-tools')"
 echo "  下一步（runbook §七 8-14）: 平台链注册 → 发布流程验证 → 端到端验收"
+# 镜像卫生：清旧 tag（每部署一新 tag，不清则 615MB×N 吃盘——11-29 实证 16 个历史 tag）
+podman images --format "{{.Repository}}:{{.Tag}}" | grep -E "^localhost/plane-" | grep -v ":$COMMIT$" \
+  | xargs -r podman rmi >/dev/null 2>&1 || true
+podman image prune -f >/dev/null 2>&1 || true
+ok "旧镜像已清（保留 $COMMIT）"
