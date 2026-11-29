@@ -122,10 +122,15 @@ podman run --rm --network agw-net \
   --secret plane-secret-key,type=env,target=SECRET_KEY \
   "localhost/plane-api:$COMMIT" python manage.py register_instance "deploy-$(hostname)-$COMMIT" \
   | tail -1 || true
-# 校验断言 is_activated:true（仅查 HTTP 200 不成立——未注册同样 200，11-28 实证）
-curl -s http://127.0.0.1:18101/api/instances/ | grep -q '"is_activated": *true' \
-  || fail "实例未注册成功（API 仍返回 is_activated:false）"
-ok "实例已注册（API 复核 is_activated:true）"
+# 清 /api/instances/ 的 2h API 缓存（注册前状态会被钉住，god-mode/校验同吃假数据——
+# 11-29 实证"已注册但 API 报 false"即此缓存作祟）
+for _k in $(podman exec plane-redis redis-cli --scan --pattern '*api/instances*'); do
+  podman exec plane-redis redis-cli DEL "$_k" >/dev/null
+done
+# 校验用绕缓存参数 + 断言 is_activated:true（裸路径吃缓存、HTTP 200 不分注册态）
+curl -s "http://127.0.0.1:18101/api/instances/?bust=1" | grep -q '"is_activated": *true' \
+  || fail "实例未注册成功（绕缓存仍 false）"
+ok "实例已注册（缓存已清 + 绕缓存复核通过）"
 # Airflow 前置：pg 建 airflow 库+账号（幂等；密码=secret plane-airflow-db-pass）
 # 读 secret 的可靠姿势：借一次性容器 cat 文件（inspect --format SecretData
 # 在部分 podman 版本返回空——2026-11-28 实证建出过空密码账号）
