@@ -127,10 +127,12 @@ podman run --rm --network agw-net \
 for _k in $(podman exec plane-redis redis-cli --scan --pattern '*api/instances*'); do
   podman exec plane-redis redis-cli DEL "$_k" >/dev/null
 done
-# 校验用绕缓存参数 + 断言 is_activated:true（裸路径吃缓存、HTTP 200 不分注册态）
-curl -s "http://127.0.0.1:18101/api/instances/?bust=1" | grep -q '"is_activated": *true' \
-  || fail "实例未注册成功（绕缓存仍 false）"
-ok "实例已注册（缓存已清 + 绕缓存复核通过）"
+# 校验判据=响应含 config 对象（3.3.2 实证：注册成功响应为 {"config":{...}}，
+# 无 is_activated 字段——未注册才是 {"is_activated":false} 简化形；此前 grep
+# 不存在的字段致校验恒假）
+curl -s "http://127.0.0.1:18101/api/instances/?bust=1" | grep -q '"config"' \
+  || fail "实例未注册成功（响应无 config 对象）"
+ok "实例已注册（响应含 config，判据修正版复核通过）"
 # Airflow 前置：pg 建 airflow 库+账号（幂等；密码=secret plane-airflow-db-pass）
 # 读 secret 的可靠姿势：借一次性容器 cat 文件（inspect --format SecretData
 # 在部分 podman 版本返回空——2026-11-28 实证建出过空密码账号）
