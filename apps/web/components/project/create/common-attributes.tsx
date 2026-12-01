@@ -58,8 +58,8 @@ function ProjectCommonAttributes(props: Props) {
     handleFormOnChange?.();
   };
   return (
-    <div className="grid grid-cols-1 gap-x-2 gap-y-3 md:grid-cols-4">
-      <div className="md:col-span-3">
+    <div className="grid grid-cols-1 gap-y-4">
+      <div>
         <Controller
           control={control}
           name="name"
@@ -71,8 +71,7 @@ function ProjectCommonAttributes(props: Props) {
             },
           }}
           render={({ field: { value, onChange } }) => (
-            <InputField
-              size="lg"
+            <InputField size="2xl"
               orientation="vertical"
               error={errors?.name?.message}
               id="name"
@@ -106,8 +105,7 @@ function ProjectCommonAttributes(props: Props) {
             },
           }}
           render={({ field: { value, onChange } }) => (
-            <InputField
-              size="lg"
+            <InputField size="2xl"
               orientation="vertical"
               error={errors?.identifier?.message}
               id="identifier"
@@ -139,7 +137,7 @@ function ProjectCommonAttributes(props: Props) {
           )}
         />
       </div>
-      <div className="md:col-span-4">
+      <div>
         <Controller
           name="description"
           control={control}

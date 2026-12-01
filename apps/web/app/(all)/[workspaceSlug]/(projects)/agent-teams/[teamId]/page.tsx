@@ -16,7 +16,7 @@ import { useParams } from "react-router";
 import { TeamStatusIcon } from "@/components/agent-teams/team-status";
 import { useTranslation } from "@plane/i18n";
 import { controlStateLabel } from "@/services/agent-teams/state-view";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EmptyStateDetailed } from "@/plane-compat/empty-state";
 import { ContentWrapper, ERowVariant, Table } from "@/core/ui-compat";
 import type { TTableColumn } from "@/core/ui-compat";
@@ -413,10 +413,10 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                                 setActionErrorKey("");
                                 setAddMemberOpen(true);
                               }}
-                            >
-                              <UserPlus className="size-3.5" aria-hidden />
-                              {t("agent_teams_activate_needs_member_cta")}
-                            </PropelButton>
+                            
+  icon={<UserPlus className="size-3.5" aria-hidden />}
+  label={t("agent_teams_activate_needs_member_cta")}
+/>
                           ) : (
                             <PropelButton
                               variant="primary"
@@ -425,10 +425,10 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                               onClick={() =>
                                 void runManageAction(() => orchestrationService.activateTeam(workspaceSlug!, teamId))
                               }
-                            >
-                              <Power className="size-3.5" aria-hidden />
-                              {t("agent_teams_activate")}
-                            </PropelButton>
+                            
+  icon={<Power className="size-3.5" aria-hidden />}
+  label={t("agent_teams_activate")}
+/>
                           )
                         ) : null}
                         <PropelButton
@@ -438,10 +438,10 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                             setActionErrorKey("");
                             setSettingsOpen(true);
                           }}
-                        >
-                          <Settings className="size-3.5" aria-hidden />
-                          {t("agent_teams_settings_title")}
-                        </PropelButton>
+                        
+  icon={<Settings className="size-3.5" aria-hidden />}
+  label={t("agent_teams_settings_title")}
+/>
                         {isAdmin ? (
                           <PropelButton
                             variant="secondary"
@@ -452,10 +452,10 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                                 void runManageAction(() => orchestrationService.archiveTeam(workspaceSlug!, teamId));
                               }
                             }}
-                          >
-                            <Archive className="size-3.5" aria-hidden />
-                            {t("agent_teams_archive")}
-                          </PropelButton>
+                          
+  icon={<Archive className="size-3.5" aria-hidden />}
+  label={t("agent_teams_archive")}
+/>
                         ) : null}
                       </div>
                     ) : null}

@@ -6,20 +6,19 @@
 
 import React from "react";
 // helpers
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 
-type Props = {
+type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   icon: React.ReactNode;
   title: string;
-  disabled?: boolean;
 };
 
+/* 必须透传 rest（含 onClick/disabled）：调用方（附件/链接 ActionButton）用
+   cloneElement 注入点击处理器，旧实现只挑 icon/title/disabled 三样，注入的
+   onClick 被丢弃 → 按钮渲染正常但点击无反应（2026-12-01 修复）。 */
 export function IssueDetailWidgetButton(props: Props) {
-  const { icon, title, disabled = false } = props;
+  const { icon, title, ...rest } = props;
   return (
-    <Button variant={"secondary"} disabled={disabled} size="lg">
-      {icon && icon}
-      <span className="text-body-xs-medium">{title}</span>
-    </Button>
+    <Button variant={"secondary"} size="lg" {...rest} icon={icon ?? undefined} label={title} />
   );
 }

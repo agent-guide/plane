@@ -39,7 +39,7 @@ export const SingleDateFilterValueInput = observer(function SingleDateFilterValu
         onChange(formattedDate);
       }}
       // A pill segment of the condition, like the property and operator segments beside it.
-      className={cn("max-w-none text-body-xs-regular", { "text-placeholder": !conditionValue })}
+      className={cn("rich-filter-value max-w-none text-body-xs-regular", { "text-placeholder": !conditionValue })}
       minDate={config.min}
       maxDate={config.max}
       placeholder={EMPTY_FILTER_PLACEHOLDER_TEXT}

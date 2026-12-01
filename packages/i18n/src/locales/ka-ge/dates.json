@@ -1,0 +1,7 @@
+{
+  "today": "დღეს",
+  "tomorrow": "ხვალ",
+  "overdue_days": "დაგვიანებულია {days} დღით",
+  "due_on": "ვადა {date}",
+  "today_at": "დღეს {time}"
+}

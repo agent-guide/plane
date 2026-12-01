@@ -10,7 +10,7 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, Input, ModalCore } from "@/core/ui-compat";
 import { connectionsService, type TConnectionType } from "@/services/agent-teams/connections.service";
 
@@ -277,16 +277,16 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
         ) : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <Button variant="secondary" size="sm" onClick={close}>
-            {t("cancel")}
-          </Button>
+          <Button variant="secondary" size="sm" onClick={close}
+  label={t("cancel")}
+/>
           <Button
             variant="primary" size="sm" loading={saving}
             disabled={effectiveType === "" || missing.length > 0}
             onClick={() => void submit()}
-          >
-            {t("connections.save")}
-          </Button>
+          
+  label={t("connections.save")}
+/>
         </div>
       </div>
     </ModalCore>

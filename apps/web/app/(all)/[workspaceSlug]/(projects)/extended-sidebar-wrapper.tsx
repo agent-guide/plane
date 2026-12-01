@@ -43,6 +43,8 @@ export const ExtendedSidebarWrapper = observer(function ExtendedSidebarWrapper(p
     <div
       id={excludedElementId}
       ref={extendedSidebarRef}
+      /* data-extended-sidebar：扩展栏样式作用域（与主栏同一套行/字/面规格） */
+      data-extended-sidebar
       className={cn(
         "absolute z-[21] flex h-full transform flex-col border-r border-subtle bg-surface-1 p-4 py-2 shadow-direction-right transition-all duration-300 ease-in-out",
         {

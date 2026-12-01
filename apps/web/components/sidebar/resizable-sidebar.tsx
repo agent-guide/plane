@@ -208,7 +208,7 @@ export function ResizableSidebar({
       <div
         id="main-sidebar"
         className={cn(
-          "z-20 h-full border-r border-subtle bg-surface-1",
+          "z-20 h-full border-r border-[#e9e9eb] bg-[#fafafa]",
           !isResizing && "transition-all duration-300 ease-in-out",
           isCollapsed ? "w-0 translate-x-[-100%] opacity-0" : "translate-x-0 opacity-100",
           isMobile && "absolute z-30",
@@ -227,8 +227,7 @@ export function ResizableSidebar({
       >
         <aside
           className={cn(
-            "group/sidebar relative flex h-full w-full flex-col overflow-hidden bg-surface-1",
-            isAnyExtendedSidebarExpanded && "rounded-none"
+            "group/sidebar relative flex h-full w-full flex-col overflow-hidden bg-[#fafafa]"
           )}
         >
           {children}

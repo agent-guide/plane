@@ -14,9 +14,10 @@ interface LabelProps {
   className?: string;
 }
 
+// 参照（button.css renderLabel）：label 16/700/次级灰、-0.01em
 export function Label({ htmlFor, children, className }: LabelProps) {
   return (
-    <label htmlFor={htmlFor} className={cn("block text-13 font-medium text-primary", className)}>
+    <label htmlFor={htmlFor} className={cn("block text-base font-bold tracking-[-0.01em] text-secondary", className)}>
       {children}
     </label>
   );
@@ -33,10 +34,10 @@ interface FormFieldProps {
 
 export function FormField({ label, htmlFor, children, className, optional = false }: FormFieldProps) {
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
+    <div className={cn("flex flex-col gap-2", className)}>
       <Label htmlFor={htmlFor}>
         {label}
-        {optional && <span className="text-13 text-placeholder"> (optional)</span>}
+        {optional && <span className="text-13 font-normal text-placeholder"> (optional)</span>}
       </Label>
       {children}
     </div>
@@ -54,7 +55,7 @@ export function ValidationMessage({ type, message, className }: ValidationMessag
   return (
     <p
       className={cn(
-        "text-13",
+        "text-12",
         {
           "text-danger-primary": type === "error",
           "text-success-primary": type === "success",

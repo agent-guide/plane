@@ -65,7 +65,13 @@ export const UserMenuRoot = observer(function UserMenuRoot() {
               variant="ghost"
               size="md"
               aria-label={t("aria_labels.projects_sidebar.open_user_menu")}
-              render={<button type="button" className="data-popup-open:bg-layer-transparent-active" />}
+              render={
+            <button
+              type="button"
+              title={t("aria_labels.projects_sidebar.open_user_menu")}
+              className="flex size-10 items-center justify-center rounded-[11px] text-[#52525b] transition-colors duration-150 hover:bg-black/[.055] hover:text-[#3f3f46] data-popup-open:bg-black/[.055]"
+            />
+          }
             >
               <Avatar
                 alt={currentUser?.display_name}

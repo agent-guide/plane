@@ -50,7 +50,7 @@ export const IssueProjectSelect = observer(function IssueProjectSelect(props: TI
             handleFormChange();
           }}
           multiple={false}
-          variant="pill-md"
+          variant="select-2xl"
           filterOption={(id) => allowedProjectIds.includes(id)}
           tabIndex={getIndex("project_id")}
           disabled={disabled}

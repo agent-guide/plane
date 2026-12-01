@@ -1,0 +1,7 @@
+{
+  "today": "Hôm nay",
+  "tomorrow": "Ngày mai",
+  "overdue_days": "Trễ {days} ngày",
+  "due_on": "Hạn {date}",
+  "today_at": "Hôm nay {time}"
+}

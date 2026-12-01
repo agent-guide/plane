@@ -37,7 +37,7 @@ function ProjectCreateButtons(props: Props) {
     <DialogActions>
       <Button
         variant="secondary"
-        size="md"
+        size="lg"
         stretch="auto"
         label={t("common.cancel")}
         onClick={handleClose}
@@ -45,7 +45,7 @@ function ProjectCreateButtons(props: Props) {
       />
       <Button
         variant="primary"
-        size="md"
+        size="lg"
         stretch="auto"
         type="submit"
         form={formId}

@@ -204,7 +204,7 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
   return (
     <div
       className={cn(
-        "pointer-events-none fixed top-0 left-0 z-30 h-screen w-screen cursor-default opacity-0 transition-opacity",
+        "pointer-events-none fixed top-0 left-0 z-[110] h-screen w-screen cursor-default opacity-0 transition-opacity",
         {
           "pointer-events-auto opacity-100": isOpen,
         }
@@ -212,7 +212,7 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
     >
       <div
         ref={contextMenuRef}
-        className="vertical-scrollbar fixed scrollbar-sm max-h-72 min-w-[12rem] overflow-y-scroll rounded-md border-[0.5px] border-subtle-1 bg-surface-1 px-2 py-2.5"
+        className="vertical-scrollbar fixed scrollbar-sm max-h-72 min-w-[12rem] overflow-y-scroll rounded-xl border border-subtle-1 bg-surface-1 px-2 py-2.5 text-14 shadow-overlay-100"
         style={{
           top: position.y,
           left: position.x,

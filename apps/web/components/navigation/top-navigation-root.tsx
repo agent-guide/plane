@@ -11,8 +11,6 @@ import Link from "next/link";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
 import { TopNavPowerK } from "@/components/navigation";
-import { HelpMenuRoot } from "@/components/workspace/sidebar/help-section/root";
-import { StarUsOnGitHubLink } from "@/app/(all)/[workspaceSlug]/(projects)/star-us-link";
 import { UserMenuRoot } from "@/components/workspace/sidebar/user-menu-root";
 import { WorkspaceMenuRoot } from "@/components/workspace/sidebar/workspace-menu-root";
 import { useAppRailPreferences } from "@/hooks/use-navigation-preferences";
@@ -55,7 +53,7 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
   return (
     <div
       className={cn(
-        "desktop-header z-27 flex min-h-10 w-full items-center gap-2 bg-canvas px-3.5 transition-all duration-300 md:gap-0",
+        "desktop-header z-27 flex h-12 w-full items-center gap-2 bg-[#f8f9fa] px-3 transition-all duration-300 md:gap-0",
         {
           "px-2": !showLabel,
         }
@@ -74,30 +72,23 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
       {/* Additional Actions */}
       <div className="desktop-header-actions flex shrink-0 items-center justify-end gap-1 md:flex-1">
         <Tooltip label={t("sidebar.inbox")} side="bottom">
-          <IconButton
-            variant="ghost"
-            size="md"
+          <Link
+            href={`/${workspaceSlug?.toString()}/notifications/`}
             aria-label={t("sidebar.inbox")}
             aria-current={pathname?.includes("/notifications/") ? "page" : undefined}
-            render={
-              <Link
-                href={`/${workspaceSlug?.toString()}/notifications/`}
-                className={
-                  pathname?.includes("/notifications/") ? "bg-layer-transparent-selected !text-icon-primary" : undefined
-                }
-              />
-            }
+            className={cn(
+              "relative flex size-10 items-center justify-center rounded-[11px] no-underline transition-colors duration-150",
+              pathname?.includes("/notifications/")
+                ? "bg-[#131619] text-white shadow-[0_1px_2px_rgba(19,22,25,.28),0_6px_16px_rgba(19,22,25,.2)]"
+                : "text-[#52525b] hover:bg-black/[.055] hover:text-[#3f3f46]"
+            )}
           >
-            <span className="relative flex">
-              <InboxOutline className="size-4.5" />
-              {(totalNotifications > 0 || pendingApprovals > 0) && (
-                <span className="absolute top-0 right-0 size-2 rounded-full bg-danger-primary" />
-              )}
-            </span>
-          </IconButton>
+            <InboxOutline className="size-[17px]" />
+            {(totalNotifications > 0 || pendingApprovals > 0) && (
+              <span className="absolute top-[9px] right-[9px] size-2 rounded-full bg-[#c08420] shadow-[0_0_0_2px_#f8f9fa]" />
+            )}
+          </Link>
         </Tooltip>
-        <HelpMenuRoot />
-        <StarUsOnGitHubLink />
         <UserMenuRoot />
       </div>
     </div>

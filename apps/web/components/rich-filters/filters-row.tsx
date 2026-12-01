@@ -29,12 +29,25 @@ export type TFiltersRowProps<K extends TFilterProperty, E extends TExternalFilte
   disabledAllOperations?: boolean;
   filter: IFilterInstance<K, E>;
   variant?: "modal" | "header";
+  /**
+   * 常驻右端控件簇（如布局切换/显示选项/筛选入口）。与筛选本体不同——
+   * 行隐藏（无激活条件或用户收起）时它仍然留在工具条上，避免功能死锁
+   * （2026-12-01：页头清理后工具行是这些控件的唯一居所，不能随行消失）。
+   * 提供时行内的「隐藏筛选」箭头不再渲染（簇内的筛选开关已覆盖同一动作）。
+   */
+  endSlot?: React.ReactNode;
 };
 
 export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty, E extends TExternalFilter>(
   props: TFiltersRowProps<K, E>
 ) {
-  const { buttonConfig, disabledAllOperations: disabledAllOperationsProp = false, filter, variant = "header" } = props;
+  const {
+    buttonConfig,
+    disabledAllOperations: disabledAllOperationsProp = false,
+    endSlot,
+    filter,
+    variant = "header",
+  } = props;
   // states
   const [isUpdating, setIsUpdating] = useState(false);
   // plane hooks
@@ -42,7 +55,7 @@ export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty
   // derived values
   const disabledAllOperations = disabledAllOperationsProp || !filter.configManager.areConfigsReady;
   const hasAnyConditions = filter.allConditionsForDisplay.length > 0;
-  const showMinimize = !disabledAllOperations && variant === "header";
+  const showMinimize = !disabledAllOperations && variant === "header" && !endSlot;
   const hasAvailableOperations =
     !disabledAllOperations && (filter.canClearFilters || filter.canSaveView || filter.canUpdateView || showMinimize);
 
@@ -74,6 +87,7 @@ export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty
           label: null,
           ...(variant === "modal" ? modalButtonConfig : headerButtonConfig),
           size: "md",
+          className: "board-toolbar-action",
           iconConfig: {
             shouldShowIcon: true,
             iconComponent: AddFilterOutline,
@@ -121,7 +135,7 @@ export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty
     <div className="flex w-full items-start gap-2 rounded-lg bg-layer-1 px-4 py-2">
       <div className="flex w-full flex-wrap items-center gap-2">{leftContent}</div>
       <div
-        className={cn("flex items-center gap-2 border-l border-subtle pl-4", {
+        className={cn("board-toolbar-actions flex items-center gap-2 border-l border-subtle pl-4", {
           "border-l-transparent pl-0": !hasAvailableOperations,
         })}
       >
@@ -136,7 +150,15 @@ export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty
 
   const HeaderVariant = (
     <Header variant={EHeaderVariant.TERNARY} className="min-h-11 bg-surface-1 !px-3">
-      {mainContent}
+      <div className="flex w-full items-center gap-2">
+        {/* 筛选本体随 isVisible 进出场；endSlot 常驻右侧，行隐藏时工具条不清空 */}
+        <RowTransition show={filter.isVisible}>
+          <div className="min-w-0 flex-1">{mainContent}</div>
+        </RowTransition>
+        {endSlot ? (
+          <div className="board-toolbar-actions ml-auto flex shrink-0 items-center gap-1.5 pl-1">{endSlot}</div>
+        ) : null}
+      </div>
     </Header>
   );
 
@@ -150,5 +172,8 @@ export const FiltersRow = observer(function FiltersRow<K extends TFilterProperty
     );
   }
 
-  return <RowTransition show={filter.isVisible}>{variant === "modal" ? ModalVariant : HeaderVariant}</RowTransition>;
+  if (variant === "modal") {
+    return <RowTransition show={filter.isVisible}>{ModalVariant}</RowTransition>;
+  }
+  return HeaderVariant;
 });

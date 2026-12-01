@@ -264,9 +264,13 @@ export const ListGroup = observer(function ListGroup(props: Props) {
       })}
     >
       <Row
-        className={cn("w-full flex-shrink-0 border-b border-subtle bg-layer-1 py-1 pr-5 hover:bg-layer-1-hover", {
-          "sticky top-0 z-[2]": isExpanded && groupIssueCount > 0,
-        })}
+        className={cn(
+          /* 概念稿泳道托盘同源：结构行用沉一档的灰托盘（数据行白底），滚动吸顶时实色不透底 */
+          "list-group-header sticky top-0 z-[1] w-full flex-shrink-0 bg-white pt-3 pb-1 pr-5 hover:bg-white",
+          {
+            "sticky top-0 z-[2]": isExpanded && groupIssueCount > 0,
+          }
+        )}
       >
         <HeaderGroupByCard
           groupID={group.id}

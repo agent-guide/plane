@@ -7,7 +7,7 @@
 import React, { useMemo } from "react";
 import { observer } from "mobx-react";
 import { Collapsible } from "@makeplane/propel/components/collapsible";
-import { MoreHorizontalOutline } from "@makeplane/propel/icons";
+import { MoreHorizontal } from "lucide-react";
 // plane imports
 import {
   WORKSPACE_SIDEBAR_DYNAMIC_NAVIGATION_ITEMS_LINKS,
@@ -105,7 +105,7 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
         placement="sidebar"
         open={!!isWorkspaceMenuOpen}
         onOpenChange={toggleListDisclosure}
-        trigger={<span className="text-body-xs-semibold whitespace-nowrap text-tertiary">{t("common.workspace")}</span>}
+        trigger={<span className="sb-section-label whitespace-nowrap">{t("common.workspace")}</span>}
       >
         <div className="flex w-full flex-col gap-px">
           {WORKSPACE_SIDEBAR_STATIC_PINNED_NAVIGATION_ITEMS_LINKS.map((item, _index) => (
@@ -127,7 +127,7 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
                   : "aria_labels.projects_sidebar.open_extended_sidebar"
               )}
             >
-              <MoreHorizontalOutline className="size-4 flex-shrink-0" />
+              <MoreHorizontal className="size-3.5 flex-shrink-0" />
               <ListItemLabel>{isExtendedSidebarOpened ? t("sidebar.hide") : t("sidebar.more")}</ListItemLabel>
             </ListItemButton>
           </ListItem>

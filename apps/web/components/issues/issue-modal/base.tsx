@@ -436,7 +436,7 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
   return (
     /* The modal it replaces passed no `handleClose`, so only its own form dismisses it. */
     <Dialog open={isOpen} disablePointerDismissal onOpenChange={() => {}}>
-      <DialogContent size="lg">
+      <DialogContent size="md">
         {withDraftIssueWrapper ? (
           <DraftIssueLayout {...commonIssueModalProps} changesMade={changesMade} onChange={handleFormChange} />
         ) : (

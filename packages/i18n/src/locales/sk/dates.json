@@ -1,0 +1,7 @@
+{
+  "today": "Dnes",
+  "tomorrow": "Zajtra",
+  "overdue_days": "{days} dní po termíne",
+  "due_on": "Termín {date}",
+  "today_at": "Dnes {time}"
+}

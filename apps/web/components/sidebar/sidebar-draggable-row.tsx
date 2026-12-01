@@ -22,7 +22,7 @@ import { attachInstruction, extractInstruction } from "@atlaskit/pragmatic-drag-
 import { Transition } from "@headlessui/react";
 import { createRoot } from "react-dom/client";
 import scrollIntoView from "smooth-scroll-into-view-if-needed";
-import { ChevronRightIcon } from "@/plane-compat/icons";
+import { ChevronRight } from "lucide-react";
 import { IconButton } from "@/plane-compat/icon-button";
 import { useTranslation } from "@plane/i18n";
 import { DragHandle, DropIndicator } from "@/core/ui-compat";
@@ -48,6 +48,8 @@ export function SidebarDraggableRow({
   actions,
   isRouteActive = false,
   highlight = false,
+  highlightClassName,
+  ariaCurrent,
   isLastChild,
   disableDrag,
   disableDrop,
@@ -78,6 +80,10 @@ export function SidebarDraggableRow({
   isRouteActive?: boolean;
   /** 行高亮（调用方按导航模式决定，默认 false）。 */
   highlight?: boolean;
+  /** 高亮样式（默认 bg-layer-transparent-active；项目行传白卡+描边）。 */
+  highlightClassName?: string;
+  /** 无障碍当前页标记（透传给名称链接）。 */
+  ariaCurrent?: boolean;
   isLastChild: boolean;
   disableDrag?: boolean;
   disableDrop?: boolean;
@@ -193,32 +199,35 @@ export function SidebarDraggableRow({
     <div
       id={`sidebar-row-${rowId}-${dragInstanceId}`}
       className={cn("relative", { "bg-layer-1 opacity-60": isDragging })}
+      /* 路由命中标记：手风琴模式下父行不铺高亮块（子菜单展开即指示），
+         但需要有「当前」的静态标记——由 CSS 提字色/描边色 */
+      data-route-active={isRouteActive || undefined}
       ref={rowRef}
     >
       <DropIndicator classNames="absolute top-0" isVisible={instruction === "DRAG_OVER"} />
       <div
         className={cn(
-          "group/draggable-row relative flex w-full items-center rounded-md px-2 py-1.5 text-primary hover:bg-layer-transparent-hover",
-          { "bg-layer-transparent-active": highlight }
+          /* 几何统一规格：34px 节奏、r9、10px 内距（项目/团队行共用） */
+          "group/draggable-row relative flex w-full min-h-[34px] items-center rounded-[9px] px-[10px] text-primary hover:bg-layer-transparent-hover",
+          highlight && (highlightClassName ?? "bg-layer-transparent-active")
         )}
       >
         {!disableDrag && (
-          <button
-            type="button"
-            className="absolute top-1/2 -left-3 hidden -translate-y-1/2 cursor-grab items-center justify-center rounded-sm text-placeholder group-hover/draggable-row:flex"
+          /* DragHandle 自身就是 button——外层再包 button 会嵌套（水合失败根源），
+             直接把定位样式并进 DragHandle 本体。 */
+          <DragHandle
+            className="absolute top-1/2 -left-2 hidden -translate-y-1/2 bg-transparent p-0 text-placeholder group-hover/draggable-row:flex"
             ref={dragHandleRef}
-            aria-label="drag to reorder"
-          >
-            <DragHandle className="bg-transparent" />
-          </button>
+          />
         )}
         <Link
           href={href}
           onClick={onNavigate}
-          className="flex w-full flex-grow items-center gap-1.5 truncate py-[1px] text-left select-none"
+          aria-current={ariaCurrent ? "page" : undefined}
+          className="flex w-full flex-grow items-center gap-2 truncate py-[1px] text-left select-none"
         >
           {leading}
-          <p className="truncate text-13 font-medium text-secondary">{title}</p>
+          <p className="truncate text-13 text-secondary">{title}</p>
         </Link>
         <div className="flex items-center gap-1">
           {actions}
@@ -226,9 +235,9 @@ export function SidebarDraggableRow({
             <IconButton
               variant="ghost"
               size="sm"
-              icon={<ChevronRightIcon />}
+              icon={<ChevronRight />}
               onClick={() => setOpen(!isOpen)}
-              className="text-placeholder"
+              className="sb-row-chevron text-placeholder"
               iconClassName={cn("transition-transform", { "rotate-90": isOpen })}
               aria-label={t(isOpen ? "agent_teams_sidebar_collapse" : "agent_teams_sidebar_expand")}
             />
@@ -239,12 +248,13 @@ export function SidebarDraggableRow({
         <Transition
           as="div"
           show={isOpen}
-          enter="transition duration-100 ease-out"
-          enterFrom="transform scale-95 opacity-0"
-          enterTo="transform scale-100 opacity-100"
-          leave="transition duration-75 ease-out"
-          leaveFrom="transform scale-100 opacity-100"
-          leaveTo="transform scale-95 opacity-0"
+          /* 2026-12-01：与分区一致——位移淡入取代 scale */
+          enter="transition duration-150 ease-out"
+          enterFrom="-translate-y-1 opacity-0"
+          enterTo="translate-y-0 opacity-100"
+          leave="transition duration-100 ease-in"
+          leaveFrom="translate-y-0 opacity-100"
+          leaveTo="-translate-y-1 opacity-0"
         >
           {isOpen && <SidebarSubmenu>{submenu}</SidebarSubmenu>}
         </Transition>

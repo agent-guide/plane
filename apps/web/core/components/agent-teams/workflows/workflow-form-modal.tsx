@@ -9,7 +9,7 @@
  * 引擎连接字段已退役（终局 env 承载，引擎连接页删除方案）。
  */
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
 import type { OrchestrationWorkflow } from "@/services/agent-teams/orchestration.service";
 
@@ -79,12 +79,12 @@ export function WorkflowFormModal({
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-        <PropelButton variant="secondary" size="lg" onClick={onClose}>
-          {t("cancel")}
-        </PropelButton>
-        <PropelButton variant="primary" size="lg" onClick={onSubmit} loading={submitting}>
-          {submitting ? t("agent_teams_wf_saving") : t("save")}
-        </PropelButton>
+        <PropelButton variant="secondary" size="lg" onClick={onClose}
+  label={t("cancel")}
+/>
+        <PropelButton variant="primary" size="lg" onClick={onSubmit} loading={submitting}
+  label={submitting ? t("agent_teams_wf_saving") : t("save")}
+/>
       </div>
     </ModalCore>
   );

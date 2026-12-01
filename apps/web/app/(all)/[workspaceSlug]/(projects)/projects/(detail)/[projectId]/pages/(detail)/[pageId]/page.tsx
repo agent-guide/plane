@@ -169,9 +169,8 @@ function PageDetailsPage({ params }: Route.ComponentProps) {
           size="sm"
           stretch="auto"
           render={<Link href={`/${workspaceSlug}/projects/${projectId}/pages`} className="mt-5" />}
-        >
-          View other Pages
-        </Button>
+          label="View other Pages"
+        />
       </div>
     );
 

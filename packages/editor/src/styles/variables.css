@@ -43,7 +43,7 @@
 
 /* font size and style */
 .editor-container {
-  --color-placeholder: --alpha(var(--text-color-primary) / 50%);
+  --color-placeholder: var(--txt-placeholder); /* 平台统一：占位灰走主题 token，不再自成 50% 墨 */
 
   /* font sizes and line heights */
   &.large-font {
@@ -53,7 +53,7 @@
     --font-size-h4: 1.25rem;
     --font-size-h5: 1.125rem;
     --font-size-h6: 1rem;
-    --font-size-regular: 1rem;
+    --font-size-regular: var(--text-14); /* 平台统一：正文 14，去掉 16 自成一派 */
     --font-size-code: 0.85rem;
     --font-size-list: var(--font-size-regular);
 

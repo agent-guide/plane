@@ -9,7 +9,7 @@
  */
 import { useMemo } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, ModalCore, Table } from "@/core/ui-compat";
 import { format, parseISO } from "date-fns";
 import { WorkflowStatus } from "./workflow-status";
@@ -87,9 +87,9 @@ export function WorkflowHistoryModal({ isOpen, workflow, versions, loading, onCl
         )}
       </div>
       <div className="flex items-center justify-end border-t-[0.5px] border-subtle px-5 py-4">
-        <PropelButton variant="secondary" size="lg" onClick={onClose}>
-          {t("close")}
-        </PropelButton>
+        <PropelButton variant="secondary" size="lg" onClick={onClose}
+  label={t("close")}
+/>
       </div>
     </ModalCore>
   );

@@ -1,0 +1,7 @@
+{
+  "today": "Astăzi",
+  "tomorrow": "Mâine",
+  "overdue_days": "{days} zile întârziere",
+  "due_on": "Termen {date}",
+  "today_at": "Astăzi {time}"
+}

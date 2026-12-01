@@ -198,14 +198,14 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
     <Menu.Items
       data-prevent-outside-click={!!portalElement}
       className={cn(
-        "fixed z-30 translate-y-0",
+        "fixed z-[110] translate-y-0",
         menuItemsClassName
       )} /** translate-y-0 is a hack to create new stacking context. Required for safari  */
       static
     >
       <div
         className={cn(
-          "shadow-md my-1 min-w-[12rem] overflow-y-scroll rounded-md border border-strong-1 bg-surface-1 px-2 py-2.5 text-11 whitespace-nowrap ring-1 ring-strong-1/15 outline-none focus:outline-none",
+          "shadow-overlay-100 my-1 min-w-[12rem] overflow-y-scroll rounded-xl border border-subtle-1 bg-surface-1 px-2 py-2.5 text-14 whitespace-nowrap outline-none focus:outline-none",
           {
             "max-h-60": maxHeight === "lg",
             "max-h-48": maxHeight === "md",
@@ -285,7 +285,7 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
                 <Menu.Button
                   ref={setReferenceElement}
                   type="button"
-                  className={`flex items-center justify-between gap-1 rounded-md px-2.5 py-1 text-11 whitespace-nowrap duration-300 ${
+                  className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-1 text-14 whitespace-nowrap duration-300 ${
                     open ? "text-primary" : "text-secondary"
                   } ${noBorder ? "" : "shadow-sm border border-strong focus:outline-none"} ${
                     disabled ? "cursor-not-allowed text-secondary" : "cursor-pointer hover:bg-layer-transparent-hover"
@@ -434,7 +434,7 @@ function SubMenu(props: ICustomSubMenuProps) {
             style={styles.popper}
             {...attributes.popper}
             className={cn(
-              "shadow-md fixed z-30 min-w-[12rem] overflow-hidden rounded-md border border-strong-1 bg-surface-1 p-1 text-11 ring-1 ring-strong-1/15",
+              "shadow-overlay-100 fixed z-[110] min-w-[12rem] overflow-hidden rounded-xl border border-subtle-1 bg-surface-1 p-1 text-14",
               contentClassName
             )}
             data-prevent-outside-click="true"
@@ -473,7 +473,7 @@ function MenuItem(props: ICustomMenuItemProps) {
         <button
           type="button"
           className={cn(
-            "w-full truncate rounded-sm px-1 py-1.5 text-left text-secondary select-none",
+            "w-full truncate rounded-lg px-1 py-1.5 text-left text-secondary select-none",
             {
               "bg-layer-transparent-hover": active && !disabled,
               "text-placeholder": disabled,
@@ -503,7 +503,7 @@ function SubMenuTrigger(props: ICustomSubMenuTriggerProps) {
       {({ active }) => (
         <div
           className={cn(
-            "flex w-full items-center justify-between rounded-sm px-1 py-1.5 text-left text-secondary select-none",
+            "flex w-full items-center justify-between rounded-lg px-1 py-1.5 text-left text-secondary select-none",
             {
               "bg-layer-transparent-hover": active && !disabled,
               "text-placeholder": disabled,
@@ -527,7 +527,7 @@ function SubMenuContent(props: ICustomSubMenuContentProps) {
   return (
     <div
       className={cn(
-        "shadow-md z-[15] min-w-[12rem] overflow-hidden rounded-md border border-strong-1 bg-surface-1 p-1 text-11 ring-1 ring-strong-1/15",
+        "shadow-overlay-100 z-[110] min-w-[12rem] overflow-hidden rounded-xl border border-subtle-1 bg-surface-1 p-1 text-14",
         className
       )}
     >

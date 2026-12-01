@@ -65,6 +65,7 @@ import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local components
 import { buildLabelStepDownVariants, LabelsStepDownChip } from "./label-step-down";
+import { SemanticDateSelect } from "./semantic-date";
 import { IssuePropertyLabels } from "./labels";
 import type { TDatePropertyEditorProps, TPropertyEditorProps } from "./property-editor";
 import {
@@ -248,8 +249,15 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
     e.stopPropagation();
     e.preventDefault();
   };
-  const chipShell = (chip: ReactNode) => (
-    <div role="presentation" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
+  // prop-group：元信息语义分区（看板卡按类型分组排版的钩子）——
+  // state/priority 一区（执行属性）、time（时间）、taxonomy（分类）、meta（计量）、people（人，行尾）
+  const chipShell = (chip: ReactNode, group: string = "meta") => (
+    <div
+      role="presentation"
+      data-prop-group={group}
+      onFocus={handleEventPropagation}
+      onClick={handleEventPropagation}
+    >
       {chip}
     </div>
   );
@@ -272,7 +280,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "state",
       hidePriority: getWorkItemPropertyHidePriority("state"),
       measureKey: stateDetails?.name,
-      chip: chipShell(renderState({ tooltip: true })),
+      chip: chipShell(renderState({ tooltip: true }), "state"),
       menuRow: {
         icon: <StateGroupIcon stateGroup={stateDetails?.group ?? "backlog"} color={stateDetails?.color} size="md" />,
         label: t("common.state"),
@@ -299,7 +307,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "priority",
       hidePriority: getWorkItemPropertyHidePriority("priority"),
       measureKey: issue.priority ?? undefined,
-      chip: chipShell(renderPriority({ tooltip: true })),
+      chip: chipShell(renderPriority({ tooltip: true }), "priority"),
       menuRow: {
         icon: <PriorityIcon priority={issue.priority ?? "none"} className="size-4" />,
         label: t("common.priority"),
@@ -310,8 +318,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
     });
   }
 
-  // merged dates
-  if (isDateRangeEnabled) {
+  // merged dates（11-30 定案：列表/看板行上空属性不渲染——占位文本是密度页面的噪音源）
+  if (isDateRangeEnabled && (issue.start_date || issue.target_date)) {
     const renderDateRange = (extra: TDatePropertyEditorProps) => (
       <DateRangeSelect
         value={{
@@ -332,7 +340,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "date_range",
       hidePriority: getWorkItemPropertyHidePriority("date_range"),
       measureKey: `${issue.start_date}~${issue.target_date}`,
-      chip: chipShell(renderDateRange({ className: dueDateClassName, clearable: true, showTooltip: true })),
+      chip: chipShell(renderDateRange({ className: dueDateClassName, clearable: true, showTooltip: true }), "time"),
       menuRow: {
         icon: <Icon icon={StartDateOutline} />,
         label: t("project_cycles.date_range"),
@@ -348,7 +356,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   }
 
   // start date
-  if (isShown("start_date") && !isDateRangeEnabled) {
+  if (isShown("start_date") && !isDateRangeEnabled && issue.start_date) {
     const renderStartDate = (extra: TDatePropertyEditorProps) => (
       <DateSelect
         value={getDate(issue.start_date) ?? null}
@@ -367,7 +375,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "start_date",
       hidePriority: getWorkItemPropertyHidePriority("start_date"),
       measureKey: issue.start_date ?? undefined,
-      chip: chipShell(renderStartDate({ clearable: true, showTooltip: true })),
+      chip: chipShell(renderStartDate({ clearable: true, showTooltip: true }), "time"),
       menuRow: {
         icon: <Icon icon={StartDateOutline} />,
         label: t("common.order_by.start_date"),
@@ -379,9 +387,10 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   }
 
   // target/due date
-  if (isShown("due_date") && !isDateRangeEnabled) {
+  if (isShown("due_date") && !isDateRangeEnabled && issue.target_date) {
     const renderDueDate = (extra: TDatePropertyEditorProps) => (
-      <DateSelect
+      // 语义化文案（概念稿：今日 16:00 / 明日 / 逾期 N 天 / {date} 截止），日历交互同上游
+      <SemanticDateSelect
         value={getDate(issue?.target_date) ?? null}
         onChange={handleTargetDate}
         minDate={minDate}
@@ -398,7 +407,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "due_date",
       hidePriority: getWorkItemPropertyHidePriority("due_date"),
       measureKey: issue.target_date ?? undefined,
-      chip: chipShell(renderDueDate({ className: dueDateClassName, clearable: true, showTooltip: true })),
+      chip: chipShell(renderDueDate({ className: dueDateClassName, clearable: true, showTooltip: true }), "time"),
       menuRow: {
         icon: <Icon icon={DueDateOutline} />,
         label: t("common.order_by.due_date"),
@@ -429,7 +438,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           multiple
           variant={assigneeIds.length ? "avatar-group-md" : "pill-md"}
           tooltip={{ heading: t("common.assignees") }}
-        />
+        />, "people"
       ),
       menuRow: {
         icon: <Icon icon={AssigneeOutline} />,
@@ -544,7 +553,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "sub_issue_count",
       hidePriority: getWorkItemPropertyHidePriority("sub_issue_count"),
       measureKey: `${subIssueCount}`,
-      chip: (
+      chip: chipShell(
         <WorkItemPropertyCountChip
           icon={SubWorkItemsOutline}
           count={subIssueCount}
@@ -556,7 +565,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             if (subIssueCount) redirectToIssueDetail();
           }}
-        />
+        />, "meta"
       ),
       menuRow: {
         icon: <Icon icon={SubWorkItemsOutline} />,
@@ -573,7 +582,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "attachment_count",
       hidePriority: getWorkItemPropertyHidePriority("attachment_count"),
       measureKey: `${issue.attachment_count}`,
-      chip: (
+      chip: chipShell(
         <WorkItemPropertyCountChip
           icon={AttachOutline}
           count={issue.attachment_count}
@@ -585,7 +594,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             router.push(workItemLink);
           }}
-        />
+        />, "meta"
       ),
       menuRow: {
         icon: <Icon icon={AttachOutline} />,
@@ -602,7 +611,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
       key: "link",
       hidePriority: getWorkItemPropertyHidePriority("link"),
       measureKey: `${issue.link_count}`,
-      chip: (
+      chip: chipShell(
         <WorkItemPropertyCountChip
           icon={LinkOutline}
           count={issue.link_count}
@@ -614,7 +623,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             router.push(workItemLink);
           }}
-        />
+        />, "meta"
       ),
       menuRow: {
         icon: <Icon icon={LinkOutline} />,
@@ -626,7 +635,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   }
 
   // label
-  if (isShown("labels")) {
+  if (isShown("labels") && (issue.label_ids ?? []).length > 0) {
     const labelIds = issue.label_ids ?? [];
     const labels = labelIds.flatMap((id) => {
       const label = labelMap[id];

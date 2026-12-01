@@ -17,19 +17,22 @@ import { CustomizeNavigationDialog } from "@/components/navigation/customize-nav
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import useSize from "@/hooks/use-window-size";
 // plane web components
-import { WorkspaceEditionBadge } from "@/components/workspace/edition-badge";
 import { AppSidebarToggleButton } from "./sidebar-toggle-button";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { Icon } from "@makeplane/propel/components/icon";
 
 type TSidebarWrapperProps = {
   title: string;
+  /** 栏标题前身份锚（工作区字母牌；团队视图省略）。 */
+  leading?: React.ReactNode;
   children: React.ReactNode;
   quickActions?: React.ReactNode;
+  /** 项目视图才显示「自定义导航」入口（原以 title==="Projects" 判定，i18n 后改显式开关）。 */
+  showCustomizeNav?: boolean;
 };
 
 export const SidebarWrapper = observer(function SidebarWrapper(props: TSidebarWrapperProps) {
-  const { title, children, quickActions } = props;
+  const { title, leading, children, quickActions, showCustomizeNav = false } = props;
   // translation
   const { t } = useTranslation();
   // state
@@ -54,16 +57,21 @@ export const SidebarWrapper = observer(function SidebarWrapper(props: TSidebarWr
   return (
     <>
       <CustomizeNavigationDialog isOpen={isCustomizeNavDialogOpen} onClose={() => setIsCustomizeNavDialogOpen(false)} />
-      <div ref={ref} className="relative flex h-full w-full animate-fade-in flex-col pt-2.5">
+      <div ref={ref} className="relative flex h-full w-full animate-fade-in flex-col pt-3.5">
         <div className="flex flex-col gap-3 px-3">
-          {/* Workspace switcher and settings */}
-
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-body-md-medium text-primary">{title}</span>
-            <div className="flex items-center gap-2">
-              {title === "Projects" && (
+          {/* 栏标题（2026-12-01 质感精修）：L1 档 = 工作区名 12.5/600 墨，
+              与 L2 分区标（11/600 ink-4）拉开层级；右侧操作钮 24px 安静态，
+              不再与条目争视觉重量。 */}
+          <div className="flex h-7 items-center justify-between gap-2 pl-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              {leading}
+              {/* 与行首图标/色块同一竖线（实测对齐 80） */}
+              <span className="sb-bar-title truncate">{title}</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {showCustomizeNav && (
                 <IconButton
-                  size="md"
+                  size="sm"
                   variant="ghost"
                   icon={<Icon icon={PreferencesOutline} />}
                   aria-label={t("customize_navigation")}
@@ -79,17 +87,9 @@ export const SidebarWrapper = observer(function SidebarWrapper(props: TSidebarWr
 
         <div className="flex min-h-0 flex-1 flex-col">
           <ScrollArea orientation="vertical" visibility="auto" size="sm">
-            <div className="flex min-h-full w-full flex-col gap-3 overflow-x-hidden px-3 pt-3 pb-3">{children}</div>
+            {/* 分组节奏：组间 20px（原 16 均匀）——区块之间呼吸，组内由各组件自管 */}
+            <div className="flex min-h-full w-full flex-col gap-5 overflow-x-hidden px-3 pt-5 pb-4">{children}</div>
           </ScrollArea>
-        </div>
-        {/* Help Section */}
-        <div className="flex h-12 items-center justify-between border-t border-subtle bg-surface-1 p-3">
-          <WorkspaceEditionBadge />
-          {/* TODO: To be checked if we need this */}
-          {/* <div className="flex items-center gap-2">
-          {!shouldRenderAppRail && <HelpMenu />}
-          {!isAppRailEnabled && <AppSidebarToggleButton />}
-        </div> */}
         </div>
       </div>
     </>

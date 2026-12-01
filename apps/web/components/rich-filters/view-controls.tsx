@@ -62,7 +62,13 @@ export const RichFiltersViewControls = observer(function RichFiltersViewControls
           </MenuContent>
         </Menu>
       ) : mode === "save" ? (
-        <Button variant="secondary" size="sm" stretch="auto" label={saveLabel} onClick={() => void save.onClick()} />
+        <Button
+          variant="secondary"
+          size="sm"
+          stretch="auto"
+          label={saveLabel}
+          onClick={() => void save.onClick()}
+        />
       ) : (
         <Button
           variant="secondary"

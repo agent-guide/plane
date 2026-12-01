@@ -110,7 +110,7 @@ const SubGroupSwimlaneHeader = observer(function SubGroupSwimlaneHeader({
             <div
               key={`${sub_group_by}_${_list.id}`}
               className={cn(
-                "flex flex-shrink-0 flex-col rounded-t-lg bg-layer-1",
+                "flex flex-shrink-0 flex-col rounded-t-lg",
                 // Collapsed: the cell stretches to the row so all of it is the expand target.
                 isCollapsed ? `${KANBAN_SWIMLANE_COLLAPSED_COLUMN_WIDTH} self-stretch` : "w-[336px] p-3"
               )}
@@ -197,7 +197,7 @@ const SubGroupSwimlaneColumnFooter = observer(function SubGroupSwimlaneColumnFoo
         ) : (
           <div
             key={`kanban_footer_${sub_group_by}_${_list.id}`}
-            className="h-2 w-[336px] flex-shrink-0 rounded-b-lg bg-layer-1"
+            className="h-2 w-[336px] flex-shrink-0 rounded-b-lg"
           />
         );
       })}
@@ -267,7 +267,7 @@ const SubGroupSwimlane = observer(function SubGroupSwimlane(props: ISubGroupSwim
           return (
             <div key={_list.id} className="flex flex-shrink-0 flex-col">
               <Row className="sticky top-[52px] z-[3] flex w-full items-center">
-                <div className="relative flex w-full items-center bg-layer-1">
+                <div className="relative flex w-full items-center">
                   <div className="absolute inset-y-0 right-1 left-1 rounded-lg border border-subtle bg-surface-1" />
                   <Row variant={ERowVariant.HUGGING} className="sticky left-0 flex-shrink-0 px-3">
                     <HeaderSubGroupByCard

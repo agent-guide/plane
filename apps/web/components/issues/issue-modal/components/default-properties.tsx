@@ -127,7 +127,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
               }}
               placeholder={t("assignees")}
               multiple
-              variant={value?.length ? "avatar-group-sm" : "pill-sm"}
+              variant={value?.length ? "avatar-group-md" : "select-md"}
               tabIndex={getIndex("assignee_ids")}
             />
           )}
@@ -138,7 +138,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           control={control}
           name="label_ids"
           render={({ field: { value, onChange } }) => (
-            <div className="h-7">
+            <div>
               <LabelSelect
                 value={value ?? []}
                 onChange={(labelIds: string[]) => {
@@ -146,7 +146,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
                   handleFormChange();
                 }}
                 projectId={projectId}
-                variant="pill-sm"
+                variant="select-2xl"
                 tabIndex={getIndex("label_ids")}
                 data-testid="issue-form-label-select"
               />

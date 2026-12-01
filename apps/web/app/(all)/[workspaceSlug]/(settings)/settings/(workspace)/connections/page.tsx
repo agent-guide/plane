@@ -10,7 +10,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
@@ -48,9 +48,9 @@ function ConnectionsPage({ params }: Route.ComponentProps) {
               {t("workspace_settings.settings.connections.description")}
             </p>
           </div>
-          <Button variant="primary" size="sm" className="flex-shrink-0" onClick={() => setModalOpen(true)}>
-            {t("connections.add")}
-          </Button>
+          <Button variant="primary" size="sm" className="flex-shrink-0" onClick={() => setModalOpen(true)}
+  label={t("connections.add")}
+/>
         </div>
         <ConnectionsList workspaceSlug={workspaceSlug} onAdd={() => setModalOpen(true)} />
       </SettingsContentWrapper>

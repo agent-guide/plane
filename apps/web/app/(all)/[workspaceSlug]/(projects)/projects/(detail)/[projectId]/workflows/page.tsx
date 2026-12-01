@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { Breadcrumbs, ContentWrapper, Header } from "@/core/ui-compat";
 // components
 import { AppHeader } from "@/components/core/app-header";
@@ -83,9 +83,9 @@ const ProjectWorkflowsPage = observer(function ProjectWorkflowsPage() {
               </Header.LeftItem>
               <Header.RightItem>
                 {bound ? (
-                  <PropelButton variant="primary" size="lg" onClick={() => managerRef.current?.openCreate()}>
-                    {t("agent_teams_workflows_create")}
-                  </PropelButton>
+                  <PropelButton variant="primary" size="lg" onClick={() => managerRef.current?.openCreate()}
+  label={t("agent_teams_workflows_create")}
+/>
                 ) : null}
               </Header.RightItem>
             </Header>

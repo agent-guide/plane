@@ -16,7 +16,7 @@ import useSWR, { useSWRConfig } from "swr";
 // i18n
 import { useTranslation } from "@plane/i18n";
 // plane imports
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 import { EModalWidth, ModalCore } from "@/core/ui-compat";
 // icons
@@ -1000,12 +1000,12 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                 </p>
               )}
               <div className="flex justify-end gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setRetryConfirmOpen(false)} disabled={retrying}>
-                  {t("agent_teams_panel_cancel")}
-                </Button>
-                <Button variant="primary" size="sm" onClick={() => void handleRetry()} disabled={retrying}>
-                  {retrying ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
-                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setRetryConfirmOpen(false)} disabled={retrying}
+  label={t("agent_teams_panel_cancel")}
+/>
+                <Button variant="primary" size="sm" onClick={() => void handleRetry()} disabled={retrying}
+  label={retrying ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
+/>
               </div>
             </div>
           </ModalCore>

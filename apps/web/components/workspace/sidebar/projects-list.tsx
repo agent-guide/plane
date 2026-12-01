@@ -9,13 +9,11 @@ import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { observer } from "mobx-react";
 import { useParams, usePathname } from "next/navigation";
-import { Collapsible } from "@makeplane/propel/components/collapsible";
-import { AddOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
+import { MoreHorizontal, Plus } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { IconButton } from "@makeplane/propel/components/icon-button";
-import { Icon } from "@makeplane/propel/components/icon";
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
 import { ListItemButton } from "@makeplane/propel/elements/list";
 import { setToast } from "@plane/blocks/toast";
@@ -32,6 +30,8 @@ import { useUserPermissions } from "@/hooks/store/user";
 import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
 // plane web imports
 import type { TProject } from "@plane/types";
+// components
+import { SidebarSectionMenu } from "@/components/sidebar/sidebar-section-menu";
 // local imports
 import { SidebarProjectsListItem } from "./projects-list-item";
 
@@ -167,84 +167,61 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
       <div
         ref={containerRef}
         className={cn({
-          "border-t border-strong": isScrolled,
+          "sb-scrolled": isScrolled,
         })}
       >
         <>
-          <Collapsible
-            placement="sidebar"
-            // the group marker lives on the root: CollapsibleHeader takes no className. The root extends into
-            // the left gutter so absolutely positioned drag handles stay visible while the header and rows
-            // keep the same start as other sidebar sections.
-            render={
-              <div className="group/projects-section -ml-3 w-[calc(100%+0.75rem)]! [&>div:first-child]:ml-3 [&>div:first-child]:w-[calc(100%-0.75rem)]!" />
-            }
-            open={isAllProjectsListOpen}
+          <SidebarSectionMenu
+            title={t("projects")}
+            listHref={`/${workspaceSlug}/projects/`}
+            onAdd={isAuthorizedUser ? () => setIsProjectModalOpen(true) : undefined}
+            addLabel={t("create_project")}
+            dragInstanceId="PROJECTS"
+            isOpen={isAllProjectsListOpen}
             onOpenChange={toggleListDisclosure}
-            trigger={<span className="text-body-xs-semibold whitespace-nowrap text-tertiary">{t("projects")}</span>}
-            trailing={
-              isAuthorizedUser ? (
-                <span className="hidden text-placeholder group-focus-within/projects-section:inline-flex group-hover/projects-section:inline-flex">
-                  <Tooltip label={t("create_project")}>
-                    <IconButton
-                      variant="ghost"
-                      size="xs"
-                      showTooltip={false}
-                      icon={<Icon icon={AddOutline} />}
-                      onClick={() => {
-                        setIsProjectModalOpen(true);
-                      }}
-                      aria-label={t("aria_labels.projects_sidebar.create_new_project")}
-                    />
-                  </Tooltip>
-                </span>
+            loading={
+              loader === "init-loader" ? (
+                <Loader className="w-full space-y-1.5">
+                  {Array.from({ length: 4 }).map((_, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key
+                    <Loader.Item key={index} height="28px" />
+                  ))}
+                </Loader>
               ) : null
             }
           >
-            <div className="pl-3">
-              <div className="flex w-full flex-col gap-px">
-                {loader === "init-loader" && (
-                  <Loader className="w-full space-y-1.5">
-                    {Array.from({ length: 4 }).map((_, index) => (
-                      // oxlint-disable-next-line react/no-array-index-key
-                      <Loader.Item key={index} height="28px" />
-                    ))}
-                  </Loader>
-                )}
-                {displayedProjects.map((projectId, index) => (
-                  <SidebarProjectsListItem
-                    key={projectId}
-                    projectId={projectId}
-                    handleCopyText={() => handleCopyText(projectId)}
-                    projectListType={"JOINED"}
-                    disableDrag={false}
-                    disableDrop={false}
-                    isLastChild={index === displayedProjects.length - 1}
-                    handleOnProjectDrop={handleOnProjectDrop}
-                  />
-                ))}
-                {hasMoreProjects && (
-                  <ListItem density="comfortable">
-                    <ListItemButton
-                      type="button"
-                      onClick={() => toggleExtendedProjectSidebar()}
-                      id="extended-project-sidebar-toggle"
-                      aria-label={t(
-                        isExtendedProjectSidebarOpened
-                          ? "aria_labels.projects_sidebar.close_extended_sidebar"
-                          : "aria_labels.projects_sidebar.open_extended_sidebar"
-                      )}
-                    >
-                      <Icon icon={MoreHorizontalOutline} />
-                      <ListItemLabel>
-                        {isExtendedProjectSidebarOpened ? t("sidebar.hide") : t("sidebar.more")}
-                      </ListItemLabel>
-                    </ListItemButton>
-                  </ListItem>
-                )}
-              </div>
-            </div>
-          </Collapsible>
+            {displayedProjects.map((projectId, index) => (
+              <SidebarProjectsListItem
+                key={projectId}
+                projectId={projectId}
+                handleCopyText={() => handleCopyText(projectId)}
+                projectListType={"JOINED"}
+                disableDrag={false}
+                disableDrop={false}
+                isLastChild={index === displayedProjects.length - 1}
+                handleOnProjectDrop={handleOnProjectDrop}
+              />
+            ))}
+            {hasMoreProjects && (
+              <ListItem density="comfortable">
+                <ListItemButton
+                  type="button"
+                  onClick={() => toggleExtendedProjectSidebar()}
+                  id="extended-project-sidebar-toggle"
+                  aria-label={t(
+                    isExtendedProjectSidebarOpened
+                      ? "aria_labels.projects_sidebar.close_extended_sidebar"
+                      : "aria_labels.projects_sidebar.open_extended_sidebar"
+                  )}
+                >
+                  <MoreHorizontal />
+                  <ListItemLabel>
+                    {isExtendedProjectSidebarOpened ? t("sidebar.hide") : t("sidebar.more")}
+                  </ListItemLabel>
+                </ListItemButton>
+              </ListItem>
+            )}
+          </SidebarSectionMenu>
         </>
 
         {isAuthorizedUser && joinedProjects?.length === 0 && (

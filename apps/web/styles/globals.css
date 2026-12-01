@@ -1,7 +1,15 @@
+/* 概念稿正文字体：IBM Plex Sans（OFL），400/500/600 三档 */
+@import "@fontsource/geist-sans/400.css";
+@import "@fontsource/geist-sans/500.css";
+@import "@fontsource/geist-sans/600.css";
+/* IBM Plex Sans 可变字重版（wght 100-700 连续）：设计稿的 450 半档只有可变字体才有 */
+@import "@fontsource-variable/ibm-plex-sans";
 @import "@plane/tailwind-config/index.css";
 @import "@plane/editor/styles";
 @import "./theme-uikit.css";
 @import "./power-k.css";
+/* 品类标准主题（唯一主题层，明色作用域限定见文件头） */
+@import "./theme-uikit.css";
 @import "./emoji.css";
 @plugin "@tailwindcss/typography";
 
@@ -128,4 +136,13 @@
   flex-direction: column;
   max-height: calc(min(var(--available-height), 24rem) - 2px);
   overflow: hidden;
+}
+
+/* App Rail 团队助手呼吸光环（概念稿签名位） */
+@keyframes agentHalo {
+  0%, 100% { opacity: .8; transform: scale(1); }
+  50% { opacity: .16; transform: scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="agentHalo"] { animation: none !important; opacity: .5; }
 }

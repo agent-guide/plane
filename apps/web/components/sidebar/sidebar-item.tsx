@@ -13,6 +13,7 @@ import { cn } from "@plane/utils";
 
 interface AppSidebarItemData {
   href?: string;
+  title?: string;
   label?: string;
   icon?: React.ReactNode;
   isActive?: boolean;
@@ -40,6 +41,7 @@ interface AppSidebarLinkItemProps {
   href?: string;
   children: React.ReactNode;
   className?: string;
+  title?: string;
 }
 
 interface AppSidebarButtonItemProps {
@@ -47,6 +49,7 @@ interface AppSidebarButtonItemProps {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
+  title?: string;
 }
 
 // ============================================================================
@@ -55,9 +58,10 @@ interface AppSidebarButtonItemProps {
 
 const styles = {
   base: "group flex flex-col gap-0.5 items-center justify-center text-tertiary",
-  icon: "flex items-center justify-center gap-2 size-8 rounded-md text-tertiary",
-  iconActive: "bg-layer-transparent-selected text-secondary !text-icon-primary",
-  iconInactive: "group-hover:text-icon-secondary group-hover:bg-layer-transparent-hover !text-icon-tertiary",
+  /* 概念稿：轨内图标钮 40px 圆角 11；激活 = 墨黑圆角块 + 白图标 + 轻影 */
+  icon: "flex items-center justify-center gap-2 size-10 rounded-[11px] transition-colors duration-150",
+  iconActive: "bg-[#131619] text-white shadow-[0_1px_2px_rgba(19,22,25,.28),0_6px_16px_rgba(19,22,25,.2)]",
+  iconInactive: "text-[#52525b] group-hover:text-[#3f3f46] group-hover:bg-black/[.055]",
   label: "text-caption-sm-medium",
   labelActive: "text-secondary",
   labelInactive: "group-hover:text-secondary text-tertiary",
@@ -97,19 +101,19 @@ function AppSidebarItemIcon({ icon, highlight }: AppSidebarItemIconProps) {
   );
 }
 
-function AppSidebarLinkItem({ href, children, className }: AppSidebarLinkItemProps) {
+function AppSidebarLinkItem({ href, children, className, title }: AppSidebarLinkItemProps) {
   if (!href) return null;
 
   return (
-    <Link href={href} className={cn(styles.base, className)}>
+    <Link href={href} title={title} className={cn(styles.base, className)}>
       {children}
     </Link>
   );
 }
 
-function AppSidebarButtonItem({ children, onClick, disabled = false, className }: AppSidebarButtonItemProps) {
+function AppSidebarButtonItem({ children, onClick, disabled = false, className, title }: AppSidebarButtonItemProps) {
   return (
-    <button className={cn(styles.base, className)} onClick={onClick} disabled={disabled} type="button">
+    <button className={cn(styles.base, className)} onClick={onClick} disabled={disabled} title={title} type="button">
       {children}
     </button>
   );
@@ -139,7 +143,11 @@ function AppSidebarItem({ variant = "link", item }: AppSidebarItemProps) {
   );
 
   if (variant === "link") {
-    return <AppSidebarLinkItem href={href}>{commonItems}</AppSidebarLinkItem>;
+    return (
+    <AppSidebarLinkItem href={href} title={label}>
+      {commonItems}
+    </AppSidebarLinkItem>
+  );
   }
 
   if (variant === "span") {
@@ -150,7 +158,7 @@ function AppSidebarItem({ variant = "link", item }: AppSidebarItemProps) {
   }
 
   return (
-    <AppSidebarButtonItem onClick={onClick} disabled={disabled}>
+    <AppSidebarButtonItem onClick={onClick} disabled={disabled} title={label}>
       {commonItems}
     </AppSidebarButtonItem>
   );

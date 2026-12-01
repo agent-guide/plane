@@ -154,7 +154,9 @@ export const BaseListRoot = observer(function BaseListRoot(props: IBaseListRoot)
 
   return (
     <IssueLayoutHOC layout={EIssueLayoutTypes.LIST}>
-      <div className={`relative size-full bg-surface-2`}>
+      {/* 无框化（2026-11-30 方向修正）：纯白画布直接铺内容——质感由
+          毛玻璃 sticky 工具行/发丝线/留白承担，不再用卡片边框投影。 */}
+      <div className="relative size-full bg-white">
         <List
           issuesMap={issueMap}
           displayProperties={displayProperties}

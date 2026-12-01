@@ -8,16 +8,17 @@ import type { IconGlyph } from "@makeplane/propel/components/icon";
 // plane imports
 import type { TLogoProps } from "@plane/types";
 import { FavoriteFolderIcon } from "@plane/blocks/icons";
-import { CyclesOutline, ModuleOutline, PagesOutline, ProjectsOutline, ViewsOutline } from "@makeplane/propel/icons";
+/* 图标语言（2026-11-30 概念稿对齐）：Lucide 线稿替代 propel *Outline */
+import { Boxes, CalendarClock, Notebook, SquareStack, FolderKanban } from "lucide-react";
 import type { ISvgIcons } from "@plane/blocks/icons";
 import { Logo } from "@plane/blocks/emoji-icon-picker";
 
 const ICON_MAP: Record<string, React.FC<ISvgIcons> | IconGlyph> = {
-  page: PagesOutline,
-  project: ProjectsOutline,
-  view: ViewsOutline,
-  module: ModuleOutline,
-  cycle: CyclesOutline,
+  page: Notebook,
+  project: FolderKanban,
+  view: SquareStack,
+  module: Boxes,
+  cycle: CalendarClock,
   folder: FavoriteFolderIcon,
 };
 
@@ -27,18 +28,18 @@ type Props = {
 };
 
 export const FavoriteItemIcon = ({ type, logo }: Props) => {
-  const Icon = ICON_MAP[type] ?? PagesOutline;
+  const Icon = ICON_MAP[type] ?? Notebook;
 
   return (
     <>
       <div className="hidden size-5 items-center justify-center group-hover:flex">
-        <Icon className="m-auto size-4 flex-shrink-0 stroke-[1.5]" />
+        <Icon className="m-auto size-3.5 flex-shrink-0" />
       </div>
       <div className="flex size-5 items-center justify-center group-hover:hidden">
         {logo?.in_use ? (
           <Logo logo={logo} size={16} type={type === "project" ? "material" : "lucide"} />
         ) : (
-          <Icon className="m-auto size-4 flex-shrink-0 stroke-[1.5]" />
+          <Icon className="m-auto size-3.5 flex-shrink-0" />
         )}
       </div>
     </>

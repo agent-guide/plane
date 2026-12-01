@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
 // services
 import { orchestrationService, type OrchestrationTeam } from "@/services/agent-teams/orchestration.service";
@@ -100,18 +100,18 @@ export function TeamBindModal({
         {/* 两步语义告知：绑定只定「谁干活」，流程随后配置 */}
         <p className="text-11 text-tertiary">{t("agent_teams_bind_team_semantics")}</p>
         <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}>
-            {t("cancel")}
-          </PropelButton>
+          <PropelButton variant="secondary" size="lg" onClick={handleClose}
+  label={t("cancel")}
+/>
           <PropelButton
             variant="primary"
             size="lg"
             onClick={() => void submit()}
             loading={submitting}
             disabled={!teamId}
-          >
-            {t("agent_teams_bind_team_confirm")}
-          </PropelButton>
+          
+  label={t("agent_teams_bind_team_confirm")}
+/>
         </div>
       </div>
     </ModalCore>

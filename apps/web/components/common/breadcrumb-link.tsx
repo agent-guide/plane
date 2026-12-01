@@ -18,12 +18,6 @@ type Props = {
   isLast?: boolean;
 };
 
-const IconWrapper = React.memo(function IconWrapper({ icon }: { icon: React.ReactNode }) {
-  return <Breadcrumbs.Icon>{icon}</Breadcrumbs.Icon>;
-});
-
-IconWrapper.displayName = "IconWrapper";
-
 const LabelWrapper = React.memo(function LabelWrapper({ label }: { label: React.ReactNode }) {
   return <div className="relative line-clamp-1 block max-w-[150px] truncate overflow-hidden">{label}</div>;
 });
@@ -37,14 +31,11 @@ const BreadcrumbContent = React.memo(function BreadcrumbContent({
   icon?: React.ReactNode;
   label?: React.ReactNode;
 }) {
-  if (!icon && !label) return null;
+  if (!label) return null;
 
-  return (
-    <>
-      {icon && <IconWrapper icon={icon} />}
-      {label && <LabelWrapper label={label} />}
-    </>
-  );
+  /* 2026-12-01 定案：面包屑一律纯文字（全站去图标）——emoji/立体图标是
+     「呆板陈旧」主因，一处禁用覆盖全部 20+ 调用点的 icon prop。 */
+  return <LabelWrapper label={label} />;
 });
 
 BreadcrumbContent.displayName = "BreadcrumbContent";

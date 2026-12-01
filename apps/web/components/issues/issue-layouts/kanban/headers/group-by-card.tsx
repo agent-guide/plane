@@ -93,13 +93,14 @@ export const HeaderGroupByCard = observer(function HeaderGroupByCard(props: IHea
   if (isCollapsed)
     return (
       <span className={cn("flex shrink-0 items-center gap-1", !sub_group_by && "flex-col")}>
-        <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-xs">
-          {icon ? icon : <CircleOutline width={16} height={16} />}
+        {/* 概念稿 .lane-h .sw：10px 纯色圆点（色块图标→点，列头降噪） */}
+        <span className="flex size-2.5 shrink-0 items-center justify-center overflow-hidden rounded-full">
+          {icon ? icon : <CircleOutline width={10} height={10} />}
         </span>
         {!sub_group_by && (
           <>
-            <span className="max-h-100 vertical-lr truncate text-body-sm-medium text-primary">{title}</span>
-            <span className="pr-0.5 text-body-xs-medium text-tertiary">{count || 0}</span>
+            <span className="max-h-100 vertical-lr truncate text-13 font-medium text-primary">{title}</span>
+            <span className="pr-0.5 text-12 text-tertiary">{count || 0}</span>
           </>
         )}
         <ArrowExpandOutline className="size-3 shrink-0 text-secondary" />
@@ -129,16 +130,18 @@ export const HeaderGroupByCard = observer(function HeaderGroupByCard(props: IHea
           handleOnSubmit={handleAddIssuesToView}
         />
       )}
-      <div className="relative flex w-full flex-shrink-0 flex-row items-center gap-1">
-        <div className="flex size-5 flex-shrink-0 items-center justify-center overflow-hidden rounded-xs">
-          {icon ? icon : <CircleOutline width={16} height={16} />}
+      <div className="relative flex w-full flex-shrink-0 flex-row items-center gap-1.5">
+        <div className="flex size-4 flex-shrink-0 items-center justify-center overflow-hidden rounded-xs">
+          {icon ? icon : <CircleOutline width={14} height={14} />}
         </div>
 
         <div className="relative flex w-full flex-row items-baseline gap-1 overflow-hidden">
-          <div className="line-clamp-1 inline-block truncate overflow-hidden text-body-sm-medium text-primary">
+          <div className="line-clamp-1 inline-block truncate overflow-hidden text-13 font-semibold tracking-[-0.008em] text-primary">
             {title}
           </div>
-          <div className="flex-shrink-0 pl-2 text-body-xs-medium text-tertiary">{count || 0}</div>
+          <div className="ml-1.5 flex-shrink-0 text-12 font-medium text-[#71717a]">
+            {count || 0}
+          </div>
         </div>
 
         <IconButton

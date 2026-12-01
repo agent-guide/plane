@@ -222,9 +222,9 @@ export const TopNavPowerK = observer(() => {
         <div
           role="presentation"
           className={cn(
-            "flex h-7 w-full items-center rounded-lg border border-subtle-1 bg-layer-2 p-2 transition-colors duration-200",
+            "flex h-9 w-full items-center rounded-[10px] border border-[#e4e4e7] bg-white px-2.5 transition-colors duration-200 hover:border-[#d4d4d8]",
             {
-              "bg-layer-1": isOpen,
+              "border-[#d4d4d8]": isOpen,
             }
           )}
           onClick={() => inputRef.current?.focus()}

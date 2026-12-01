@@ -79,12 +79,13 @@ export const GROUPED_WORKSPACE_SETTINGS: Record<WORKSPACE_SETTINGS_CATEGORY, TWo
   [WORKSPACE_SETTINGS_CATEGORY.ADMINISTRATION]: [
     WORKSPACE_SETTINGS["general"],
     WORKSPACE_SETTINGS["members"],
-    WORKSPACE_SETTINGS["billing-and-plans"],
+    // 2026-11-29 隐藏上游付费运营页（功能保留，仅导航不展示）
+    // WORKSPACE_SETTINGS["billing-and-plans"],
     WORKSPACE_SETTINGS["export"],
   ],
   [WORKSPACE_SETTINGS_CATEGORY.FEATURES]: [],
-  [WORKSPACE_SETTINGS_CATEGORY.FEATURES]: [
-    WORKSPACE_SETTINGS["connections"],
-  ],
-  [WORKSPACE_SETTINGS_CATEGORY.DEVELOPER]: [WORKSPACE_SETTINGS["webhooks"]],
+  // 2026-11-29 连接页暂时隐藏（编排域功能保留，暂未投用；恢复取消注释即可）
+  [WORKSPACE_SETTINGS_CATEGORY.FEATURES]: [],
+  // 2026-11-29 隐藏 webhooks（上游开发者功能，与业务无关；功能保留仅导航不展示）
+  [WORKSPACE_SETTINGS_CATEGORY.DEVELOPER]: [],
 };

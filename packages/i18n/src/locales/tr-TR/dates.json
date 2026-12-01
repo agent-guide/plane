@@ -1,0 +1,7 @@
+{
+  "today": "Bugün",
+  "tomorrow": "Yarın",
+  "overdue_days": "{days} gün gecikti",
+  "due_on": "{date} son",
+  "today_at": "Bugün {time}"
+}

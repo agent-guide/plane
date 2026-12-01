@@ -53,7 +53,7 @@ function ProjectAttributes(props: Props) {
               estimateItemSize={64}
             >
               <Select.Trigger<TNetworkChoice>
-                variant="pill-md"
+                variant="select-2xl"
                 tabIndex={getIndex("network")}
                 prependIcon={(networks) =>
                   networks[0] ? <ProjectNetworkIcon iconKey={networks[0].iconKey} /> : undefined

@@ -109,6 +109,8 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
 
   const containerRef = sub_group_by && scrollableContainerRef ? scrollableContainerRef : columnRef;
 
+
+
   const loadMoreIssuesInThisGroup = useCallback(() => {
     loadMoreIssues(groupId, sub_group_id === "null" ? undefined : sub_group_id);
   }, [loadMoreIssues, groupId, sub_group_id]);
@@ -284,8 +286,8 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
       className={cn(
         "relative h-full min-h-[120px] transition-all",
         { "pt-2": !sub_group_by },
-        { "rounded-sm bg-layer-1": isDraggingOverColumn },
-        { "vertical-scrollbar scrollbar-md": !sub_group_by && !shouldOverlayBeVisible }
+        { "bg-layer-1": isDraggingOverColumn },
+        { "scrollbar-hide [scrollbar-gutter:stable_both-edges] overflow-y-auto": !sub_group_by && !shouldOverlayBeVisible }
       )}
       ref={columnRef}
     >

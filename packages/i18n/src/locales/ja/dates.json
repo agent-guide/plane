@@ -1,0 +1,7 @@
+{
+  "today": "今日",
+  "tomorrow": "明日",
+  "overdue_days": "{days}日超過",
+  "due_on": "{date} まで",
+  "today_at": "今日 {time}"
+}

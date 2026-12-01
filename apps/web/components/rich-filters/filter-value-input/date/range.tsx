@@ -58,7 +58,7 @@ export const DateRangeFilterValueInput = observer(function DateRangeFilterValueI
       placeholder={EMPTY_FILTER_PLACEHOLDER_TEXT}
       weekStartsOn={userProfile?.start_of_the_week}
       // A pill segment of the condition, like the property and operator segments beside it.
-      className={cn("max-w-none text-body-xs-regular", { "text-danger-primary": isIncomplete })}
+      className={cn("rich-filter-value max-w-none text-body-xs-regular", { "text-danger-primary": isIncomplete })}
       variant="pill-lg"
       defaultOpen={isIncomplete}
       disabled={isDisabled}

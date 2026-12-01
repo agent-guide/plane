@@ -181,21 +181,24 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
       id={`issue-${issue.id}`}
       href={workItemLink}
       onClick={() => handleIssuePeekOverview(issue)}
-      className="w-full cursor-pointer"
+      /* data-issue-row：列表行材质作用域锚点（theme-uikit.css） */
+      className="w-full cursor-pointer data-issue-row"
       disabled={!!issue?.tempId || issue?.is_draft}
     >
+      {/* 2026-11-30 Linear 式重排：行内 hover 底移除（由 .data-issue-row::before 悬浮圆角面承担，避免双底），44px 呼吸行高 */}
       <Row
         ref={(node: HTMLDivElement | null) => {
           issueRef.current = node;
           rowRef(node);
         }}
+        
         className={cn(
-          "group/list-block relative flex min-h-11 flex-col gap-3 bg-layer-transparent py-3 text-body-xs-regular transition-colors hover:bg-layer-transparent-hover",
+          "group/list-block list-issue-row relative flex min-h-11 flex-col gap-3 py-3 text-body-xs-regular md:min-h-11 md:gap-2 md:py-1.5 lg:min-h-11 lg:py-1.5",
           {
-            "border-accent-strong": getIsIssuePeeked(issue.id) && peekIssue?.nestingLevel === nestingLevel,
+            "list-row-peeked": getIsIssuePeeked(issue.id) && peekIssue?.nestingLevel === nestingLevel,
             "border-strong-1": isIssueActive,
             "last:border-b-transparent": !getIsIssuePeeked(issue.id) && !isIssueActive,
-            "bg-accent-primary/5 hover:bg-accent-primary/10": isIssueSelected,
+            "bg-layer-1 hover:bg-layer-2": isIssueSelected,
             "bg-layer-1": isCurrentBlockDragging,
             "md:flex-row md:items-center": isSidebarCollapsed,
             "lg:flex-row lg:items-center": !isSidebarCollapsed,
@@ -240,7 +243,7 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
                 </Tooltip>
               )}
               {displayProperties && (displayProperties.key || displayProperties.issue_type) && (
-                <div className="flex-shrink-0" style={{ minWidth: `${keyMinWidth}px` }}>
+                <div className="list-issue-id flex-shrink-0" style={{ minWidth: `${keyMinWidth}px` }}>
                   {issue.project_id && (
                     <IssueIdentifier
                       issueId={issueId}
@@ -276,7 +279,7 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
             </div>
 
             <Tooltip label={issue.name} layout="stacked" align="start" disabled={isCurrentBlockDragging || isMobile}>
-              <p className="cursor-pointer truncate text-body-xs-medium text-primary">{issue.name}</p>
+              <p className="list-issue-title cursor-pointer truncate text-13 text-primary">{issue.name}</p>
             </Tooltip>
           </div>
           {!issue?.tempId && (
@@ -297,7 +300,7 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
           {!issue?.tempId ? (
             <>
               <IssueProperties
-                className={`relative flex min-w-0 flex-wrap ${isSidebarCollapsed ? "md:-m-0.5 md:flex-shrink-0 md:flex-grow md:flex-nowrap md:overflow-hidden md:p-0.5" : "lg:-m-0.5 lg:flex-shrink-0 lg:flex-grow lg:flex-nowrap lg:overflow-hidden lg:p-0.5"} items-center gap-2 whitespace-nowrap`}
+                className={`list-row-props relative flex min-w-0 flex-wrap ${isSidebarCollapsed ? "md:-m-0.5 md:flex-shrink-0 md:flex-grow md:flex-nowrap md:overflow-hidden md:p-0.5" : "lg:-m-0.5 lg:flex-shrink-0 lg:flex-grow lg:flex-nowrap lg:overflow-hidden lg:p-0.5"} items-center gap-2 whitespace-nowrap`}
                 issue={issue}
                 isReadOnly={!canEditIssueProperties}
                 updateIssue={updateIssue}

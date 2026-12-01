@@ -65,8 +65,9 @@ export function FilterItemContainer(props: FilterItemContainerProps) {
         render={
           <div
             ref={itemRef}
-            // an invalid condition outlines every segment in danger
-            className={cn("max-w-full transition-all duration-200", {
+            // rich-filter-pill：工具行样式锚点（theme-uikit.css 毯式幽灵化的豁免口）——
+            // 一个筛选条件呈现为一个对象（发丝边 + 白底 + r8），内部分段各自水洗
+            className={cn("rich-filter-pill max-w-full transition-all duration-200", {
               "*:border-danger-strong!": variant === "error",
             })}
           />

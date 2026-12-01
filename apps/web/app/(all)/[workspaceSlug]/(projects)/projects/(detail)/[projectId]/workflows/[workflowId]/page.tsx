@@ -12,7 +12,7 @@ import { useTranslation } from "@plane/i18n";
 import { useParams } from "react-router";
 import { Breadcrumbs } from "@/core/ui-compat";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
 import { Input, TextArea } from "@/core/ui-compat";
 import { Rocket, Workflow } from "lucide-react";
@@ -304,13 +304,13 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
               <>
                 {actionMessage ? <span className="text-12 text-tertiary">{actionMessage}</span> : null}
                 {actionError ? <span className="text-12 text-danger-primary">{actionError}</span> : null}
-                <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(true)}>
-                  {t("agent_teams_workflows_settings")}
-                </Button>
-                <Button variant="primary" size="lg" onClick={() => void publish()} loading={publishing || loading}>
-                  <Rocket className="size-4" aria-hidden />
-                  {publishing ? t("agent_teams_workflows_publishing") : t("agent_teams_workflows_publish")}
-                </Button>
+                <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(true)}
+  label={t("agent_teams_workflows_settings")}
+/>
+                <Button variant="primary" size="lg" onClick={() => void publish()} loading={publishing || loading}
+  icon={<Rocket className="size-4" aria-hidden />}
+  label={publishing ? t("agent_teams_workflows_publishing") : t("agent_teams_workflows_publish")}
+/>
               </>
             }
             toolCatalog={[]}
@@ -357,12 +357,12 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
             </div>
           </div>
           <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-            <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(false)}>
-              {t("agent_teams_workflows_cancel")}
-            </Button>
-            <Button variant="primary" size="lg" onClick={() => void saveInfo()} loading={savingInfo}>
-              {savingInfo ? t("agent_teams_workflows_saving") : t("agent_teams_workflows_save")}
-            </Button>
+            <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(false)}
+  label={t("agent_teams_workflows_cancel")}
+/>
+            <Button variant="primary" size="lg" onClick={() => void saveInfo()} loading={savingInfo}
+  label={savingInfo ? t("agent_teams_workflows_saving") : t("agent_teams_workflows_save")}
+/>
           </div>
         </ModalCore>
       </div>

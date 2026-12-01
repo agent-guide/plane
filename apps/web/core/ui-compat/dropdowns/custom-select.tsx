@@ -129,13 +129,13 @@ function CustomSelect(props: ICustomSelectProps) {
               modal={false}
               static
               ref={setPopperElement}
-              className="z-30"
+              className="z-[110]"
               style={styles.popper}
               {...attributes.popper}
             >
               <div
                 className={cn(
-                  "z-30 my-1 min-w-48 overflow-y-scroll rounded-md border-[0.5px] border-subtle-1 bg-surface-1 px-2 py-2.5 text-11 whitespace-nowrap focus:outline-none",
+                  "z-[110] my-1 min-w-48 overflow-y-scroll rounded-xl border border-subtle-1 bg-surface-1 px-2 py-2.5 text-14 whitespace-nowrap shadow-overlay-100 focus:outline-none",
                   optionsClassName
                 )}
               >

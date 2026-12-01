@@ -18,6 +18,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 // plane imports
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@makeplane/propel/elements/button";
 import { setToast, TOAST_TYPE } from "@/plane-compat/toast";
 import { EIconSize } from "@plane/constants";
 import { StateGroupIcon } from "@plane/blocks/icons";
@@ -27,7 +28,7 @@ import { EIssuesStoreType } from "@plane/types";
 import { ContentWrapper, ERowVariant, Table } from "@/core/ui-compat";
 import type { TTableColumn } from "@/core/ui-compat";
 import { Logo } from "@/plane-compat/emoji-icon-picker";
-import { Lock, Plus, RefreshCw, Workflow } from "lucide-react";
+import { Lock, RefreshCw, Workflow } from "lucide-react";
 // components
 import { EmptyRow, Section } from "@/components/agent-teams/section";
 import { CoverImage } from "@/components/common/cover-image";
@@ -577,25 +578,20 @@ function ProjectOverviewPage() {
                         // 编排域闸门（2026-10-30）：未绑定项目空态给绑定 CTA
                         // 而非新建（建了也执行不了）；已绑定恢复新建
                         binding ? (
-                          <button
-                            type="button"
+                          <Button
+                            variant="primary"
+                            size="lg"
+                            stretch="auto"
                             onClick={() =>
                               commandPalette.toggleCreateIssueModal(true, EIssuesStoreType.PROJECT, [projectId])
                             }
-                            className="inline-flex items-center gap-1.5 rounded-md bg-accent-primary px-3 py-1.5 text-[13px] font-medium text-on-color hover:bg-accent-primary-hover"
-                          >
-                            <Plus className="size-3.5" aria-hidden />
-                            {t("agent_teams_project_new_item")}
-                          </button>
+                          
+  label={t("agent_teams_project_new_item")}
+/>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setBindOpen(true)}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-accent-primary px-3 py-1.5 text-[13px] font-medium text-on-color hover:bg-accent-primary-hover"
-                          >
-                            <Plus className="size-3.5" aria-hidden />
-                            {t("agent_teams_bind_team_short")}
-                          </button>
+                          <Button variant="primary" size="lg" stretch="auto" onClick={() => setBindOpen(true)}
+  label={t("agent_teams_bind_team_short")}
+/>
                         )
                       }
                     />

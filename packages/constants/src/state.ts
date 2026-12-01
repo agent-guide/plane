@@ -23,31 +23,31 @@ export const STATE_GROUPS: {
     key: "backlog",
     label: "Backlog",
     defaultStateName: "Backlog",
-    color: "#d9d9d9",
+    color: "#6f6f76",  // zinc-400（backlog 中性灰，2026-11-30 新色板）
   },
   unstarted: {
     key: "unstarted",
     label: "Unstarted",
     defaultStateName: "Todo",
-    color: "#3f76ff",
+    color: "#636b9e",  // indigo
   },
   started: {
     key: "started",
     label: "Started",
     defaultStateName: "In Progress",
-    color: "#f59e0b",
+    color: "#a3803a",  // amber
   },
   completed: {
     key: "completed",
     label: "Completed",
     defaultStateName: "Done",
-    color: "#16a34a",
+    color: "#4c8a63",  // green
   },
   cancelled: {
     key: "cancelled",
     label: "Canceled",
     defaultStateName: "Cancelled",
-    color: "#dc2626",
+    color: "#ab4f48",  // red
   },
 };
 
@@ -92,22 +92,22 @@ export const PROGRESS_STATE_GROUPS_DETAILS = [
   {
     key: "completed_issues",
     title: "Completed",
-    color: "#16A34A",
+    color: "#4c8a63",
   },
   {
     key: "started_issues",
     title: "Started",
-    color: "#F59E0B",
+    color: "#a3803a",
   },
   {
     key: "unstarted_issues",
     title: "Unstarted",
-    color: "#3A3A3A",
+    color: "#3F3F46",
   },
   {
     key: "backlog_issues",
     title: "Backlog",
-    color: "#A3A3A3",
+    color: "#6f6f76",
   },
 ];
 

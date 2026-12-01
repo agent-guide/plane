@@ -1,0 +1,7 @@
+{
+  "today": "Aujourd'hui",
+  "tomorrow": "Demain",
+  "overdue_days": "{days} j de retard",
+  "due_on": "Échéance {date}",
+  "today_at": "Aujourd'hui {time}"
+}

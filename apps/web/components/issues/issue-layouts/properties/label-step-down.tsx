@@ -89,6 +89,7 @@ export function LabelsStepDownChip(props: TLabelsStepDownChipProps) {
   return (
     <div
       role="presentation"
+      data-prop-group="taxonomy"
       className={cn("relative flex min-w-0 shrink-0 items-center rounded-md", {
         "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-strong": showPills,
       })}

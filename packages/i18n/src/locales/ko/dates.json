@@ -1,0 +1,7 @@
+{
+  "today": "오늘",
+  "tomorrow": "내일",
+  "overdue_days": "{days}일 지남",
+  "due_on": "{date} 마감",
+  "today_at": "오늘 {time}"
+}

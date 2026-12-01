@@ -26,6 +26,7 @@ import RenderIfVisible from "@/components/core/render-if-visible-HOC";
 import { KanbanColumnLoader } from "@/components/ui/loader/layouts/kanban-layout-loader";
 // hooks
 import { useKanbanView } from "@/hooks/store/use-kanban-view";
+import { useProjectState } from "@/hooks/store/use-project-state";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
 // types
 // parent components
@@ -109,6 +110,7 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
   // i18n
   // store hooks
   const storeType = useIssueStoreType();
+  const projectState = useProjectState();
   const issueKanBanView = useKanbanView();
   // derived values
   const isDragDisabled = !issueKanBanView?.getCanUserDragDrop(group_by, sub_group_by);
@@ -217,15 +219,27 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
           return (
             <div
               key={subList.id}
+              style={
+                group_by === "state" && !sub_group_by
+                  ? (() => {
+                      const c = projectState.projectStates?.find((st) => st.id === subList.id)?.color;
+                      return c && /^#[0-9a-fA-F]{6}$/.test(c)
+                        ? { background: `color-mix(in oklab, ${c} 8%, white)` }
+                        : undefined;
+                    })()
+                  : undefined
+              }
               className={cn("group relative flex flex-shrink-0 flex-col", {
-                "w-[336px]": groupByVisibilityToggle.showIssues,
-                "rounded-lg bg-layer-1 p-2": sub_group_by === null,
-                "bg-layer-1 px-2 pt-1 pb-2": !!sub_group_by,
+                /* 概念稿 .lane：300px 托盘、r14、10px 内距、#f1f2f4，hover 微加深 */
+                "w-[300px]": groupByVisibilityToggle.showIssues,
+                "rounded-[14px] bg-[#f1f2f4] p-2.5 transition-colors duration-150 hover:bg-[#eef0f2]": sub_group_by === null,
+                "px-2 pt-1 pb-2": !!sub_group_by,
                 "rounded-b-lg": !!sub_group_by && isLastSubGroup,
               })}
             >
+              {/* 概念稿 .lane-h：表头与卡区 14px 呼吸（结构层与内容层分离） */}
               {sub_group_by === null && (
-                <div className="sticky top-0 z-[2] w-full flex-shrink-0 bg-layer-1 px-1 py-1.5">{groupHeaderCard}</div>
+                <div className="sticky top-0 z-[2] w-full flex-shrink-0 px-1 pt-1.5 pb-3">{groupHeaderCard}</div>
               )}
 
               {groupByVisibilityToggle.showIssues && (

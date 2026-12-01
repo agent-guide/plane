@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
-import { CustomSelect } from "@/core/ui-compat";
+import { Select } from "@plane/blocks/select";
 // services
 import { orchestrationService, type OrchestrationTeam } from "@/services/agent-teams/orchestration.service";
 
@@ -58,45 +58,26 @@ export function ProjectExecutionTeamField({
     );
   }
 
+  /* 2026-12-01 组件统一：迁移平台标准 Select（同表单「网络」字段款） */
   return (
-    <div className="h-7 flex-shrink-0">
-      <CustomSelect
-        value={value}
-        onChange={(v: string) => {
-          if (v) onChange(v);
-        }}
-        label={
-          <div className="flex h-full items-center gap-1">
-            {selectedTeam ? (
-              selectedTeam.name
-            ) : (
-              <span className="flex-grow truncate text-left text-placeholder">{t("agent_teams_exec_pick_team")} *</span>
-            )}
-          </div>
-        }
-        placement="bottom-start"
-        className="h-full"
-        buttonClassName="h-full"
-        noChevron
-      >
-        {loaded && teams.length === 0 ? (
-          <CustomSelect.Option key="__empty" value="">
-            <span className="text-12 text-tertiary">{t("agent_teams_exec_no_teams")}</span>
-          </CustomSelect.Option>
-        ) : null}
-        {teams.map((team) => (
-          <CustomSelect.Option key={team.id} value={team.id}>
-            <div className="flex items-start gap-2">
-              <div className="-mt-0.5">
-                <p>{team.name}</p>
-                {team.objective ? (
-                  <p className="line-clamp-1 max-w-60 text-11 text-placeholder">{team.objective}</p>
-                ) : null}
-              </div>
-            </div>
-          </CustomSelect.Option>
-        ))}
-      </CustomSelect>
-    </div>
+    <Select<{ id: string; name: string; objective?: string | null }>
+      getValues={() => teams}
+      value={selectedTeam ?? null}
+      onChange={(team) => {
+        if (team) onChange(team.id);
+      }}
+      getOptionValue={(team) => team.id}
+      getOptionLabel={(team) => team.name}
+      placeholder={`${t("agent_teams_exec_pick_team")} *`}
+      showSearch={false}
+      pinSelected={false}
+      estimateItemSize={40}
+    >
+      <Select.Trigger<{ id: string; name: string; objective?: string | null }> variant="select-2xl">
+        {(sel) => (
+          <span className="truncate">{sel[0] ? sel[0].name : `${t("agent_teams_exec_pick_team")} *`}</span>
+        )}
+      </Select.Trigger>
+    </Select>
   );
 }

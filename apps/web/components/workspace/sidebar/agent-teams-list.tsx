@@ -1,34 +1,32 @@
 /**
  * Copyright © 2026 agent-guide contributors
  * SPDX-License-Identifier: AGPL-3.0-only
- * See the LICENSE.txt file in the repository root for details.
  *
- * Agent Teams extension — 侧边栏团队折叠组（严格参照项目组的交互）：
- * 组头（名称 + [＋新建] + [展开箭头]）→ 团队行（可再展开：成员/流程
- * 子项列表，同项目组的二级结构）→ 底部"查看全部"。数据走 runtime-token
- * 通道（experts-auth）。纯本地 state，无 store 依赖。
+ * Agent Teams extension —— 侧边栏团队分区。结构层完全复用 SidebarSectionMenu
+ * （2026-11-30 定案：与项目分区同一组件，杜绝再分叉）；本文件只负责
+ * 数据（编排域团队列表 + localStorage 排序）与团队域差异（成员子菜单、
+ * 列表页路由）。团队视图（showAll）传 headerless，栏头即标题，避免重复。
  */
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Disclosure, Transition } from "@headlessui/react";
 import { useTranslation } from "@plane/i18n";
-import { ChevronRightIcon, PlusIcon, UserIcon } from "lucide-react";
-import { IconButton } from "@/plane-compat/icon-button";
-import { Tooltip } from "@/core/ui-compat";
+import { UserIcon } from "lucide-react";
+import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
+import { ListItemLink } from "@makeplane/propel/elements/list";
 import { teamInk } from "@/components/agent-teams/helper";
-import { cn } from "@plane/utils";
-// components
-import { SidebarNavItem } from "@/components/sidebar/sidebar-navigation";
-import { SidebarDraggableRow } from "@/components/sidebar/sidebar-draggable-row";
+import {
+  SidebarSectionMenu,
+  type TSectionMenuRow,
+} from "@/components/sidebar/sidebar-section-menu";
 import { agentTeamDetailPath, agentTeamsPath } from "@/components/agent-teams/helper";
 // 数据源切换（阶段 2′）：团队列表改走编排域同源 API
 import { orchestrationService, type OrchestrationTeam } from "@/services/agent-teams/orchestration.service";
 
 const STORAGE_KEY = "isAgentTeamsSidebarOpen";
-/** 侧边栏直列上限（项目组同款节流；更多走"查看全部"）。 */
+/** 侧栏直列上限（更多走列表页）。 */
 const SIDEBAR_TEAM_LIMIT = 6;
 
 /** 团队侧栏排序键（按工作区隔离）。 */
@@ -51,7 +49,14 @@ function sortByStoredOrder<T extends { id: string }>(teams: T[], workspaceSlug: 
   return [...teams].sort((a, b) => (rank.get(a.id) ?? stored.length) - (rank.get(b.id) ?? stored.length));
 }
 
-export function SidebarAgentTeamsList({ workspaceSlug }: { workspaceSlug: string }) {
+export function SidebarAgentTeamsList({
+  workspaceSlug,
+  /** 团队视图（轨道主菜单「团队」）：展示全部团队、无内置分区头。 */
+  showAll = false,
+}: {
+  workspaceSlug: string;
+  showAll?: boolean;
+}) {
   const { t } = useTranslation();
   const pathname = usePathname();
   // 归一化尾斜杠：compat 的 useRouter/Link 会给所有导航补尾斜杠，
@@ -67,8 +72,8 @@ export function SidebarAgentTeamsList({ workspaceSlug }: { workspaceSlug: string
     if (stored !== null) setIsOpen(stored === "true");
   }, []);
 
-  // 进入团队相关路由时自动展开（项目组同款行为）；路由变化即刷新
-  // 列表（新建团队跳详情后侧栏即时出现，无需手动刷新页面）
+  // 进入团队相关路由时自动展开；路由变化即刷新列表（新建团队跳详情后
+  // 侧栏即时出现，无需手动刷新页面）
   useEffect(() => {
     if (pathname.includes("/agent-teams")) {
       setIsOpen(true);
@@ -93,8 +98,8 @@ export function SidebarAgentTeamsList({ workspaceSlug }: { workspaceSlug: string
       });
   }, [workspaceSlug]);
 
-  // 拖拽排序（与项目行同一机器）：runtime 无团队排序字段，顺序持久化在
-  // localStorage（按工作区分键），新团队追加在末尾。
+  // 拖拽排序：runtime 无团队排序字段，顺序持久化在 localStorage（按工作区分键），
+  // 新团队追加在末尾。
   const handleTeamReorder = useCallback(
     (sourceId: string | undefined, destinationId: string | undefined, dropAtEnd: boolean) => {
       if (!sourceId) return;
@@ -106,7 +111,7 @@ export function SidebarAgentTeamsList({ workspaceSlug }: { workspaceSlug: string
         if (dropAtEnd) next.push(moved);
         else {
           const di = next.findIndex((team) => team.id === destinationId);
-          if (di >= 0) next.splice(di, 0, moved);
+          if (di >= 0) next.splice(di, 1, moved);
           else next.push(moved);
         }
         window.localStorage.setItem(orderKey(workspaceSlug), JSON.stringify(next.map((team) => team.id)));
@@ -117,117 +122,71 @@ export function SidebarAgentTeamsList({ workspaceSlug }: { workspaceSlug: string
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || showAll) return;
     load();
-  }, [isOpen, load]);
+  }, [isOpen, showAll, load]);
+
+  useEffect(() => {
+    if (showAll) load();
+  }, [showAll, load]);
 
   const toggle = (next: boolean) => {
     setIsOpen(next);
     window.localStorage.setItem(STORAGE_KEY, String(next));
   };
 
-  const visible = teams.slice(0, SIDEBAR_TEAM_LIMIT);
+  const visible = showAll ? teams : teams.slice(0, SIDEBAR_TEAM_LIMIT);
   const overflow = teams.length - visible.length;
 
-  return (
-    <Disclosure as="div" className="flex flex-col" defaultOpen={isOpen}>
-      {() => (
-        <>
-          <div className="group flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-placeholder hover:bg-layer-transparent-hover">
-            {/* 组头文字=跳团队列表页（整合自顶部工作区菜单的「团队」入口，
-                2026-10-22）；展开/收起由右侧箭头承担。 */}
-            <Link
-              href={agentTeamsPath(workspaceSlug)}
-              className="flex w-full items-center gap-1 text-left text-13 font-semibold whitespace-nowrap text-placeholder"
-            >
-              <span className="text-13 font-semibold">{t("agent_teams_sidebar_title")}</span>
-            </Link>
-            <div className="flex items-center gap-1">
-              {/* 新建入口跳列表页（含配额提示与完整表单），侧边栏不重复一套创建弹层 */}
-              <Tooltip tooltipHeading={t("agent_teams_create_team")} tooltipContent="">
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  icon={PlusIcon}
-                  className="hidden text-placeholder group-hover:inline-flex"
-                  aria-label={t("agent_teams_create_team")}
-                  onClick={() => router.push(agentTeamsPath(workspaceSlug))}
-                />
-              </Tooltip>
-              <IconButton
-                variant="ghost"
-                size="sm"
-                icon={ChevronRightIcon}
-                onClick={() => toggle(!isOpen)}
-                className="text-placeholder"
-                iconClassName={cn("transition-transform", { "rotate-90": isOpen })}
-                aria-label={t(isOpen ? "agent_teams_sidebar_collapse" : "agent_teams_sidebar_expand")}
-              />
-            </div>
-          </div>
-          <Transition
-            as="div"
-            show={isOpen}
-            enter="transition duration-100 ease-out"
-            enterFrom="transform scale-95 opacity-0"
-            enterTo="transform scale-100 opacity-100"
-            leave="transition duration-75 ease-out"
-            leaveFrom="transform scale-100 opacity-100"
-            leaveTo="transform scale-95 opacity-0"
+  const rows: TSectionMenuRow[] = visible.map((team) => {
+    const href = agentTeamDetailPath(workspaceSlug, team.id);
+    const membersHref = `/${workspaceSlug}/agent-teams/${team.id}/members`;
+    return {
+      id: team.id,
+      href,
+      title: team.name,
+      /* 标识与项目行同规（2026-11-30 统一）：16px 纯色 swatch，无字形；
+         色取名字 hash 墨色（与团队横幅/概览徽章同源） */
+      leading: (
+        <span
+          className="size-4 shrink-0 rounded-[5px]"
+          style={{ backgroundColor: teamInk(team.name) }}
+          aria-hidden
+        />
+      ),
+      isRouteActive: path === href,
+      highlight: path === href,
+      dragPreview: <p className="truncate text-secondary">{team.name}</p>,
+      /* 子项与项目子菜单同构：ListItem 行 + lucide 14px 图标 + 13px 文字 */
+      submenu: (
+        <ListItem density="compact">
+          <ListItemLink
+            href={membersHref}
+            render={<Link href={membersHref} />}
+            aria-current={path === membersHref ? "page" : undefined}
           >
-            <div className="mt-0.5 flex flex-col gap-0.5">
-              {visible.map((team, index) => {
-                const href = agentTeamDetailPath(workspaceSlug, team.id);
-                const membersHref = `/${workspaceSlug}/agent-teams/${team.id}/members`;
-                return (
-                  <SidebarDraggableRow
-                    key={team.id}
-                    rowId={team.id}
-                    dragInstanceId="AGENT_TEAMS"
-                    href={href}
-                    title={team.name}
-                    leading={
-                      /* 团队色标：名字 hash 取墨色（与团队横幅/概览徽章三处同色），
-                         对齐项目行 Logo 底色块的位与尺寸 */
-                      <span
-                        className="grid size-4 flex-shrink-0 place-items-center rounded-[4px] text-[9px] font-bold text-white"
-                        style={{ backgroundColor: teamInk(team.name) }}
-                      >
-                        {team.name.slice(0, 1).toUpperCase()}
-                      </span>
-                    }
-                    isRouteActive={path === href}
-                    highlight={path === href}
-                    isLastChild={index === visible.length - 1}
-                    onReorder={handleTeamReorder}
-                    dragPreview={<p className="truncate text-secondary">{team.name}</p>}
-                    submenu={
-                      <>
-                        {/* 子项：成员（流程入口已退役——流程归项目所有，随项目
-                            流程页管理，2026-10-29 方案 A）。 */}
-                        <Link href={membersHref} className="block">
-                          <SidebarNavItem isActive={path === membersHref}>
-                            <div className="flex w-full items-center gap-1.5 py-[1px]">
-                              <UserIcon className="size-4 flex-shrink-0" aria-hidden />
-                              <span className="text-11 font-medium">{t("agent_teams_members_title")}</span>
-                            </div>
-                          </SidebarNavItem>
-                        </Link>
-                      </>
-                    }
-                  />
-                );
-              })}
-              {loaded && overflow > 0 ? (
-                <div className="px-2 py-1 text-11 text-tertiary">
-                  {t("agent_teams_sidebar_more", { count: overflow })}
-                </div>
-              ) : null}
-              {/* 「查看全部」行已移除（2026-10-22）：组头文字即团队列表页入口。 */}
-            </div>
-          </Transition>
-        </>
-      )}
-    </Disclosure>
+            <UserIcon className="size-3.5 flex-shrink-0" aria-hidden />
+            <ListItemLabel>{t("agent_teams_members_title")}</ListItemLabel>
+          </ListItemLink>
+        </ListItem>
+      ),
+    };
+  });
+
+  return (
+    <SidebarSectionMenu
+      title={t("agent_teams_sidebar_title")}
+      listHref={agentTeamsPath(workspaceSlug)}
+      onAdd={() => router.push(agentTeamsPath(workspaceSlug))}
+      addLabel={t("agent_teams_create_team")}
+      rows={rows}
+      onReorder={handleTeamReorder}
+      dragInstanceId="AGENT_TEAMS"
+      overflowCount={loaded && overflow > 0 ? overflow : 0}
+      overflowLabel={t("agent_teams_sidebar_more", { count: overflow })}
+      headerless={showAll}
+      isOpen={isOpen}
+      onOpenChange={toggle}
+    />
   );
 }

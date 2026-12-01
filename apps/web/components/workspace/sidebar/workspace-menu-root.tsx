@@ -91,17 +91,18 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
               <button
                 type="button"
                 className={cn(
-                  "flex size-8 w-full items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
+                  "flex size-10 w-full items-center justify-center rounded-[11px] outline-none transition-colors duration-150 hover:bg-black/[.055] focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
                   {
-                    "bg-layer-1": isWorkspaceMenuOpen,
+                    "bg-black/[.055]": isWorkspaceMenuOpen,
                   }
                 )}
                 aria-label={t("aria_labels.projects_sidebar.open_workspace_switcher")}
+                title={t("aria_labels.projects_sidebar.open_workspace_switcher")}
               >
                 <AppSidebarItem.Icon
                   icon={
                     <WorkspaceAvatar
-                      size="md"
+                      size="sm"
                       src={getFileURL(activeWorkspace?.logo_url ?? "")}
                       alt={activeWorkspace?.name}
                       aria-hidden
@@ -120,7 +121,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                 className={cn(
                   "group/menu-button flex flex-grow items-center justify-between gap-1 truncate rounded-sm p-1 text-body-xs-medium text-secondary outline-none hover:bg-layer-1 focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
                   {
-                    "bg-layer-1": isWorkspaceMenuOpen,
+                    "bg-black/[.055]": isWorkspaceMenuOpen,
                   }
                 )}
                 aria-label={t("aria_labels.projects_sidebar.open_workspace_switcher")}

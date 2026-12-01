@@ -1,0 +1,7 @@
+{
+  "today": "Hari ini",
+  "tomorrow": "Besok",
+  "overdue_days": "Terlambat {days} hr",
+  "due_on": "Jatuh tempo {date}",
+  "today_at": "Hari ini {time}"
+}

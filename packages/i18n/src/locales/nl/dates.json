@@ -1,0 +1,7 @@
+{
+  "today": "Vandaag",
+  "tomorrow": "Morgen",
+  "overdue_days": "{days} d te laat",
+  "due_on": "Datum {date}",
+  "today_at": "Vandaag {time}"
+}

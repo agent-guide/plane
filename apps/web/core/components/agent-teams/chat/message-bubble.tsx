@@ -8,7 +8,7 @@
  */
 import { useCallback, useState } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { MessageSquarePlus } from "lucide-react";
 
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
@@ -52,7 +52,7 @@ export function MessageBubble({
 
   if (message.role === "user") {
     return (
-      <div className="max-w-[80%] min-w-0 self-end rounded-2xl rounded-br-md bg-accent-subtle px-4 py-2.5 text-body-sm-regular break-words text-primary">
+      <div className="max-w-[72%] min-w-0 self-end rounded-2xl rounded-br-md bg-accent-subtle px-4 py-3 text-body-sm-regular leading-[1.65] break-words text-primary">
         {message.content?.text}
         {message.attachments?.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
@@ -77,8 +77,8 @@ export function MessageBubble({
   const error = message.content?.error;
 
   return (
-    <div className="group flex max-w-[85%] min-w-0 flex-col items-start self-start">
-      <div className="w-full min-w-0 self-start rounded-2xl rounded-bl-md border border-subtle bg-layer-2 px-4 py-3 break-words">
+    <div className="group flex max-w-[min(85%,72ch)] min-w-0 flex-col items-start self-start">
+      <div className="w-full min-w-0 self-start rounded-2xl rounded-bl-md border border-subtle bg-layer-2 px-5 py-3.5 break-words leading-[1.7]">
         {message.kind === "confirm_card" && confirm ? (
           <ConfirmCardBody confirm={confirm} busy={busy} onConfirm={onConfirmCard} messageId={message.id} />
         ) : message.kind === "flow_card" && card ? (
@@ -222,7 +222,7 @@ export function StreamingBubble({
 function MarkdownBody({ text }: { text: string }) {
   // 复用项目标准 Markdown 渲染（remark-gfm 表格/删除线 + prose 文档节奏）——
   // 曾用裸 ReactMarkdown 无 gfm 插件，表格语法不渲染（11-18 实证）
-  return <MarkdownPreview content={text} className="text-body-sm-regular" />;
+  return <MarkdownPreview content={text} className="text-body-sm-regular leading-[1.7]" />;
 }
 
 /** 确认卡（L1 建卡预览）：确认创建走闸门链；取消作废；已决态只读。
@@ -326,7 +326,7 @@ function ConfirmCardBody({
       {/* 说明区：与正文字号一致（text-body-sm），用次级色和标题拉开层级——
           无底色块（11-20 反馈：弱底色圆角块显笨重） */}
       {confirm.description && (
-        <div className="text-body-sm-regular leading-relaxed whitespace-pre-wrap text-secondary">
+        <div className="text-body-sm-regular leading-[1.7] whitespace-pre-wrap text-secondary">
           {confirm.description}
         </div>
       )}
@@ -343,12 +343,12 @@ function ConfirmCardBody({
                 workflowVersionId: wfVersionId || undefined,
               })
             }
-          >
-            {t("agent_teams_chat_confirm_title")}
-          </Button>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onConfirm(messageId, "cancel")}>
-            {t("agent_teams_chat_confirm_cancel")}
-          </Button>
+          
+  label={t("agent_teams_chat_confirm_title")}
+/>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onConfirm(messageId, "cancel")}
+  label={t("agent_teams_chat_confirm_cancel")}
+/>
         </div>
       )}
     </div>
@@ -376,15 +376,15 @@ function ErrorBody({
         <div className="flex flex-col gap-1 rounded bg-layer-3 p-2">
           <div className="text-caption-sm-regular text-tertiary">{t("agent_teams_chat_checkpoint_title")}</div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" size="sm" onClick={() => onCheckpoint("continue")}>
-              {t("agent_teams_chat_continue")}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("convert")}>
-              {t("agent_teams_chat_convert")}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("stop")}>
-              {t("agent_teams_chat_stop_option")}
-            </Button>
+            <Button variant="primary" size="sm" onClick={() => onCheckpoint("continue")}
+  label={t("agent_teams_chat_continue")}
+/>
+            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("convert")}
+  label={t("agent_teams_chat_convert")}
+/>
+            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("stop")}
+  label={t("agent_teams_chat_stop_option")}
+/>
           </div>
         </div>
       )}

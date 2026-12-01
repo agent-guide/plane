@@ -1,137 +1,28 @@
 /**
- * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * Copyright (c) 2026-present Plane Software, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
 
 import { observer } from "mobx-react";
-import { useParams } from "next/navigation";
-// icons
-// plane imports
-import { EUserPermissions, EUserPermissionsLevel, SPACE_BASE_PATH, SPACE_BASE_URL } from "@plane/constants";
-import { useTranslation } from "@plane/i18n";
-import { Button } from "@makeplane/propel/elements/button";
-import { NewTabOutline, WorkItemsOutline } from "@makeplane/propel/icons";
-import { Tooltip } from "@makeplane/propel/components/tooltip";
-import { EIssuesStoreType } from "@plane/types";
-import { Breadcrumbs } from "@plane/blocks/breadcrumb";
-import { Header } from "@plane/blocks/layout";
+import { useParams } from "react-router";
 // components
-import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
-import { CountChip } from "@/components/common/count-chip";
-// constants
-import { HeaderFilters } from "@/components/issues/filters";
-// helpers
+import { AppSidebarToggleButton } from "@/components/sidebar/sidebar-toggle-button";
 // hooks
-import { useCommandPalette } from "@/hooks/store/use-command-palette";
-import { useIssues } from "@/hooks/store/use-issues";
-import { useProject } from "@/hooks/store/use-project";
-import { useUserPermissions } from "@/hooks/store/user";
-import { usePlatformOS } from "@/hooks/use-platform-os";
-// plane web imports
-import { CommonProjectBreadcrumbs } from "@/components/breadcrumbs/common";
-import { useProjectCrumbProps } from "@/components/breadcrumbs/use-project-crumb-props";
+import { useAppTheme } from "@/hooks/store/use-app-theme";
+import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
 
+/* 2026-12-01 单一命令行定案：新建主钮并入看板工具条右端（project-layout-root
+ * 的 endSlot），页头整行撤销——全页唯一右锚 = 命令行。面包屑行更早已移除
+ * （Linear 模式：项目名在侧栏）。AppHeader 对 null header 不再渲染 56px Row；
+ * 本组件仅在「侧栏已折叠 + 手风琴导航」时兜底渲染侧栏开关（否则该入口
+ * 在本页消失），其余情况返回 null。 */
 export const IssuesHeader = observer(function IssuesHeader() {
-  // router
-  const { workspaceSlug, projectId } = useParams();
-  const projectCrumb = useProjectCrumbProps(workspaceSlug?.toString(), projectId?.toString());
-  // store hooks
-  const {
-    issues: { getGroupIssueCount },
-  } = useIssues(EIssuesStoreType.PROJECT);
-  // i18n
-  const { t } = useTranslation();
-
-  const { currentProjectDetails, loader } = useProject();
-
-  const { toggleCreateIssueModal } = useCommandPalette();
-  const { allowPermissions } = useUserPermissions();
-  const { isMobile } = usePlatformOS();
-
-  const SPACE_APP_URL =
-    (SPACE_BASE_URL.trim() === "" && typeof window !== "undefined" ? window.location.origin : SPACE_BASE_URL) +
-    SPACE_BASE_PATH;
-  const publishedURL = `${SPACE_APP_URL}/issues/${currentProjectDetails?.anchor}`;
-
-  const issuesCount = getGroupIssueCount(undefined, undefined, false);
-  const canUserCreateIssue = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
-    EUserPermissionsLevel.PROJECT
-  );
-
-  return (
-    <Header>
-      <Header.LeftItem>
-        <div className="flex items-center gap-2.5">
-          <Breadcrumbs isLoading={loader === "init-loader"} className="flex-grow-0">
-            <CommonProjectBreadcrumbs
-              workspaceSlug={workspaceSlug?.toString()}
-              projectId={projectId?.toString()}
-              {...projectCrumb}
-            />
-            <Breadcrumbs.Item
-              component={
-                <BreadcrumbLink
-                  label="Work Items"
-                  href={`/${workspaceSlug}/projects/${projectId}/issues/`}
-                  icon={<WorkItemsOutline className="h-4 w-4 text-tertiary" />}
-                  isLast
-                />
-              }
-              isLast
-            />
-          </Breadcrumbs>
-          {issuesCount && issuesCount > 0 ? (
-            <Tooltip
-              label={`There are ${issuesCount} ${issuesCount > 1 ? "work items" : "work item"} in this project`}
-              layout="stacked"
-              side="bottom"
-              disabled={isMobile}
-            >
-              <CountChip count={issuesCount} />
-            </Tooltip>
-          ) : null}
-        </div>
-        {currentProjectDetails?.anchor ? (
-          <a
-            href={publishedURL}
-            className="group flex items-center gap-1.5 rounded-sm bg-accent-primary/10 px-2.5 py-1 text-caption-sm-medium text-accent-primary"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-primary" />
-            {t("workspace_projects.network.public.title")}
-            <NewTabOutline className="hidden h-3 w-3 group-hover:block" />
-          </a>
-        ) : (
-          <></>
-        )}
-      </Header.LeftItem>
-      <Header.RightItem>
-        <div className="hidden gap-2 md:flex">
-          <HeaderFilters
-            projectId={projectId}
-            currentProjectDetails={currentProjectDetails}
-            workspaceSlug={workspaceSlug}
-            canUserCreateIssue={canUserCreateIssue}
-          />
-        </div>
-        {canUserCreateIssue && (
-          <Button
-            variant="primary"
-            size="md"
-            stretch="auto"
-            type="button"
-            onClick={() => {
-              toggleCreateIssueModal(true, EIssuesStoreType.PROJECT);
-            }}
-          >
-            <div className="block sm:hidden">{t("issue.label", { count: 1 })}</div>
-            <div className="hidden sm:block">{t("issue.add.label")}</div>
-          </Button>
-        )}
-      </Header.RightItem>
-    </Header>
-  );
+  const { projectId, workItem } = useParams();
+  const { preferences } = useProjectNavigationPreferences();
+  const { sidebarCollapsed } = useAppTheme();
+  const shouldShowSidebarToggleButton =
+    preferences.navigationMode === "ACCORDION" || (!projectId && !workItem);
+  if (!(sidebarCollapsed && shouldShowSidebarToggleButton)) return null;
+  return <AppSidebarToggleButton />;
 });

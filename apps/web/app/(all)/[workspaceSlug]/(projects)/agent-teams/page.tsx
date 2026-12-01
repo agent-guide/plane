@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useRouter } from "next/navigation";
 // plane imports
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { EmptyStateDetailed, type ActionButton } from "@/plane-compat/empty-state";
 import { useTranslation } from "@plane/i18n";
 import {
@@ -255,9 +255,9 @@ function WorkspaceAgentTeamsPage() {
                     铃铛的「等待审批」标签（§12.6.4，带未决计数），此处为重复
                     入口且无徽标。 */}
                 {/* 全员自建（设计 2026-10-19）：入口常驻列表页头部。 */}
-                <Button variant="primary" size="lg" onClick={openCreate}>
-                  {t("agent_teams_create_team")}
-                </Button>
+                <Button variant="primary" size="lg" onClick={openCreate}
+  label={t("agent_teams_create_team")}
+/>
               </Header.RightItem>
             </Header>
           }
@@ -471,12 +471,12 @@ function WorkspaceAgentTeamsPage() {
             />
           </label>
           <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-            <Button variant="secondary" size="lg" onClick={() => setCreateOpen(false)}>
-              {t("cancel")}
-            </Button>
-            <Button variant="primary" size="lg" loading={creating} onClick={() => void submitCreate()}>
-              {t("agent_teams_create_submit")}
-            </Button>
+            <Button variant="secondary" size="lg" onClick={() => setCreateOpen(false)}
+  label={t("cancel")}
+/>
+            <Button variant="primary" size="lg" loading={creating} onClick={() => void submitCreate()}
+  label={t("agent_teams_create_submit")}
+/>
           </div>
         </div>
       </ModalCore>

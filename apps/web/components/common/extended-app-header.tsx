@@ -24,10 +24,14 @@ export const ExtendedAppHeader = observer(function ExtendedAppHeader(props: { he
   // derived values
   const shouldShowSidebarToggleButton = projectPreferences.navigationMode === "ACCORDION" || (!projectId && !workItem);
 
+  /* 空内容整体 null（配合 AppHeader Row 的 empty:hidden）：header 为 null
+     且无需侧栏开关时不留空壳，页头行高度归零（2026-12-01）。 */
+  if (!header && !(sidebarCollapsed && shouldShowSidebarToggleButton)) return null;
+
   return (
     <>
       {sidebarCollapsed && shouldShowSidebarToggleButton && <AppSidebarToggleButton />}
-      <div className="w-full">{header}</div>
+      {header ? <div className="w-full">{header}</div> : null}
     </>
   );
 });

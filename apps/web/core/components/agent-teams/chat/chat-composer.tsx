@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { Paperclip, Send } from "lucide-react";
 
 import { AttachmentInput, type AttachmentFile } from "@/components/attachments/attachment-input";
@@ -132,9 +132,9 @@ export function ChatComposer({
             </button> */}
           </div>
           {sending ? (
-            <Button variant="secondary" size="sm" onClick={onStop}>
-              {t("agent_teams_chat_stop")}
-            </Button>
+            <Button variant="secondary" size="sm" onClick={onStop}
+  label={t("agent_teams_chat_stop")}
+/>
           ) : (
             <Button
               variant="primary"
@@ -142,9 +142,9 @@ export function ChatComposer({
               appendIcon={<Send />}
               disabled={disabled || (!draft.trim() && attachments.filter((a) => a.status === "done").length === 0)}
               onClick={submit}
-            >
-              {t("agent_teams_chat_send")}
-            </Button>
+            
+  label={t("agent_teams_chat_send")}
+/>
           )}
         </div>
       </div>

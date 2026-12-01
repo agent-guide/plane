@@ -467,7 +467,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
               <div tabIndex={getIndex("discard_button")}>
                 <Button
                   variant="secondary"
-                  size="md"
+                  size="lg"
                   stretch="auto"
                   onClick={() => {
                     if (editorRef.current?.isEditorReadyToDiscard()) {
@@ -486,7 +486,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
               <div tabIndex={isDraft ? getIndex("submit_button") : getIndex("draft_button")}>
                 <Button
                   variant={moveToIssue ? "secondary" : "primary"}
-                  size="md"
+                  size="lg"
                   stretch="auto"
                   type="submit"
                   ref={submitBtnRef}
@@ -502,7 +502,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
                   loading={isMoving}
                   onClick={handleMoveToProjects}
                   disabled={isMoving}
-                  size="md"
+                  size="lg"
                   stretch="auto"
                   label={t("add_to_project")}
                 />

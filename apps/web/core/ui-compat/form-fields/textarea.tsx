@@ -45,7 +45,7 @@ const TextArea = React.forwardRef(function TextArea(
       className={cn(
         "no-scrollbar w-full bg-layer-2 placeholder-(--text-color-placeholder) outline-none",
         {
-          "rounded-md border-[0.5px] border-subtle-1": mode === "primary",
+          "rounded-lg border border-subtle": mode === "primary",
           "focus:ring-theme rounded-sm border-none bg-transparent ring-0 transition-all focus:ring-1":
             mode === "transparent",
           "rounded-sm border-none bg-transparent ring-0": mode === "true-transparent",

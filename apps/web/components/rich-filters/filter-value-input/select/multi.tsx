@@ -68,7 +68,7 @@ export const MultiSelectFilterValueInput = observer(function MultiSelectFilterVa
       defaultOpen={getFilterValueLength(condition.value) === 0}
     >
       {/* A pill segment of the condition, like the operator segment beside it. */}
-      <Select.Trigger variant="pill-lg" appendIcon={null} className="max-w-none text-body-xs-regular">
+      <Select.Trigger variant="pill-lg" appendIcon={null} className="rich-filter-value max-w-none text-body-xs-regular">
         <SelectedOptionsDisplay<string> selectedValue={condition.value} options={options} />
       </Select.Trigger>
     </Select>

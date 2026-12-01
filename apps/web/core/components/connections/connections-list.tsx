@@ -12,7 +12,7 @@ import useSWR from "swr";
 import { useTranslation } from "@plane/i18n";
 import { CircleDot, MoreHorizontal, Pencil, Plug, RefreshCw, Trash2 } from "lucide-react";
 import { CustomMenu, EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import {
   connectionsService,
   type ExternalConnection,
@@ -76,9 +76,9 @@ export const ConnectionsList = observer(function ConnectionsList({
         <p className="mx-auto mt-1 max-w-md text-body-xs-regular text-tertiary">
           {t("connections.empty_hint")}
         </p>
-        <Button variant="primary" size="sm" className="mt-4" onClick={onAdd}>
-          {t("connections.add")}
-        </Button>
+        <Button variant="primary" size="sm" className="mt-4" onClick={onAdd}
+  label={t("connections.add")}
+/>
       </div>
     );
   }
@@ -173,13 +173,13 @@ export const ConnectionsList = observer(function ConnectionsList({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setDeleteFor(null)}>
-              {t("cancel")}
-            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setDeleteFor(null)}
+  label={t("cancel")}
+/>
             {!deleteError ? (
-              <Button variant="error-fill" size="sm" loading={deleting} onClick={() => void handleDelete()}>
-                {t("connections.delete")}
-              </Button>
+              <Button variant="error-fill" size="sm" loading={deleting} onClick={() => void handleDelete()}
+  label={t("connections.delete")}
+/>
             ) : null}
           </div>
         </div>

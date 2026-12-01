@@ -74,54 +74,52 @@ export const IssueAttachmentActionButton = observer(function IssueAttachmentActi
 
   const onDrop = useCallback(
     (acceptedFiles: File[], rejectedFiles: FileRejection[]) => {
-      const totalAttachedFiles = acceptedFiles.length + rejectedFiles.length;
+      // 超限文件单独报错，但仍处理同批里的有效文件（不因一个超大丢弃其余）
+      if (rejectedFiles.length > 0) {
+        showUploadErrorToast(t, "too-large", maxFileSize);
+      }
+      if (acceptedFiles.length === 0 || !workspaceSlug) return;
 
-      if (rejectedFiles.length === 0) {
-        const currentFile: File = acceptedFiles[0];
-        if (!currentFile || !workspaceSlug) return;
-
-        setIsLoading(true);
-
+      // 多选：逐个串行上传（进度可控、避免并发占满带宽）
+      setIsLoading(true);
+      const uploadOne = async (currentFile: File) => {
         // 新建态（无 issueId）：延迟上传，回报 asset_id，建卡后由 base bulk 关联
         if (!issueId) {
-          fileService
-            .uploadProjectAsset(
+          try {
+            const res: TFileSignedURLResponse = await fileService.uploadProjectAsset(
               workspaceSlug,
               projectId,
               { entity_identifier: "", entity_type: EFileAssetType.ISSUE_ATTACHMENT },
               currentFile
-            )
-            .then((res: TFileSignedURLResponse) => onDeferredAsset?.({ id: res.asset_id, name: currentFile.name, size: currentFile.size }))
-            .catch(() => showUploadFailedToast(t))
-            .finally(() => setIsLoading(false));
+            );
+            onDeferredAsset?.({ id: res.asset_id, name: currentFile.name, size: currentFile.size });
+          } catch {
+            showUploadFailedToast(t);
+          }
           return;
         }
 
-        attachmentOperations
-          .create(currentFile)
-          .catch(() => {
-            setToast({
-              type: "error",
-              title: "Error!",
-              message: "File could not be attached. Try uploading again.",
-            });
-          })          .finally(() => {
-            handleFetchPropertyActivities();
-            setLastWidgetAction("attachments");
-            setIsLoading(false);
+        try {
+          await attachmentOperations.create(currentFile);
+        } catch {
+          setToast({
+            type: "error",
+            title: "Error!",
+            message: "File could not be attached. Try uploading again.",
           });
-        return;
-      }
-
-      if (totalAttachedFiles > 1) {
-        setToast({
-          type: "error",
-          title: t("common.error.label"),
-          message: t("attachment.only_one_file_allowed"),
-        });
-      } else {
-        showUploadErrorToast(t, "too-large", maxFileSize);
-      }      return;
+        }
+      };
+      (async () => {
+        for (const file of acceptedFiles) {
+          // eslint-disable-next-line no-await-in-loop
+          await uploadOne(file);
+        }
+        if (issueId) {
+          handleFetchPropertyActivities();
+          setLastWidgetAction("attachments");
+        }
+        setIsLoading(false);
+      })();
     },
     [attachmentOperations, maxFileSize, workspaceSlug, issueId, projectId, onDeferredAsset, handleFetchPropertyActivities, setLastWidgetAction, t]
   );
@@ -129,7 +127,7 @@ export const IssueAttachmentActionButton = observer(function IssueAttachmentActi
   const { getRootProps, getInputProps, open } = useDropzone({
     onDrop,
     maxSize: maxFileSize,
-    multiple: false,
+    multiple: true,
     disabled: isLoading || disabled,
     // A custom button opens the picker itself, so the drop zone around it stays out of the tab order.
     noClick: !!customButton,

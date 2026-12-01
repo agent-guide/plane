@@ -5,7 +5,7 @@
  * 设计系统标本页（dev 验收面）——按设计系统展示页标准搭建：
  * 主 CTA 领衔、变体矩阵、状态列、真实组合场景。逐项验收唯一入口。
  */
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { Input, TextArea } from "@/core/ui-compat";
 
 const variants = ["primary", "secondary", "tertiary", "ghost", "error-fill", "error-outline", "link"] as const;
@@ -37,10 +37,18 @@ export default function DesignSystemPage() {
           </div>
           <div className="rounded-lg border border-subtle bg-surface-1 p-8">
             <div className="flex flex-wrap items-center gap-4">
-              <Button variant="primary" size="xl">创建工作卡</Button>
-              <Button variant="primary" size="lg">确认通过</Button>
-              <Button variant="primary" size="xl" disabled>已提交</Button>
-              <Button variant="primary" size="lg" loading>处理中</Button>
+              <Button variant="primary" size="lg"
+  label={创建工作卡}
+/>
+              <Button variant="primary" size="lg"
+  label={确认通过}
+/>
+              <Button variant="primary" size="lg" disabled
+  label={已提交}
+/>
+              <Button variant="primary" size="lg" loading
+  label={处理中}
+/>
             </div>
             <p className="mt-6 text-caption-sm-regular text-tertiary">
               黑 CTA · 顶部微高光 · 底部 1px 影 · hover 提亮 · active 凹陷
@@ -66,11 +74,15 @@ export default function DesignSystemPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   {sizes.map((sz) => (
-                    <Button key={sz} variant={v} size={sz}>按钮</Button>
+                    <Button key={sz} variant={v} size={sz}
+  label={按钮}
+/>
                   ))}
                 </div>
                 <div className="ml-auto flex items-center gap-3">
-                  <Button variant={v} size="base" disabled>禁用</Button>
+                  <Button variant={v} size="md" disabled
+  label={禁用}
+/>
                 </div>
               </div>
             ))}
@@ -114,9 +126,15 @@ export default function DesignSystemPage() {
               <p className="text-body-sm-medium text-primary">键盘数量口径确认（150 / 200 / 600）</p>
               <p className="text-caption-sm-regular text-tertiary">与报关行对齐最终数量，需书面确认回传</p>
               <div className="mt-1 flex items-center gap-3">
-                <Button variant="primary" size="lg">通过</Button>
-                <Button variant="secondary" size="lg">驳回</Button>
-                <Button variant="ghost" size="lg">稍后处理</Button>
+                <Button variant="primary" size="lg"
+  label={通过}
+/>
+                <Button variant="secondary" size="lg"
+  label={驳回}
+/>
+                <Button variant="ghost" size="lg"
+  label={稍后处理}
+/>
               </div>
             </div>
           </div>

@@ -14,7 +14,7 @@
  */
 import type { ReactNode } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@/core/ui-compat";
 
 export interface ApprovalAnswerPayload {
@@ -102,9 +102,9 @@ export function ApprovalAnswerArea({
                   attachmentIds ?? []
                 )
               }
-            >
-              {option.label}
-            </Button>
+            
+  label={option.label}
+/>
           ))}
         </div>
       </div>
@@ -125,9 +125,9 @@ export function ApprovalAnswerArea({
             loading={answering === "text"}
             disabled={answering !== "" || (!hasReason && !attachmentCount)}
             onClick={() => onAnswer("approved", textAnswer.trim(), "text", attachmentIds ?? [])}
-          >
-            {t("agent_teams_inbox_submit")}
-          </Button>
+          
+  label={t("agent_teams_inbox_submit")}
+/>
         </div>
       </div>
     );
@@ -178,9 +178,9 @@ export function ApprovalAnswerArea({
                     attachmentIds ?? []
                   )
                 }
-              >
-                {label}
-              </Button>
+              
+  label={label}
+/>
             );
           })}
         </div>
@@ -197,18 +197,18 @@ export function ApprovalAnswerArea({
         loading={answering === "approve"}
         disabled={answering !== ""}
         onClick={() => onAnswer("approved", "", "approve")}
-      >
-        {t("agent_teams_panel_approve")}
-      </Button>
+      
+  label={t("agent_teams_panel_approve")}
+/>
       <Button
         variant="error-outline"
         size="sm"
         loading={answering === "reject"}
         disabled={answering !== ""}
         onClick={() => onAnswer("rejected", "", "reject")}
-      >
-        {t("agent_teams_panel_reject")}
-      </Button>
+      
+  label={t("agent_teams_panel_reject")}
+/>
     </div>
   );
 }

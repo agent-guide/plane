@@ -1,0 +1,7 @@
+{
+  "today": "今日",
+  "tomorrow": "明日",
+  "overdue_days": "逾期 {days} 天",
+  "due_on": "{date} 截止",
+  "today_at": "今日 {time}"
+}

@@ -22,7 +22,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "@plane/i18n";
 // plane imports
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
 import { cn } from "@plane/utils";
 // icons
@@ -131,10 +131,9 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
                   size="sm"
                   onClick={() => void handleCopy()}
                   className={cn("gap-1.5", copied && "text-success-primary")}
-                >
-                  {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-                  {copied ? t("agent_teams_artifact_copied") : t("agent_teams_artifact_copy")}
-                </Button>
+                  icon={copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                  label={copied ? t("agent_teams_artifact_copied") : t("agent_teams_artifact_copy")}
+                />
               )}
               {content != null ? (
                 <Button
@@ -151,10 +150,10 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
                     a.click();
                     URL.revokeObjectURL(href);
                   }}
-                >
-                  <Download className="size-3.5" aria-hidden />
-                  {t("agent_teams_artifact_download")}
-                </Button>
+                
+  icon={<Download className="size-3.5" aria-hidden />}
+  label={t("agent_teams_artifact_download")}
+/>
               ) : null}
               <button
                 type="button"
@@ -170,10 +169,10 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
             {error ? (
               <div className="flex flex-col items-center gap-2 py-10">
                 <p className="text-body-sm-regular text-tertiary">{t("agent_teams_artifact_preview_failed")}</p>
-                <Button variant="secondary" size="sm" onClick={() => void load(artifact)}>
-                  <RefreshCw className="size-3.5" aria-hidden />
-                  {t("agent_teams_artifact_retry")}
-                </Button>
+                <Button variant="secondary" size="sm" onClick={() => void load(artifact)}
+  icon={<RefreshCw className="size-3.5" aria-hidden />}
+  label={t("agent_teams_artifact_retry")}
+/>
               </div>
             ) : content != null ? (
               <div className="max-h-[65vh] overflow-y-auto rounded-lg border border-subtle bg-layer-1 px-6 py-4">

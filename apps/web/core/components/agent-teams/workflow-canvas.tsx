@@ -34,7 +34,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { WorkflowGraph, WorkflowGraphNode } from "@/services/agent-teams/workflow.service";
 import { FormSelect } from "./form-select";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 import { MousePointerClick, Plus } from "lucide-react";
 // 面板小节标签/提示样式（其余控件均为 @plane/ui 组件）。
@@ -494,10 +494,10 @@ export function WorkflowCanvasEditor({
         {headerLeft}
         <CustomMenu
           customButton={
-            <Button variant="secondary" size="lg">
-              <Plus className="size-3.5" aria-hidden />
-              {t("agent_teams_canvas_add_node")}
-            </Button>
+            <Button variant="secondary" size="lg"
+  icon={<Plus className="size-3.5" aria-hidden />}
+  label={t("agent_teams_canvas_add_node")}
+/>
           }
           placement="bottom-start"
           closeOnSelect
@@ -517,9 +517,9 @@ export function WorkflowCanvasEditor({
         {error ? <span className="text-12 text-danger-primary">{error}</span> : null}
         {message ? <span className="text-emerald-600 text-12">{message}</span> : null}
         {headerRight}
-        <Button variant="primary" size="lg" onClick={() => void save()} loading={saving}>
-          {saving ? t("agent_teams_canvas_saving") : t("agent_teams_canvas_save")}
-        </Button>
+        <Button variant="primary" size="lg" onClick={() => void save()} loading={saving}
+  label={saving ? t("agent_teams_canvas_saving") : t("agent_teams_canvas_save")}
+/>
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -888,9 +888,9 @@ export function WorkflowCanvasEditor({
               ) : null}
               <span className="flex-1" />
               <div className="flex justify-end border-t border-subtle pt-3">
-                <Button variant="error-outline" size="lg" onClick={deleteSelected}>
-                  {t("agent_teams_canvas_delete_node")}
-                </Button>
+                <Button variant="error-outline" size="lg" onClick={deleteSelected}
+  label={t("agent_teams_canvas_delete_node")}
+/>
               </div>
             </div>
           ) : (

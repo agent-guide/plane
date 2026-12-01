@@ -9,7 +9,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import React from "react";
 // components
 import type { TButtonVariant } from "@/core/ui-compat/button";
-import { Button } from "@/core/ui-compat/button";
+import { Button } from "@makeplane/propel/components/button";
 import { cn } from "../utils";
 import { EModalPosition, EModalWidth } from "./constants";
 import { ModalCore } from "./modal-core";
@@ -93,9 +93,9 @@ export function AlertModalCore(props: Props) {
         </div>
       </div>
       <div className="flex flex-col-reverse gap-2 border-t-[0.5px] border-subtle px-5 py-4 sm:flex-row sm:justify-end">
-        <Button variant="secondary" onClick={handleClose}>
-          {secondaryButtonText}
-        </Button>
+        <Button variant="secondary" onClick={handleClose}
+  label={secondaryButtonText}
+/>
         <Button variant={BUTTON_VARIANTS[variant]} tabIndex={1} onClick={handleSubmit} loading={isSubmitting}>
           {isSubmitting ? primaryButtonText.loading : primaryButtonText.default}
         </Button>

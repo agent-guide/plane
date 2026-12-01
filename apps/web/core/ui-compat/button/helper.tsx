@@ -35,11 +35,13 @@ export interface IButtonStyling {
 }
 
 enum buttonSizeStyling {
-  sm = `px-3 py-1.5 font-medium text-11 rounded-sm flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
-  base = `px-4 py-2 font-medium text-13 rounded-sm flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
-  md = `px-4 py-1.5 font-medium text-13 rounded-sm flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
-  lg = `px-5 py-2 font-medium text-13 rounded-sm flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
-  xl = `px-5 py-3.5 font-medium text-13 rounded-sm flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
+  /* 2026-11-30 二次定尺（密集精确风，对齐 propel --control-* 终尺）：
+   * sm 24/r6 · md(base) 28/r8/10px · lg 32/r8/14px/12.5px 文字 */
+  sm = `h-6 px-2.5 font-normal text-12 rounded-md flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
+  base = `h-7 px-2.5 font-normal text-13 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
+  md = `h-7 px-2.5 font-normal text-13 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
+  lg = `h-8 px-3.5 font-medium text-[12.5px] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
+  xl = `h-9 px-4 font-normal text-13 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all justify-center`,
 }
 
 enum buttonIconStyling {
@@ -52,9 +54,9 @@ enum buttonIconStyling {
 
 export const buttonStyling: IButtonStyling = {
   primary: {
-    default: `text-on-color bg-accent-primary`,
-    hover: `hover:bg-accent-primary/80`,
-    pressed: `focus:text-custom-brand-40 focus:bg-accent-primary/80`,
+    default: `font-medium text-on-color bg-accent-primary`,
+    hover: `hover:bg-accent-primary-hover`,
+    pressed: `focus:bg-accent-primary-active`,
     disabled: `cursor-not-allowed !bg-layer-1 !text-on-color-disabled`,
   },
   "accent-primary": {
@@ -64,10 +66,10 @@ export const buttonStyling: IButtonStyling = {
     disabled: `cursor-not-allowed !text-accent-primary/60`,
   },
   "outline-primary": {
-    default: `text-accent-primary bg-transparent border border-accent-strong`,
-    hover: `hover:bg-accent-primary/20`,
-    pressed: `focus:text-accent-primary focus:bg-accent-primary/30`,
-    disabled: `cursor-not-allowed !text-accent-primary/60 !border-accent-strong-60 `,
+    default: `text-primary bg-transparent border border-strong`,
+    hover: `hover:bg-layer-2`,
+    pressed: `focus:bg-layer-2-active`,
+    disabled: `cursor-not-allowed !text-placeholder !border-subtle-1`,
   },
   "neutral-primary": {
     default: `text-secondary bg-surface-1 border border-subtle`,
@@ -82,7 +84,7 @@ export const buttonStyling: IButtonStyling = {
     disabled: `cursor-not-allowed !text-accent-primary/60`,
   },
   danger: {
-    default: `bg-danger-primary text-on-color`,
+    default: `font-semibold bg-danger-primary text-on-color`,
     hover: ` hover:bg-danger-primary-hover`,
     pressed: `focus:bg-danger-primary-active`,
     disabled: `cursor-not-allowed bg-layer-disabled! text-disabled!`,

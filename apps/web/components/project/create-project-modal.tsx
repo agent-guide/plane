@@ -69,7 +69,7 @@ export function CreateProjectModal(props: Props) {
         if (!open) onClose();
       }}
     >
-      <DialogContent size="lg" aria-label={t("create_project")}>
+      <DialogContent size="sm" aria-label={t("create_project")}>
         {currentStep === EProjectCreationSteps.CREATE_PROJECT && (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <CreateProjectForm

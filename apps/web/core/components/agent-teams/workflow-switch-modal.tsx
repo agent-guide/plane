@@ -11,7 +11,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { CheckIcon, ChevronDownIcon } from "@/plane-compat/icons";
 import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
 import { cn } from "@plane/utils";
@@ -137,9 +137,9 @@ export function WorkflowSwitchModal({
                 handleClose();
                 window.location.assign(`/${workspaceSlug}/projects/${projectId}/workflows`);
               }}
-            >
-              {t("agent_teams_wf_bind_go_create")}
-            </PropelButton>
+            
+  label={t("agent_teams_wf_bind_go_create")}
+/>
           </div>
         ) : (
           <div className="space-y-2">
@@ -212,18 +212,18 @@ export function WorkflowSwitchModal({
           {t(isMountMode ? "agent_teams_wf_setup_semantics" : "agent_teams_wf_switch_semantics")}
         </p>
         <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}>
-            {t("cancel")}
-          </PropelButton>
+          <PropelButton variant="secondary" size="lg" onClick={handleClose}
+  label={t("cancel")}
+/>
           <PropelButton
             variant="primary"
             size="lg"
             onClick={() => void submit()}
             loading={submitting}
             disabled={!selected || (!isMountMode && selected === currentWorkflowVersionId)}
-          >
-            {t(isMountMode ? "agent_teams_wf_setup_confirm" : "agent_teams_wf_switch_confirm")}
-          </PropelButton>
+          
+  label={t(isMountMode ? "agent_teams_wf_setup_confirm" : "agent_teams_wf_switch_confirm")}
+/>
         </div>
       </div>
     </ModalCore>

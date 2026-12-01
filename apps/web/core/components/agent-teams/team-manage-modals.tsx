@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
 import { CustomSelect } from "@/core/ui-compat";
 // services
@@ -72,17 +72,17 @@ export function TeamSettingsModal({
           />
         </label>
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}>
-            {t("cancel")}
-          </PropelButton>
+          <PropelButton variant="secondary" size="lg" onClick={handleClose}
+  label={t("cancel")}
+/>
           <PropelButton
             variant="primary"
             size="lg"
             loading={saving}
             onClick={() => onSave({ name: form.name.trim(), objective: form.objective.trim() })}
-          >
-            {t("save")}
-          </PropelButton>
+          
+  label={t("save")}
+/>
         </div>
       </div>
     </ModalCore>
@@ -272,18 +272,18 @@ export function AddMemberModal({
           {kind === "agent" ? t("agent_teams_member_agent_hint") : t("agent_teams_member_human_hint")}
         </p>
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}>
-            {t("cancel")}
-          </PropelButton>
+          <PropelButton variant="secondary" size="lg" onClick={handleClose}
+  label={t("cancel")}
+/>
           <PropelButton
             variant="primary"
             size="lg"
             loading={submitting}
             disabled={!selected}
             onClick={() => void submit()}
-          >
-            {t("agent_teams_add_member_title")}
-          </PropelButton>
+          
+  label={t("agent_teams_add_member_title")}
+/>
         </div>
       </div>
     </ModalCore>

@@ -14,7 +14,7 @@ import { useNavigate, useParams } from "react-router";
 import Link from "next/link";
 import { useTranslation } from "@plane/i18n";
 import { Bot, Power, User, UserMinus } from "lucide-react";
-import { Button as PropelButton } from "@/core/ui-compat/button";
+import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EmptyStateDetailed } from "@/plane-compat/empty-state";
 import { Breadcrumbs, ContentWrapper, Header, Table } from "@/core/ui-compat";
 import type { TTableColumn } from "@/core/ui-compat";
@@ -222,9 +222,9 @@ const MemberListPage = observer(function MemberListPage() {
               </Header.LeftItem>
               <Header.RightItem>
                 {canManage ? (
-                  <PropelButton variant="primary" size="lg" onClick={() => setAddOpen(true)}>
-                    {t("agent_teams_add_member_title")}
-                  </PropelButton>
+                  <PropelButton variant="primary" size="lg" onClick={() => setAddOpen(true)}
+  label={t("agent_teams_add_member_title")}
+/>
                 ) : null}
               </Header.RightItem>
             </Header>

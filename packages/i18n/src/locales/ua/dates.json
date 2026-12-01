@@ -1,0 +1,7 @@
+{
+  "today": "Сьогодні",
+  "tomorrow": "Завтра",
+  "overdue_days": "Прострочено {days} дн.",
+  "due_on": "Термін {date}",
+  "today_at": "Сьогодні {time}"
+}

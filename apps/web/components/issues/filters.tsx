@@ -96,6 +96,8 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
         projectDetails={currentProjectDetails ?? undefined}
         isEpic={storeType === EIssuesStoreType.EPIC}
       />
+      {/* 顺序（2026-12-01）：筛选（数据塑造）在前 → 布局/显示（呈现）成组 → 分析收尾 */}
+      <WorkItemFiltersToggle entityType={storeType} entityId={projectId} />
       <div className="hidden @4xl:flex">
         <LayoutSelection
           layouts={LAYOUTS}
@@ -110,7 +112,6 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
           activeLayout={activeLayout}
         />
       </div>
-      <WorkItemFiltersToggle entityType={storeType} entityId={projectId} />
       <FiltersDropdown
         miniIcon={<PreferencesOutline className="size-3.5" />}
         title={t("common.display")}

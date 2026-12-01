@@ -27,6 +27,7 @@ import RenderIfVisible from "@/components/core/render-if-visible-HOC";
 import { HIGHLIGHT_CLASS, getIssueBlockId } from "@/components/issues/issue-layouts/utils";
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
 // hooks
+import { useProjectState } from "@/hooks/store/use-project-state";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useKanbanView } from "@/hooks/store/use-kanban-view";
 import { useProject } from "@/hooks/store/use-project";
@@ -97,7 +98,7 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
 
   return (
     <>
-      <div className="relative">
+      <div className="kanban-card-top relative">
         {issue.project_id && (
           <IssueIdentifier
             issueId={issue.id}
@@ -125,13 +126,13 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
       </div>
 
       <Tooltip label={issue.name} layout="stacked" disabled={isMobile}>
-        <div className="w-full text-body-sm-medium break-words text-primary">
+        <div className="kanban-card-title w-full text-13 font-medium break-words text-primary">
           <span>{issue.name}</span>
         </div>
       </Tooltip>
 
       <IssueProperties
-        className="flex flex-wrap items-center gap-2 whitespace-nowrap text-tertiary"
+        className="kanban-card-props flex flex-wrap items-center gap-2.5 whitespace-nowrap text-tertiary"
         issue={issue}
         displayProperties={displayProperties}
         activeLayout="Kanban"
@@ -166,6 +167,7 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
   const workspaceSlug = routerWorkspaceSlug?.toString();
   // hooks
   const { getProjectIdentifierById } = useProject();
+  const projectStateStore = useProjectState();
   const { getIsIssuePeeked } = useIssueDetail(isEpic ? EIssueServiceType.EPICS : EIssueServiceType.ISSUES);
   const { handleRedirection } = useIssuePeekOverviewRedirection(isEpic);
   const { isMobile } = usePlatformOS();
@@ -181,6 +183,13 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
   const [isCurrentBlockDragging, setIsCurrentBlockDragging] = useState(false);
 
   const canEditIssueProperties = canEditProperties(issue?.project_id ?? undefined);
+
+  // 概念稿（kanban-final）卡片态梳理（11-30 定案）：左缘条是单一维度「注意级」通道——
+  // 紧急/高优先级 → 红条常显；完成态不占条通道（泳道列头已是状态维度，条不复述状态），
+  // 仅整卡 60% 变淡降低扫描优先级。
+  const isUrgent = issue?.priority === "urgent" || issue?.priority === "high";
+  const stateGroup = issue?.state_id ? projectStateStore.getStateById(issue.state_id)?.group : undefined;
+  const isDone = stateGroup === "completed";
 
   const isDragAllowed = canDragIssuesInCurrentGrouping && !issue?.tempId && canEditIssueProperties;
   const projectIdentifier = getProjectIdentifierById(issue?.project_id);
@@ -266,16 +275,18 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
           href={workItemLink}
           ref={cardRef}
           className={cn(
-            "block w-full rounded-lg border border-subtle-1 bg-layer-2 p-3 text-body-xs-regular outline-[0.5px] outline-transparent transition-all hover:border-strong hover:shadow-raised-200",
+            "kanban-card block w-full rounded-xl border border-subtle bg-surface-1 p-4 text-body-xs-regular transition-all duration-200 hover:-translate-y-[1px] hover:border-strong hover:shadow-raised-200",
             { "hover:cursor-pointer": isDragAllowed },
-            { "border border-accent-strong hover:border-accent-strong": getIsIssuePeeked(issue.id) },
-            { "z-[100] bg-layer-1": isCurrentBlockDragging }
+            { "is-peeked": getIsIssuePeeked(issue.id) },
+            { "z-[100] bg-surface-1": isCurrentBlockDragging },
+            { "is-urgent": isUrgent },
+            { "is-done": isDone }
           )}
           onClick={() => handleIssuePeekOverview(issue)}
           disabled={!!issue?.tempId}
         >
           <RenderIfVisible
-            classNames="flex flex-col gap-3"
+            classNames="flex flex-col"
             root={scrollableContainerRef}
             defaultHeight="100px"
             horizontalOffset={100}
