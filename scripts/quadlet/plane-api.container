@@ -4,6 +4,7 @@
 Image=localhost/plane-api:v1
 ContainerName=plane-api
 Network=agw-net
+Volume=/opt/plane/airflow-dags:/opt/plane/airflow-dags:Z
 PublishPort=127.0.0.1:18101:8000
 EnvironmentFile=/opt/plane/env/api.env
 # 凭据以环境变量注入（podman secret，type=env——应用代码零改动）

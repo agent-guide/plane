@@ -708,7 +708,13 @@ class WorkflowPublishEndpoint(BaseAPIView):
             # 未配置（本地无引擎）→ 过渡直接 finish（engine_deploy_ref 占位）
             import os
             from pathlib import Path as _Path
-            if os.environ.get("ORCHESTRATION_AIRFLOW_BASE_URL") and os.environ.get("ORCHESTRATION_AIRFLOW_TOKEN"):
+            # 引擎判定须兼容换票制（12-01 实证：只认静态 TOKEN 致走假发布分支，
+            # 版本标 published 但 DAG 从未落盘——占位 pending_worker 掩盖了未发布）
+            _engine_ready = os.environ.get("ORCHESTRATION_AIRFLOW_BASE_URL") and (
+                os.environ.get("ORCHESTRATION_AIRFLOW_TOKEN")
+                or (os.environ.get("ORCHESTRATION_AIRFLOW_USERNAME")
+                    and os.environ.get("ORCHESTRATION_AIRFLOW_PASSWORD")))
+            if _engine_ready:
                 from .worker import publish_workflow
                 result = publish_workflow(
                     workflow_id=wf.id, version_number=version.version,

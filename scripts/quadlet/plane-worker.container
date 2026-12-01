@@ -3,6 +3,7 @@
 Image=localhost/plane-api:v1
 ContainerName=plane-worker
 Network=agw-net
+Volume=/opt/plane/airflow-dags:/opt/plane/airflow-dags:Z
 EnvironmentFile=/opt/plane/env/api.env
 Exec=python procrastinate_worker.py
 Secret=plane-pg-pass,type=env,target=POSTGRES_PASSWORD
