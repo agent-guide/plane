@@ -12,6 +12,7 @@ EnvironmentFile=/opt/plane/env/airflow.env
 Volume=/opt/plane/airflow-dags:/opt/airflow/dags:Z
 Volume=/opt/plane/airflow-users.cfg:/opt/airflow/simple_auth_manager/users.cfg:ro,Z
 Secret=plane-airflow-db-pass
+Volume=/opt/plane/airflow-passwords.json:/opt/airflow/simple_auth_manager_passwords.json.generated:Z
 
 [Service]
 Restart=always
