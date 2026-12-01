@@ -103,8 +103,16 @@ class AirflowClient:
                 with _local_opener.open(request, timeout=self._timeout) as response:
                     return json.loads(response.read() or b"{}")
             except urllib.error.HTTPError as exc:
-                # 401 = 票过期：重签一次再试（每请求至多一次，防风暴）
-                if exc.code == 401 and self._username and not refreshed:
+                # 401 = 票过期；403 Invalid JWT = 引擎侧签名密钥变更后旧票失效
+                #（airflow 重启实证）——两者都是"票失效"语义，重签一次再试
+                _jwt_invalid = False
+                if exc.code == 403:
+                    try:
+                        _body = exc.read()
+                        _jwt_invalid = b"JWT" in _body or b"jwt" in _body
+                    except OSError:
+                        _jwt_invalid = False
+                if (exc.code == 401 or _jwt_invalid) and self._username and not refreshed:
                     refreshed = True
                     try:
                         exc.read()
