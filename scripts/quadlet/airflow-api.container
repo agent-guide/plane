@@ -6,7 +6,6 @@ Image=docker.io/apache/airflow:3.3.2-python3.11
 ContainerName=airflow-api
 Network=agw-net
 PublishPort=127.0.0.1:18090:8080
-User=root
 Exec=airflow api-server
 EnvironmentFile=/opt/plane/env/airflow.env
 Volume=/opt/plane/airflow-dags:/opt/airflow/dags:Z

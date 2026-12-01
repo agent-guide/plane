@@ -3,7 +3,6 @@
 Image=docker.io/apache/airflow:3.3.2-python3.11
 ContainerName=airflow-scheduler
 Network=agw-net
-User=root
 EnvironmentFile=/opt/plane/env/airflow.env
 Volume=/opt/plane/airflow-dags:/opt/airflow/dags:Z
 Exec=airflow scheduler
