@@ -22,9 +22,11 @@ export function UserGreetingsView(props: IUserGreetingsView) {
   // store hooks
   const { t } = useTranslation();
 
+  // 问候时段按用户资料时区判定——与下方时钟同时区，避免"问候语与钟表对不上"
   const hour = new Intl.DateTimeFormat("en-US", {
     hour12: false,
     hour: "numeric",
+    timeZone: user?.user_timezone,
   }).format(currentTime);
 
   const date = new Intl.DateTimeFormat("en-US", {
