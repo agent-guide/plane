@@ -906,5 +906,8 @@
     "properties": {
       "subscriber": "Abonnee"
     }
-  }
+  },
+  "greeting_morning": "Goedemorgen",
+  "greeting_afternoon": "Goedemiddag",
+  "greeting_evening": "Goedenavond"
 }

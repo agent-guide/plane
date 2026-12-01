@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Підписник"
     }
-  }
+  },
+  "greeting_morning": "Доброго ранку",
+  "greeting_afternoon": "Доброго дня",
+  "greeting_evening": "Доброго вечора"
 }

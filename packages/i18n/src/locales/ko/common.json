@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "구독자"
     }
-  }
+  },
+  "greeting_morning": "좋은 아침입니다",
+  "greeting_afternoon": "좋은 오후입니다",
+  "greeting_evening": "좋은 저녁입니다"
 }

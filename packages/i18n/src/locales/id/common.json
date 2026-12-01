@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Pelanggan"
     }
-  }
+  },
+  "greeting_morning": "Selamat pagi",
+  "greeting_afternoon": "Selamat siang",
+  "greeting_evening": "Selamat malam"
 }

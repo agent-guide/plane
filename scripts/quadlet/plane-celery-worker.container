@@ -1,0 +1,18 @@
+# plane celery worker（异步任务消费：邀请邮件/资产元数据/实例指标等）
+# broker=redis（env AMQP_URL），与 plane-api 同镜像不同命令，对齐测试服
+[Container]
+Image=localhost/plane-api:v1
+ContainerName=plane-celery-worker
+Network=agw-net
+EnvironmentFile=/opt/plane/env/api.env
+Exec=celery -A plane worker -l info -Q celery
+Secret=plane-pg-pass,type=env,target=POSTGRES_PASSWORD
+Secret=plane-minio-secret,type=env,target=AWS_SECRET_ACCESS_KEY
+Secret=plane-secret-key,type=env,target=SECRET_KEY
+Secret=plane-live-secret,type=env,target=LIVE_SERVER_SECRET_KEY
+Secret=plane-internal-token,type=env,target=ORCHESTRATION_INTERNAL_TOKEN
+Secret=plane-tenant-token,type=env,target=AGWMNGR_TENANT_TOKEN
+
+[Service]
+Restart=always
+RestartSec=10

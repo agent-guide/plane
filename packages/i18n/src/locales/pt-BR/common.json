@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Inscrito"
     }
-  }
+  },
+  "greeting_morning": "Bom dia",
+  "greeting_afternoon": "Boa tarde",
+  "greeting_evening": "Boa noite"
 }

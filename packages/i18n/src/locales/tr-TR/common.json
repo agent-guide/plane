@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Abone"
     }
-  }
+  },
+  "greeting_morning": "Günaydın",
+  "greeting_afternoon": "İyi öğleden sonra",
+  "greeting_evening": "İyi akşamlar"
 }

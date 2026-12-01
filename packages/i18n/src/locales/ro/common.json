@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Abonat"
     }
-  }
+  },
+  "greeting_morning": "Bună dimineața",
+  "greeting_afternoon": "Bună ziua",
+  "greeting_evening": "Bună seara"
 }

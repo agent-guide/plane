@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "訂閱者"
     }
-  }
+  },
+  "greeting_morning": "早安",
+  "greeting_afternoon": "午安",
+  "greeting_evening": "晚安"
 }

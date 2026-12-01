@@ -906,5 +906,8 @@
     "properties": {
       "subscriber": "Абонат"
     }
-  }
+  },
+  "greeting_morning": "Добро утро",
+  "greeting_afternoon": "Добър ден",
+  "greeting_evening": "Добър вечер"
 }

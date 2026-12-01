@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "購読者"
     }
-  }
+  },
+  "greeting_morning": "おはようございます",
+  "greeting_afternoon": "こんにちは",
+  "greeting_evening": "こんばんは"
 }

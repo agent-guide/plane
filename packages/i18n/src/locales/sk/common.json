@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "Odberateľ"
     }
-  }
+  },
+  "greeting_morning": "Dobré ráno",
+  "greeting_afternoon": "Dobré popoludnie",
+  "greeting_evening": "Dobrý večer"
 }

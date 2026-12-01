@@ -906,5 +906,8 @@
     "properties": {
       "subscriber": "გამომწერი"
     }
-  }
+  },
+  "greeting_morning": "დილა მშვიდობისა",
+  "greeting_afternoon": "შუადღე მშვიდობისა",
+  "greeting_evening": "საღამო მშვიდობისა"
 }

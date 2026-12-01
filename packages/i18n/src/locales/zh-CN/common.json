@@ -907,5 +907,8 @@
     "properties": {
       "subscriber": "订阅者"
     }
-  }
+  },
+  "greeting_morning": "早上好",
+  "greeting_afternoon": "下午好",
+  "greeting_evening": "晚上好"
 }
