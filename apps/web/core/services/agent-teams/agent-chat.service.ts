@@ -186,6 +186,43 @@ export async function sendMessage(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  /* 单帧解析：event:/data: 两行成帧。抽成函数是为了流结束时还能冲刷
+   * 缓冲里的最后一帧——此前 done 帧若随连接关闭落在 buffer 里未以空行
+   * 结尾，就会被静默丢弃（回复不落定稿、刷新才可见）。 */
+  const handleFrame = (frame: string) => {
+    let type = "";
+    let data = "";
+    for (const rawLine of frame.split("\n")) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      if (line.startsWith("event: ")) type = line.slice(7).trim();
+      else if (line.startsWith("data: ")) data += line.slice(6);
+    }
+    if (!type || !data) return;
+    try {
+      const obj = JSON.parse(data);
+      if (type === "delta") onEvent({ type: "delta", text: obj.text ?? "", messageId: obj.messageId });
+      else if (type === "stage") onEvent({ type: "stage", phase: obj.phase ?? "tool", label: obj.label ?? "" });
+      else if (type === "done")
+        onEvent({
+          type: "done",
+          messageId: obj.messageId,
+          userMessageId: obj.userMessageId,
+          kind: obj.kind,
+          content: obj.content ?? {},
+          stopReason: obj.stopReason,
+        });
+      else if (type === "error")
+        onEvent({
+          type: "error",
+          code: obj.code ?? "agent_error",
+          detail: obj.detail,
+          checkpoint: obj.checkpoint,
+          options: obj.options,
+        });
+    } catch {
+      /* 忽略残帧 */
+    }
+  };
   // SSE 流读取是顺序语义（逐帧消费），await 在循环内是必须而非可并行化——
   // no-await-in-loop 误报，豁免。
   /* eslint-disable no-await-in-loop */
@@ -194,43 +231,17 @@ export async function sendMessage(
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let sep: number;
-    // SSE 帧以空行分隔；event:/data: 两行成帧
-    while ((sep = buffer.indexOf("\n\n")) >= 0) {
+    // SSE 帧以空行（LF 或 CRLF）分隔
+    while ((sep = buffer.search(/\r?\n\r?\n/)) >= 0) {
+      const match = buffer.slice(sep).match(/^\r?\n\r?\n/)?.[0].length ?? 2;
       const frame = buffer.slice(0, sep);
-      buffer = buffer.slice(sep + 2);
-      let type = "";
-      let data = "";
-      for (const line of frame.split("\n")) {
-        if (line.startsWith("event: ")) type = line.slice(7).trim();
-        else if (line.startsWith("data: ")) data += line.slice(6);
-      }
-      if (!type || !data) continue;
-      try {
-        const obj = JSON.parse(data);
-        if (type === "delta") onEvent({ type: "delta", text: obj.text ?? "", messageId: obj.messageId });
-        else if (type === "stage") onEvent({ type: "stage", phase: obj.phase ?? "tool", label: obj.label ?? "" });
-        else if (type === "done")
-          onEvent({
-            type: "done",
-            messageId: obj.messageId,
-            userMessageId: obj.userMessageId,
-            kind: obj.kind,
-            content: obj.content ?? {},
-            stopReason: obj.stopReason,
-          });
-        else if (type === "error")
-          onEvent({
-            type: "error",
-            code: obj.code ?? "agent_error",
-            detail: obj.detail,
-            checkpoint: obj.checkpoint,
-            options: obj.options,
-          });
-      } catch {
-        /* 忽略残帧 */
-      }
+      buffer = buffer.slice(sep + match);
+      handleFrame(frame);
     }
   }
+  // 流结束：冲刷未以空行结尾的最后一帧（done 常是最后一帧）
+  buffer += decoder.decode();
+  if (buffer.trim()) handleFrame(buffer);
 }
 
 export async function shareMessageToCard(

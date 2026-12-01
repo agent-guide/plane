@@ -55,7 +55,20 @@ export function ConversationPane({
   useEffect(() => {
     let cancelled = false;
     void chatService.listMessages(workspaceSlug, conversationId).then((list) => {
-      if (!cancelled) setMessages(list);
+      if (cancelled) return null;
+      /* 历史不能整表覆盖（2026-12-01 竞态修复）：
+       * 历史请求在挂载时发出、响应可能晚于用户的第一条发送——此前的
+       * setMessages(list) 会用「发送前」的旧快照把乐观消息/刚定稿的回复
+       * 一起抹掉，表现为「消息没显示，刷新才出现」。
+       * 正确做法：本地已有消息时只补「严格更旧」的服务端条目（去重），
+       * 本地条目一律保留——历史只会前插，永不覆盖。 */
+      setMessages((prev) => {
+        if (prev.length === 0) return list;
+        const knownIds = new Set(prev.map((m) => m.id));
+        const oldestLocalAt = Math.min(...prev.map((m) => Date.parse(m.createdAt) || Number.MAX_SAFE_INTEGER));
+        const olderOnly = list.filter((m) => !knownIds.has(m.id) && (Date.parse(m.createdAt) || 0) < oldestLocalAt);
+        return olderOnly.length ? [...olderOnly, ...prev] : prev;
+      });
       return null;
     });
     void chatService.markRead(workspaceSlug, conversationId).then(() => {

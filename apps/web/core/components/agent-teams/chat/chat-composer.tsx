@@ -55,6 +55,9 @@ export function ChatComposer({
   const submit = () => {
     const text = draft.trim();
     if (!text && attachments.length === 0) return;
+    // 发送中不得吞掉草稿（2026-12-01）：回看键被替换成「停止」，但回车仍会走
+    // 这里——父级 handleSend 因 sending 早退，消息被静默丢弃而输入框已清空。
+    if (sending) return;
     onSend(
       text,
       attachments.filter((a) => a.status === "done").map((a) => ({ id: a.id, name: a.name })),
@@ -104,6 +107,10 @@ export function ChatComposer({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
+            // 中文/日文输入法：组合态下回车是「选词」，不是「发送」。
+            // 此前未判断 isComposing——选词回车会触发发送并清空草稿，随后
+            // 组合文本回落进输入框，表现为「发完输入框还留着上一条」。
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();
