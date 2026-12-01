@@ -25,7 +25,6 @@ export function ProjectExecutionTeamField({
 }) {
   const { t } = useTranslation();
   const [teams, setTeams] = useState<OrchestrationTeam[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
   // 表单挂载即拉团队清单（建项目是低频重操作，一次拉取可接受）
@@ -35,7 +34,6 @@ export function ProjectExecutionTeamField({
       .listTeams(workspaceSlug)
       .then((items: OrchestrationTeam[]) => {
         setTeams(items.filter((tm) => tm.status === "active"));
-        setLoaded(true);
         return null;
       })
       .catch(() => {
@@ -63,8 +61,12 @@ export function ProjectExecutionTeamField({
     <Select<{ id: string; name: string; objective?: string | null }>
       getValues={() => teams}
       value={selectedTeam ?? null}
-      onChange={(team) => {
-        if (team) onChange(team.id);
+      /* Select 契约（blocks/select types.ts）：单选 onChange 收到的是**选项的字符串 id**
+         （getOptionValue 的返回值），不是选项对象。此前按对象解构 team.id，
+         `team` 实为 string → id 为 undefined → 每次点选都写入空值，
+         选中态永远不成立（2026-12-01 修复）。 */
+      onChange={(teamId) => {
+        if (teamId) onChange(teamId);
       }}
       getOptionValue={(team) => team.id}
       getOptionLabel={(team) => team.name}
@@ -74,9 +76,7 @@ export function ProjectExecutionTeamField({
       estimateItemSize={40}
     >
       <Select.Trigger<{ id: string; name: string; objective?: string | null }> variant="select-2xl">
-        {(sel) => (
-          <span className="truncate">{sel[0] ? sel[0].name : `${t("agent_teams_exec_pick_team")} *`}</span>
-        )}
+        {(sel) => <span className="truncate">{sel[0] ? sel[0].name : `${t("agent_teams_exec_pick_team")} *`}</span>}
       </Select.Trigger>
     </Select>
   );

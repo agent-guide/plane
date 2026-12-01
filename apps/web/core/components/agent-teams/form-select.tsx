@@ -26,7 +26,10 @@ export function FormSelect({
     <Select<{ id: string; name: string }>
       getValues={() => options}
       value={options.find((o) => o.id === value) ?? null}
-      onChange={(option) => onChange(option?.id ?? "")}
+      /* Select 单选 onChange 回调的是选项 id 字符串（getOptionValue 返回值），
+         不是选项对象——此前写 option?.id 恒为 undefined，所有调用点
+         （工作流节点/团队绑定/会话模型选择）选完都不生效（2026-12-01 修复）。 */
+      onChange={(optionId) => onChange(optionId ?? "")}
       getOptionValue={(option) => option.id}
       getOptionLabel={(option) => option.name}
       placeholder={placeholder}
@@ -35,9 +38,7 @@ export function FormSelect({
       estimateItemSize={40}
     >
       <Select.Trigger<{ id: string; name: string }> variant="select-2xl">
-        {(selected) => (
-          <span className="truncate">{selected[0] ? selected[0].name : placeholder}</span>
-        )}
+        {(selected) => <span className="truncate">{selected[0] ? selected[0].name : placeholder}</span>}
       </Select.Trigger>
     </Select>
   );

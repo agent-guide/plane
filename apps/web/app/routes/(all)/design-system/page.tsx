@@ -8,11 +8,15 @@
 import { Button } from "@makeplane/propel/components/button";
 import { Input, TextArea } from "@/core/ui-compat";
 
-const variants = ["primary", "secondary", "tertiary", "ghost", "error-fill", "error-outline", "link"] as const;
-const sizes = ["sm", "base", "lg", "xl"] as const;
+const variants = ["primary", "secondary", "tertiary", "ghost", "danger", "danger-outline"] as const;
+const sizes = ["xs", "sm", "md", "lg"] as const;
 const variantName: Record<string, string> = {
-  primary: "主操作 · 黑", secondary: "次操作 · 白", tertiary: "三级 · 灰底",
-  ghost: "幽灵", "error-fill": "危险 · 红底", "error-outline": "危险 · 红描", link: "链接",
+  primary: "主操作 · 黑",
+  secondary: "次操作 · 白",
+  tertiary: "三级 · 灰底",
+  ghost: "幽灵",
+  danger: "危险 · 红底",
+  "danger-outline": "危险 · 红描",
 };
 
 export default function DesignSystemPage() {
@@ -21,8 +25,8 @@ export default function DesignSystemPage() {
       <div className="mx-auto max-w-[1080px] px-10 py-14">
         {/* ── 页头 ── */}
         <header className="mb-12 border-b border-subtle pb-8">
-          <p className="text-caption-sm-regular uppercase tracking-[0.08em] text-tertiary">Design System</p>
-          <h1 className="mt-2 text-title-h2 text-primary">组件标本 · 逐项验收面</h1>
+          <p className="text-caption-sm-regular tracking-[0.08em] text-tertiary uppercase">Design System</p>
+          <h1 className="text-title-h2 mt-2 text-primary">组件标本 · 逐项验收面</h1>
           <p className="mt-3 max-w-[560px] text-body-sm-regular leading-relaxed text-secondary">
             品类标准方向，Linear / Height 工艺底线。验收动线：hover 看提亮、按住看凹陷、Tab 看焦点环、
             点进输入框看光环。对着具体行说「过 / 不过」。
@@ -33,22 +37,14 @@ export default function DesignSystemPage() {
         <section className="mb-12">
           <div className="mb-4 flex items-baseline justify-between">
             <h2 className="text-title-h4 text-primary">主操作按钮</h2>
-            <span className="text-caption-sm-regular text-tertiary">页面级 CTA 用 lg / xl</span>
+            <span className="text-caption-sm-regular text-tertiary">页面级 CTA 用 lg</span>
           </div>
           <div className="rounded-lg border border-subtle bg-surface-1 p-8">
             <div className="flex flex-wrap items-center gap-4">
-              <Button variant="primary" size="lg"
-  label={创建工作卡}
-/>
-              <Button variant="primary" size="lg"
-  label={确认通过}
-/>
-              <Button variant="primary" size="lg" disabled
-  label={已提交}
-/>
-              <Button variant="primary" size="lg" loading
-  label={处理中}
-/>
+              <Button stretch="auto" variant="primary" size="lg" label="创建工作卡" />
+              <Button stretch="auto" variant="primary" size="lg" label="确认通过" />
+              <Button stretch="auto" variant="primary" size="lg" disabled label="已提交" />
+              <Button stretch="auto" variant="primary" size="lg" loading label="处理中" />
             </div>
             <p className="mt-6 text-caption-sm-regular text-tertiary">
               黑 CTA · 顶部微高光 · 底部 1px 影 · hover 提亮 · active 凹陷
@@ -60,7 +56,7 @@ export default function DesignSystemPage() {
         <section className="mb-12">
           <div className="mb-4 flex items-baseline justify-between">
             <h2 className="text-title-h4 text-primary">变体 × 尺寸矩阵</h2>
-            <span className="text-caption-sm-regular text-tertiary">左→右 sm base lg xl</span>
+            <span className="text-caption-sm-regular text-tertiary">左→右 xs sm md lg</span>
           </div>
           <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
             {variants.map((v, i) => (
@@ -74,15 +70,11 @@ export default function DesignSystemPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   {sizes.map((sz) => (
-                    <Button key={sz} variant={v} size={sz}
-  label={按钮}
-/>
+                    <Button stretch="auto" key={sz} variant={v} size={sz} label="按钮" />
                   ))}
                 </div>
                 <div className="ml-auto flex items-center gap-3">
-                  <Button variant={v} size="md" disabled
-  label={禁用}
-/>
+                  <Button stretch="auto" variant={v} size="md" disabled label="禁用" />
                 </div>
               </div>
             ))}
@@ -110,9 +102,16 @@ export default function DesignSystemPage() {
               </div>
             ))}
             <div className="col-span-2">
-              <label className="mb-2 block text-caption-sm-medium text-secondary">
+              <label htmlFor="ds-multiline" className="mb-2 block text-caption-sm-medium text-secondary">
                 多行（补料说明）
-                <TextArea mode="primary" textAreaSize="sm" placeholder="补充口径、异常说明…" className="mt-2 w-full" rows={3} />
+                <TextArea
+                  id="ds-multiline"
+                  mode="primary"
+                  textAreaSize="sm"
+                  placeholder="补充口径、异常说明…"
+                  className="mt-2 w-full"
+                  rows={3}
+                />
               </label>
             </div>
           </div>
@@ -120,21 +119,15 @@ export default function DesignSystemPage() {
 
         {/* ── 4. 组合实况 ── */}
         <section className="mb-12">
-          <h2 className="mb-4 text-title-h4 text-primary">组合实况</h2>
+          <h2 className="text-title-h4 mb-4 text-primary">组合实况</h2>
           <div className="rounded-lg border border-subtle bg-surface-1 p-8">
             <div className="flex flex-col gap-3 rounded-lg border border-subtle bg-surface-1 p-5">
               <p className="text-body-sm-medium text-primary">键盘数量口径确认（150 / 200 / 600）</p>
               <p className="text-caption-sm-regular text-tertiary">与报关行对齐最终数量，需书面确认回传</p>
               <div className="mt-1 flex items-center gap-3">
-                <Button variant="primary" size="lg"
-  label={通过}
-/>
-                <Button variant="secondary" size="lg"
-  label={驳回}
-/>
-                <Button variant="ghost" size="lg"
-  label={稍后处理}
-/>
+                <Button stretch="auto" variant="primary" size="lg" label="通过" />
+                <Button stretch="auto" variant="danger-outline" size="lg" label="驳回" />
+                <Button stretch="auto" variant="ghost" size="lg" label="稍后处理" />
               </div>
             </div>
           </div>
