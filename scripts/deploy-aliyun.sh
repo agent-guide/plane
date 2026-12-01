@@ -190,7 +190,9 @@ done
 # ── [5] 逐项探活（fail-fast）────────────────────────────────────────
 step 5 "探活"
 probe() { # $1=描述 $2=命令
-  for _ in $(seq 1 30); do eval "$2" >/dev/null 2>&1 && { ok "$1"; return 0; }; sleep 2; done
+  # 默认 60×2s=120s：celery worker 冷启动 import 大量任务+连 broker 常超 60s
+  #（12-01 实证误判），放宽到 120s；快就绪的仍秒过
+  for _ in $(seq 1 60); do eval "$2" >/dev/null 2>&1 && { ok "$1"; return 0; }; sleep 2; done
   fail "$1 探活失败"
 }
 probe "redis PONG"       "podman exec plane-redis redis-cli ping | grep -q PONG"
