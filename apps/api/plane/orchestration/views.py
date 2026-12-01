@@ -1469,12 +1469,20 @@ class EngineEventEndpoint(BaseAPIView):
         if not expected or not secrets.compare_digest(expected, provided):
             return Response({"error": "unauthorized"}, status=401)
         from . import execution as execution_svc
-        result = execution_svc.process_event(
-            external_event_id=request.data.get("externalEventId", ""),
-            event_type=request.data.get("eventType", ""),
-            payload=request.data.get("payload", {}),
-        )
-        return Response(result)
+        from .state_machine import InvalidTransition
+        try:
+            result = execution_svc.process_event(
+                external_event_id=request.data.get("externalEventId", ""),
+                event_type=request.data.get("eventType", ""),
+                payload=request.data.get("payload", {}),
+            )
+            return Response(result)
+        except InvalidTransition as exc:
+            # 终态执行的迟到事件（agent_ask/engine.terminal 等）：引擎侧可能晚于
+            # 取消/失败投递——状态机正确拒绝转移，但这是"预期内的无效事件"，
+            # 幂等吞掉返回 skipped，而不是 500（12-02 failed→waiting_human 实证；
+            # 同族 11-25 cancelled→failed）
+            return Response({"status": "skipped", "reason": str(exc)})
 
 
 class DagNodeRuntimeBase(BaseAPIView):
