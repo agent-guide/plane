@@ -357,6 +357,11 @@ class AgentMessage(OrchestrationBaseModel):
     content = models.JSONField(default=dict)
     streaming_offset = models.PositiveIntegerField(default=0, help_text="流式游标：断线重连续传位置")
     attachments = models.JSONField(default=list, help_text="FileAsset id 列表")
+    # 客户端幂等键（2026-12-01）：发送方生成 UUID；done 与历史列表回传，
+    # 前端据此把乐观条目精确替换为服务端条目（身份对账，替代时间戳启发式）
+    client_message_id = models.CharField(
+        max_length=64, blank=True, default="", db_index=True,
+        help_text="客户端幂等键：跨 done/历史精确对账乐观条目")
 
     class Meta:
         indexes = [models.Index(fields=["conversation", "created_at"])]

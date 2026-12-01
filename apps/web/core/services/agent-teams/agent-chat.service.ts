@@ -66,6 +66,8 @@ export interface AgentMessage {
   attachments: { id: string; name: string; downloadUrl: string }[];
   streamingOffset: number;
   createdAt: string;
+  /** 客户端幂等键（2026-12-01）：乐观条目携带，服务端落库回传——身份对账 */
+  clientMessageId?: string;
 }
 
 export type ChatStreamEvent =
@@ -171,14 +173,20 @@ export async function sendMessage(
   attachmentIds: string[],
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
-  webSearch = false
+  webSearch = false,
+  clientMessageId = ""
 ): Promise<void> {
   const response = await fetch(
     `/api/workspaces/${workspaceSlug}/agent-teams/conversations/${conversationId}/messages/`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, attachment_ids: attachmentIds, web_search: webSearch }),
+      body: JSON.stringify({
+        text,
+        attachment_ids: attachmentIds,
+        web_search: webSearch,
+        client_message_id: clientMessageId,
+      }),
       signal,
     }
   );

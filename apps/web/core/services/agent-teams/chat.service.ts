@@ -48,6 +48,8 @@ export type ChatMessage = AgentMessage;
 export type StreamTurnOptions = {
   signal?: AbortSignal;
   webSearchEnabled?: boolean;
+  /** 客户端幂等键：随消息上行，服务端落库（done/历史回传供对账） */
+  clientMessageId?: string;
   onToken: (token: string) => void;
   onStage?: (stage: { phase: "tool" | "plan"; label: string }) => void; // 协议 v2：进度透传
   onDone?: (done: {
@@ -141,7 +143,8 @@ export const chatService = {
         else if (event.type === "error") opts.onError?.(event);
       },
       opts.signal,
-      Boolean(opts.webSearchEnabled)
+      Boolean(opts.webSearchEnabled),
+      opts.clientMessageId ?? ""
     );
   },
 

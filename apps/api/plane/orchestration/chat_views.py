@@ -106,6 +106,8 @@ def _message_json(m: AgentMessage, name_map: dict | None = None,
         "attachments": _attachment_objects(m.attachments or [], name_map, workspace_slug),
         "streamingOffset": m.streaming_offset,
         "createdAt": m.created_at.isoformat(),
+        # 幂等键回传（2026-12-01）：前端据此把乐观条目精确替换为服务端条目
+        "clientMessageId": m.client_message_id or "",
     }
 
 
@@ -243,10 +245,20 @@ class ConversationMessagesEndpoint(BaseAPIView):
         attachment_ids = [str(a) for a in (request.data.get("attachment_ids") or [])]
         if not text and not attachment_ids:
             return Response({"error": "empty message"}, status=400)
-        # 用户消息落库（先于 turn——对话历史与全量重传语义的锚点）
+        client_message_id = str(request.data.get("client_message_id") or "")[:64]
+        # 用户消息落库（先于 turn——对话历史与全量重传语义的锚点）。
+        # 幂等键落库（2026-12-01）：网络层重试同一键不重复落库——直接以既有
+        # 消息为准重新拉起 turn 属重放语义（需要 checkpoint/replay 设计），
+        # 一期显式拒绝，避免同文双发。
+        if client_message_id:
+            existing = conv.messages.filter(client_message_id=client_message_id).first()
+            if existing:
+                return Response({"error": "duplicate client_message_id", "code": "CLIENT_DUPLICATE"},
+                                status=409)
         user_msg = AgentMessage.objects.create(
             conversation=conv, role=AgentMessage.Role.USER, kind=AgentMessage.Kind.TEXT,
-            content={"text": text}, attachments=attachment_ids)
+            content={"text": text}, attachments=attachment_ids,
+            client_message_id=client_message_id)
         conv.last_message_at = dj_tz.now()
         conv.save(update_fields=["last_message_at", "updated_at"])
         return _stream_agent_reply(conv, text, attachment_ids,
