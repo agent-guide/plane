@@ -403,17 +403,13 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
 .kanban-card-props button:hover {
   background: rgba(0, 0, 0, 0.05);
 }
-/* 属性空/满状态区分（11-30）：触发器自带 data-placeholder——
- * 空=弱灰提示（还没设置），有值=次级黑（内容）。着色类（临期琥珀/逾期红等）
- * 排除在外不受覆盖。看板与列表两处属性行同规则。 */
+/* 属性空/满状态区分（12-01 修正）：仅「空=弱灰」需要规则——有值的默认
+ * text-secondary 已是次级黑，强制 color 会把状态图标（currentColor）一起染灰，
+ * 状态色点/优先级图标因此失色。有值不覆盖，组件自带着色自然恢复。 */
 .kanban-card-props button[data-placeholder],
 .list-row-props button[data-placeholder] {
   color: rgba(0, 0, 0, 0.3);
   font-weight: 400;
-}
-.kanban-card-props button:not([data-placeholder]):not([class*="text-amber"]):not([class*="text-red"]):not([class*="text-danger"]),
-.list-row-props button:not([data-placeholder]):not([class*="text-amber"]):not([class*="text-red"]):not([class*="text-danger"]) {
-  color: #3f3f46;
 }
 /* 概念稿标题：13px/500 两行截断 */
 .kanban-card-title {
@@ -1029,19 +1025,8 @@ html:not([data-theme]) {
   border-color: transparent;
   box-shadow: none;
 }
-/* 2) 列表行状态图标 → 8px 色点（隐藏字形，容器缩为圆点；
-    Linear 式：状态以点+可读文字表达） */
-.list-row-props [data-prop-group="state"] svg {
-  display: none;
-}
-.list-row-props [data-prop-group="state"] [style*="background"],
-.list-row-props [data-prop-group="state"] span[class*="rounded"] {
-  width: 8px;
-  height: 8px;
-  min-width: 8px;
-  border-radius: 9999px;
-  padding: 0;
-}
+/* 2) 列表行状态：图标+文字（2026-12-01 二次定案：撤「8px 色点」改造——其隐藏 svg
+    后色点选择器未命中真实 DOM，状态退化成纯文字。恢复组件原生图标+文字形态） */
 
 /* ============ 面包屑精修（2026-12-01，标题化） ============
  * 项目名 = 前级 13px/ink-4；当前页 = 13.5px/450 墨（标题待遇）；

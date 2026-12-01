@@ -21,6 +21,8 @@ import { useTranslation } from "@plane/i18n";
 import { calculateTimeAgo, cn, renderFormattedDate } from "@plane/utils";
 // components
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
+// agent teams extension slot（design §12.5-5：执行时间轴；上游 #10038 覆盖旧 sidebar 时丢失）
+import { WorkItemRuntimePanel } from "@/core/components/agent-teams/work-item-runtime-panel";
 import { EstimateSelect } from "@/components/dropdowns/estimate/estimate-select";
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 // hooks
@@ -179,6 +181,9 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
         )}
       </div>
 
+      {/* Agent Teams 执行时间轴扩展槽（design §12.5-5 原版位置：属性组之后、审计元数据之前——活信息优先于静态时间戳） */}
+      <WorkItemRuntimePanel workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+
       {auditRows.length > 0 && (
         <div className={cn("flex flex-col gap-1 py-6", { "opacity-60": disabled })}>
           {auditRows.map((row) => (
@@ -189,6 +194,7 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
           ))}
         </div>
       )}
+
     </div>
   );
 });

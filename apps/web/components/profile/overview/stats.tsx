@@ -10,9 +10,11 @@ import { useParams } from "next/navigation";
 // ui
 import { useTranslation } from "@plane/i18n";
 import { AddWorkItemOutline, SubscribeOutline, UserOutline } from "@makeplane/propel/icons";
+import { ClipboardCheck } from "lucide-react";
 import type { IUserProfileData } from "@plane/types";
 import { Card } from "@plane/blocks/card";
 import { Loader } from "@plane/blocks/skeleton";
+import { usePendingApprovals } from "@/core/services/agent-teams/runtime-swr";
 // types
 
 type Props = {
@@ -23,6 +25,9 @@ export function ProfileStats({ userProfile }: Props) {
   const { workspaceSlug, userId } = useParams();
 
   const { t } = useTranslation();
+  // 待确认：需要我处理的团队审批数（合并 09b2b9e566 丢挂载，2026-12-01 复原；
+  // 有待办时数字高亮，点击跳「待确认」tab）
+  const { count: pendingCount } = usePendingApprovals(workspaceSlug?.toString());
 
   const overviewCards = [
     {
@@ -43,13 +48,20 @@ export function ProfileStats({ userProfile }: Props) {
       i18n_title: "profile.stats.subscribed",
       value: userProfile?.subscribed_issues ?? "...",
     },
+    {
+      icon: ClipboardCheck,
+      route: "approvals",
+      i18n_title: "profile.stats.approvals",
+      value: pendingCount ?? "...",
+      highlight: (pendingCount ?? 0) > 0,
+    },
   ];
 
   return (
     <div className="@container space-y-2">
       <h3 className="text-h6-medium">{t("profile.stats.overview")}</h3>
       {userProfile ? (
-        <div className="grid grid-cols-1 gap-3 @[40rem]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 @[40rem]:grid-cols-2 @[56rem]:grid-cols-4">
           {overviewCards.map((card) => (
             <Link
               key={card.route}
@@ -68,14 +80,20 @@ export function ProfileStats({ userProfile }: Props) {
                       {t(card.i18n_title)}
                     </p>
                   </div>
-                  <p className="text-h5-semibold">{card.value}</p>
+                  {card.highlight ? (
+                    <span className="inline-flex w-fit items-center rounded-full bg-accent-primary px-2 py-0.5 text-caption-md-semibold text-on-color">
+                      {card.value}
+                    </span>
+                  ) : (
+                    <p className="text-h5-semibold">{card.value}</p>
+                  )}
                 </div>
               </Card>
             </Link>
           ))}
         </div>
       ) : (
-        <Loader className="grid grid-cols-1 gap-3 @[40rem]:grid-cols-3">
+        <Loader className="grid grid-cols-1 gap-3 @[40rem]:grid-cols-2 @[56rem]:grid-cols-4">
           <Loader.Item height="72px" />
           <Loader.Item height="72px" />
           <Loader.Item height="72px" />

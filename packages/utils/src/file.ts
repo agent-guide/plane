@@ -52,12 +52,29 @@ export type FileUploadValidationResult = { ok: true } | { ok: false; error: File
  * 注意：file.type 为空时不拦类型（交给后端签名检测 + 扩展名回退），
  * 避免误杀浏览器拿不到 MIME 的纯文本/Office 文档。
  */
+/**
+ * 泛型/容器 MIME（后端 asset/v2.py _resolve_attachment_mime 的 generic 同款）：
+ * docx/xlsx/pptx 在部分系统浏览器上报为 zip/octet-stream，旧 Office 上报 x-cfb，
+ * 这些前端放行——后端按扩展名回退 + 白名单仍是有力闸门，安全不降级。
+ */
+const GENERIC_CONTAINER_MIME = new Set([
+  "",
+  "application/zip",
+  "application/x-zip-compressed",
+  "application/octet-stream",
+  "application/x-cfb",
+  "application/vnd.ms-office",
+]);
+
 export const validateFileUpload = (
   file: File | null | undefined,
   { acceptedMimeTypes, maxFileSize }: { acceptedMimeTypes: string[]; maxFileSize: number }
 ): FileUploadValidationResult => {
   if (!file) return { ok: false, error: "no-file" };
-  const typeMatches = !file.type || acceptedMimeTypes.length === 0 || acceptedMimeTypes.includes(file.type);
+  const typeMatches =
+    GENERIC_CONTAINER_MIME.has(file.type) ||
+    acceptedMimeTypes.length === 0 ||
+    acceptedMimeTypes.includes(file.type);
   if (!typeMatches) return { ok: false, error: "invalid-type" };
   if (maxFileSize > 0 && file.size > maxFileSize) return { ok: false, error: "too-large" };
   return { ok: true };

@@ -33,6 +33,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@makeplane/propel/comp
 import { Logo } from "@plane/blocks/emoji-icon-picker";
 import { setPromiseToast, setToast } from "@plane/blocks/toast";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
+import { ProjectTeamBadge } from "@/core/components/agent-teams/project-team-badge";
 import type { IProject, IUserLite } from "@plane/types";
 import type { TContextMenuItem } from "@plane/blocks/context-menu";
 import { ContextMenu, getRenderableItems, resolveItemVariant } from "@plane/blocks/context-menu";
@@ -340,6 +341,8 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
               )}
             </div>
           </div>
+          {/* Agent Teams 扩展槽（design §12.2 项目团队行，合并 09b2b9e566 丢挂载 2026-12-01 复原） */}
+          <ProjectTeamBadge projectId={project.id} />
           {/* footer */}
           <div className="flex items-center justify-between gap-2 border-t border-subtle p-3">
             {isArchived ? (
