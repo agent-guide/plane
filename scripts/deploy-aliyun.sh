@@ -65,6 +65,17 @@ printf '%s:%s:Admin
 chmod 600 /opt/plane/airflow-users.cfg
 unset AFU AFP
 ok "airflow users.cfg 已生成（600）"
+# env 键漂移检查：模板新增键未同步进实例文件时显式告警（不自动加值——
+# 敏感键需人工确认）。12-01/12-02 两次实证：AWS_S3_BUCKET_NAME、JWT_SECRET
+# 都因"实例文件已存在就不再覆盖"而静默不同步
+for _pair in api:aliyun-api airflow:airflow; do
+  _n="${_pair%%:*}"; _t="${_pair##*:}"
+  [ -f "$ENV_DIR/$_n.env" ] || continue
+  _missing=$(comm -23 \
+    <(grep -oE '^[A-Z_][A-Z0-9_]*=' "$REPO_DIR/scripts/env/$_t.env.example" | sort -u) \
+    <(grep -oE '^[A-Z_][A-Z0-9_]*=' "$ENV_DIR/$_n.env" | sort -u) | tr -d '=')
+  [ -z "$_missing" ] || echo "  ⚠ $_n.env 缺少模板键（需人工确认补值）：$(echo $_missing)"
+done
 # minio Plane 侧资源：幂等引导（桶/账号/策略——已建自动跳过）
 bash "$REPO_DIR/scripts/bootstrap-minio-plane.sh" || fail "minio 资源初始化失败"
 # secret：缺哪些列出来（交互类不自动补——人工凭据必须人输，见 bootstrap 脚本）
