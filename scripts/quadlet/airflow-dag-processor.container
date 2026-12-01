@@ -1,0 +1,15 @@
+# airflow dag-processor（DAG 文件解析入库——Airflow 3 起 scheduler 不再自解析，
+# 测试服实证独立进程 ×2；缺它 dags 目标永不被扫描入库，发布卡 publishing）
+[Container]
+Image=docker.io/apache/airflow:3.3.2-python3.11
+ContainerName=airflow-dag-processor
+Network=agw-net
+EnvironmentFile=/opt/plane/env/airflow.env
+Exec=airflow dag-processor
+Secret=plane-airflow-db-pass
+Volume=/opt/plane/airflow-dags:/opt/airflow/dags:Z
+Volume=/opt/plane/airflow-passwords.json:/opt/airflow/simple_auth_manager_passwords.json.generated:Z
+
+[Service]
+Restart=always
+RestartSec=10
