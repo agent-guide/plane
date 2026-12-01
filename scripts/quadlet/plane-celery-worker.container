@@ -5,7 +5,7 @@ Image=localhost/plane-api:v1
 ContainerName=plane-celery-worker
 Network=agw-net
 EnvironmentFile=/opt/plane/env/api.env
-Exec=celery -A plane worker -l info -Q celery
+Exec=celery -A plane worker -l info -Q celery -c 4
 Secret=plane-pg-pass,type=env,target=POSTGRES_PASSWORD
 Secret=plane-minio-secret,type=env,target=AWS_SECRET_ACCESS_KEY
 Secret=plane-secret-key,type=env,target=SECRET_KEY
