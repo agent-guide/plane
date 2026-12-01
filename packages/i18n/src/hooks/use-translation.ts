@@ -58,9 +58,17 @@ export function useTranslation(): TTranslationStore {
     [i18n]
   );
 
-  return {
-    t: (key: string, params?: Record<string, unknown>) =>
+  // t 必须稳定引用：否则任何 useCallback/useEffect 以 t 为依赖会每渲染重建，
+  // 触发无限循环（12-01 流程详情页 GET /workflows 循环实证）。react-i18next
+  // 的 t 本身稳定（仅语言切换时变），useCallback 包裹即可。
+  const translate = useCallback(
+    (key: string, params?: Record<string, unknown>) =>
       coerceToString(key, params === undefined ? t(key) : t(key, params)),
+    [t]
+  );
+
+  return {
+    t: translate,
     currentLocale: i18n.language as TLanguage,
     changeLanguage,
     languages: SUPPORTED_LANGUAGES,
