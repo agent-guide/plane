@@ -400,6 +400,11 @@ else:
     CELERY_BROKER_URL = f"amqp://{RABBITMQ_USER}:{RABBITMQ_PASSWORD}@{RABBITMQ_HOST}:{RABBITMQ_PORT}/{RABBITMQ_VHOST}"
 
 CELERY_TIMEZONE = TIME_ZONE
+# 过渡开关（11-30 阿里云实证）：无消息代理的部署（v2 未起 rabbitMQ）用 eager
+# 同步执行替代投递——invitation/telemetry 等 .delay() 不再因连不上 broker 500。
+# eager_propagates 默认 False：任务内异常（如无 SMTP 的邮件）不外抛、请求照常返回。
+# 正式形态（rabbitMQ + celery worker 容器）就绪后删此 env 即回异步。
+CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "0") == "1"
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["application/json"]
