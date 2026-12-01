@@ -78,7 +78,7 @@ export function MessageBubble({
 
   return (
     <div className="group flex max-w-[min(85%,72ch)] min-w-0 flex-col items-start self-start">
-      <div className="w-full min-w-0 self-start rounded-2xl rounded-bl-md border border-subtle bg-layer-2 px-5 py-3.5 break-words leading-[1.7]">
+      <div className="w-full min-w-0 self-start rounded-2xl rounded-bl-md border border-subtle bg-layer-2 px-5 py-3.5 leading-[1.7] break-words">
         {message.kind === "confirm_card" && confirm ? (
           <ConfirmCardBody confirm={confirm} busy={busy} onConfirm={onConfirmCard} messageId={message.id} />
         ) : message.kind === "flow_card" && card ? (
@@ -334,6 +334,7 @@ function ConfirmCardBody({
       {!settled && (
         <div className="flex items-center gap-2 border-t border-subtle pt-3">
           <Button
+            stretch="auto"
             variant="primary"
             size="sm"
             disabled={busy || (projects.length > 1 && !projectId)}
@@ -343,12 +344,16 @@ function ConfirmCardBody({
                 workflowVersionId: wfVersionId || undefined,
               })
             }
-          
-  label={t("agent_teams_chat_confirm_title")}
-/>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onConfirm(messageId, "cancel")}
-  label={t("agent_teams_chat_confirm_cancel")}
-/>
+            label={t("agent_teams_chat_confirm_title")}
+          />
+          <Button
+            stretch="auto"
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => onConfirm(messageId, "cancel")}
+            label={t("agent_teams_chat_confirm_cancel")}
+          />
         </div>
       )}
     </div>
@@ -376,15 +381,27 @@ function ErrorBody({
         <div className="flex flex-col gap-1 rounded bg-layer-3 p-2">
           <div className="text-caption-sm-regular text-tertiary">{t("agent_teams_chat_checkpoint_title")}</div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" size="sm" onClick={() => onCheckpoint("continue")}
-  label={t("agent_teams_chat_continue")}
-/>
-            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("convert")}
-  label={t("agent_teams_chat_convert")}
-/>
-            <Button variant="secondary" size="sm" onClick={() => onCheckpoint("stop")}
-  label={t("agent_teams_chat_stop_option")}
-/>
+            <Button
+              stretch="auto"
+              variant="primary"
+              size="sm"
+              onClick={() => onCheckpoint("continue")}
+              label={t("agent_teams_chat_continue")}
+            />
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="sm"
+              onClick={() => onCheckpoint("convert")}
+              label={t("agent_teams_chat_convert")}
+            />
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="sm"
+              onClick={() => onCheckpoint("stop")}
+              label={t("agent_teams_chat_stop_option")}
+            />
           </div>
         </div>
       )}

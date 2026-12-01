@@ -18,7 +18,5 @@ type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
    onClick 被丢弃 → 按钮渲染正常但点击无反应（2026-12-01 修复）。 */
 export function IssueDetailWidgetButton(props: Props) {
   const { icon, title, ...rest } = props;
-  return (
-    <Button variant={"secondary"} size="lg" {...rest} icon={icon ?? undefined} label={title} />
-  );
+  return <Button stretch="auto" variant={"secondary"} size="lg" {...rest} icon={icon ?? undefined} label={title} />;
 }

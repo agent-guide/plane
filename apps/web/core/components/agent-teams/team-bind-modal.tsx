@@ -100,18 +100,16 @@ export function TeamBindModal({
         {/* 两步语义告知：绑定只定「谁干活」，流程随后配置 */}
         <p className="text-11 text-tertiary">{t("agent_teams_bind_team_semantics")}</p>
         <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}
-  label={t("cancel")}
-/>
+          <PropelButton stretch="auto" variant="secondary" size="lg" onClick={handleClose} label={t("cancel")} />
           <PropelButton
+            stretch="auto"
             variant="primary"
             size="lg"
             onClick={() => void submit()}
             loading={submitting}
             disabled={!teamId}
-          
-  label={t("agent_teams_bind_team_confirm")}
-/>
+            label={t("agent_teams_bind_team_confirm")}
+          />
         </div>
       </div>
     </ModalCore>

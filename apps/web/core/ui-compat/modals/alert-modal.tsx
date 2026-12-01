@@ -8,7 +8,6 @@ import type { LucideIcon } from "lucide-react";
 import { AlertTriangle, Info } from "lucide-react";
 import React from "react";
 // components
-import type { TButtonVariant } from "@/core/ui-compat/button";
 import { Button } from "@makeplane/propel/components/button";
 import { cn } from "../utils";
 import { EModalPosition, EModalWidth } from "./constants";
@@ -42,8 +41,8 @@ const VARIANT_ICONS: Record<TModalVariant, LucideIcon> = {
   primary: Info,
 };
 
-const BUTTON_VARIANTS: Record<TModalVariant, TButtonVariant> = {
-  danger: "error-fill",
+const BUTTON_VARIANTS: Record<TModalVariant, "primary" | "danger"> = {
+  danger: "danger",
   primary: "primary",
 };
 
@@ -93,12 +92,15 @@ export function AlertModalCore(props: Props) {
         </div>
       </div>
       <div className="flex flex-col-reverse gap-2 border-t-[0.5px] border-subtle px-5 py-4 sm:flex-row sm:justify-end">
-        <Button variant="secondary" onClick={handleClose}
-  label={secondaryButtonText}
-/>
-        <Button variant={BUTTON_VARIANTS[variant]} tabIndex={1} onClick={handleSubmit} loading={isSubmitting}>
-          {isSubmitting ? primaryButtonText.loading : primaryButtonText.default}
-        </Button>
+        <Button stretch="auto" variant="secondary" size="md" onClick={handleClose} label={secondaryButtonText} />
+        <Button
+          stretch="auto"
+          variant={BUTTON_VARIANTS[variant]}
+          size="md"
+          onClick={handleSubmit}
+          loading={isSubmitting}
+          label={isSubmitting ? primaryButtonText.loading : primaryButtonText.default}
+        />
       </div>
     </ModalCore>
   );

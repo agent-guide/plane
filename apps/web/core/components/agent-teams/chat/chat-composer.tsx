@@ -132,19 +132,18 @@ export function ChatComposer({
             </button> */}
           </div>
           {sending ? (
-            <Button variant="secondary" size="sm" onClick={onStop}
-  label={t("agent_teams_chat_stop")}
-/>
+            <Button stretch="auto" variant="secondary" size="sm" onClick={onStop} label={t("agent_teams_chat_stop")} />
           ) : (
             <Button
+              stretch="auto"
               variant="primary"
               size="sm"
-              appendIcon={<Send />}
+              icon={<Send />}
+              iconPosition="end"
               disabled={disabled || (!draft.trim() && attachments.filter((a) => a.status === "done").length === 0)}
               onClick={submit}
-            
-  label={t("agent_teams_chat_send")}
-/>
+              label={t("agent_teams_chat_send")}
+            />
           )}
         </div>
       </div>

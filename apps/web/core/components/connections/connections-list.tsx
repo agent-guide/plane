@@ -13,10 +13,7 @@ import { useTranslation } from "@plane/i18n";
 import { CircleDot, MoreHorizontal, Pencil, Plug, RefreshCw, Trash2 } from "lucide-react";
 import { CustomMenu, EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
 import { Button } from "@makeplane/propel/components/button";
-import {
-  connectionsService,
-  type ExternalConnection,
-} from "@/services/agent-teams/connections.service";
+import { connectionsService, type ExternalConnection } from "@/services/agent-teams/connections.service";
 
 export const ConnectionsList = observer(function ConnectionsList({
   workspaceSlug,
@@ -29,7 +26,7 @@ export const ConnectionsList = observer(function ConnectionsList({
   const { data, isLoading, mutate } = useSWR(
     `CONNECTIONS_${workspaceSlug}`,
     () => connectionsService.listConnections(workspaceSlug),
-    { revalidateOnFocus: false },
+    { revalidateOnFocus: false }
   );
   const [testingId, setTestingId] = useState("");
   const [deleteFor, setDeleteFor] = useState<ExternalConnection | null>(null);
@@ -73,12 +70,10 @@ export const ConnectionsList = observer(function ConnectionsList({
     return (
       <div className="rounded-lg border border-subtle px-4 py-12 text-center">
         <p className="text-body-sm-medium text-secondary">{t("connections.empty_title")}</p>
-        <p className="mx-auto mt-1 max-w-md text-body-xs-regular text-tertiary">
-          {t("connections.empty_hint")}
-        </p>
-        <Button variant="primary" size="sm" className="mt-4" onClick={onAdd}
-  label={t("connections.add")}
-/>
+        <p className="mx-auto mt-1 max-w-md text-body-xs-regular text-tertiary">{t("connections.empty_hint")}</p>
+        <div className="mt-4">
+          <Button stretch="auto" variant="primary" size="sm" onClick={onAdd} label={t("connections.add")} />
+        </div>
       </div>
     );
   }
@@ -115,7 +110,7 @@ export const ConnectionsList = observer(function ConnectionsList({
                   ? "connections.status_active"
                   : conn.status === "unreachable"
                     ? "connections.status_unreachable"
-                    : "connections.status_untested",
+                    : "connections.status_untested"
               )}
             </span>
             <span className="flex-shrink-0 text-caption-sm-regular text-placeholder">
@@ -128,14 +123,11 @@ export const ConnectionsList = observer(function ConnectionsList({
               placement="bottom-end"
               closeOnSelect
             >
-              <CustomMenu.MenuItem
-                onClick={() => void handleTest(conn.id)}
-                className="flex items-center gap-2"
-              >
+              <CustomMenu.MenuItem onClick={() => void handleTest(conn.id)} className="flex items-center gap-2">
                 <RefreshCw className={`size-3.5 ${testingId === conn.id ? "animate-spin" : ""}`} aria-hidden />
                 {t("connections.test")}
               </CustomMenu.MenuItem>
-              <CustomMenu.MenuItem onClick={() => void handleTest(conn.id)} className="hidden" >
+              <CustomMenu.MenuItem onClick={() => void handleTest(conn.id)} className="hidden">
                 {/* 编辑入口由父层弹层承载（onEdit 回调待接线） */}
                 <Pencil className="size-3.5" aria-hidden />
               </CustomMenu.MenuItem>
@@ -173,13 +165,22 @@ export const ConnectionsList = observer(function ConnectionsList({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setDeleteFor(null)}
-  label={t("cancel")}
-/>
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="sm"
+              onClick={() => setDeleteFor(null)}
+              label={t("cancel")}
+            />
             {!deleteError ? (
-              <Button variant="error-fill" size="sm" loading={deleting} onClick={() => void handleDelete()}
-  label={t("connections.delete")}
-/>
+              <Button
+                stretch="auto"
+                variant="danger"
+                size="sm"
+                loading={deleting}
+                onClick={() => void handleDelete()}
+                label={t("connections.delete")}
+              />
             ) : null}
           </div>
         </div>

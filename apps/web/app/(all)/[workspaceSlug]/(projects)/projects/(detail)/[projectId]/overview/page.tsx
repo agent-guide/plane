@@ -18,7 +18,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 // plane imports
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@makeplane/propel/elements/button";
+import { Button } from "@makeplane/propel/components/button";
 import { setToast, TOAST_TYPE } from "@/plane-compat/toast";
 import { EIconSize } from "@plane/constants";
 import { StateGroupIcon } from "@plane/blocks/icons";
@@ -585,13 +585,16 @@ function ProjectOverviewPage() {
                             onClick={() =>
                               commandPalette.toggleCreateIssueModal(true, EIssuesStoreType.PROJECT, [projectId])
                             }
-                          
-  label={t("agent_teams_project_new_item")}
-/>
+                            label={t("agent_teams_project_new_item")}
+                          />
                         ) : (
-                          <Button variant="primary" size="lg" stretch="auto" onClick={() => setBindOpen(true)}
-  label={t("agent_teams_bind_team_short")}
-/>
+                          <Button
+                            variant="primary"
+                            size="lg"
+                            stretch="auto"
+                            onClick={() => setBindOpen(true)}
+                            label={t("agent_teams_bind_team_short")}
+                          />
                         )
                       }
                     />

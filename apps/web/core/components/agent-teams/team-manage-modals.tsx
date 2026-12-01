@@ -72,17 +72,15 @@ export function TeamSettingsModal({
           />
         </label>
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}
-  label={t("cancel")}
-/>
+          <PropelButton stretch="auto" variant="secondary" size="lg" onClick={handleClose} label={t("cancel")} />
           <PropelButton
+            stretch="auto"
             variant="primary"
             size="lg"
             loading={saving}
             onClick={() => onSave({ name: form.name.trim(), objective: form.objective.trim() })}
-          
-  label={t("save")}
-/>
+            label={t("save")}
+          />
         </div>
       </div>
     </ModalCore>
@@ -272,18 +270,16 @@ export function AddMemberModal({
           {kind === "agent" ? t("agent_teams_member_agent_hint") : t("agent_teams_member_human_hint")}
         </p>
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}
-  label={t("cancel")}
-/>
+          <PropelButton stretch="auto" variant="secondary" size="lg" onClick={handleClose} label={t("cancel")} />
           <PropelButton
+            stretch="auto"
             variant="primary"
             size="lg"
             loading={submitting}
             disabled={!selected}
             onClick={() => void submit()}
-          
-  label={t("agent_teams_add_member_title")}
-/>
+            label={t("agent_teams_add_member_title")}
+          />
         </div>
       </div>
     </ModalCore>

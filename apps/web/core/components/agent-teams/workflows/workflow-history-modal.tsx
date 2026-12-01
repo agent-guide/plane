@@ -87,9 +87,7 @@ export function WorkflowHistoryModal({ isOpen, workflow, versions, loading, onCl
         )}
       </div>
       <div className="flex items-center justify-end border-t-[0.5px] border-subtle px-5 py-4">
-        <PropelButton variant="secondary" size="lg" onClick={onClose}
-  label={t("close")}
-/>
+        <PropelButton stretch="auto" variant="secondary" size="lg" onClick={onClose} label={t("close")} />
       </div>
     </ModalCore>
   );

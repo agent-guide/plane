@@ -123,7 +123,11 @@ function ConditionBranchLine({ nodeId }: { nodeId: string }) {
   const edges = useEdges();
   const nodes = useNodes() as FlowNode[];
   const summary = branchSummary(nodeId, edges, nodes, t("agent_teams_canvas_branch_placeholder"));
-  return <p className="text-amber-600 mt-1 truncate text-11 leading-relaxed">{summary || t("agent_teams_canvas_pull_branch_hint")}</p>;
+  return (
+    <p className="text-amber-600 mt-1 truncate text-11 leading-relaxed">
+      {summary || t("agent_teams_canvas_pull_branch_hint")}
+    </p>
+  );
 }
 
 function branchSummary(nodeId: string, edges: Edge[], nodes: FlowNode[], placeholder: string): string {
@@ -179,7 +183,9 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
         </span>
         <p className="min-w-0 flex-1 truncate text-13 font-medium text-primary">{data.name || "—"}</p>
       </div>
-      <p className="mt-1.5 line-clamp-2 text-12 leading-relaxed text-secondary">{nodeSummary(data, t("agent_teams_canvas_bound_member")) || "—"}</p>
+      <p className="mt-1.5 line-clamp-2 text-12 leading-relaxed text-secondary">
+        {nodeSummary(data, t("agent_teams_canvas_bound_member")) || "—"}
+      </p>
       {type === "condition" ? <ConditionBranchLine nodeId={id} /> : null}
       <Handle
         type="source"
@@ -250,7 +256,9 @@ function flowToGraphNodes(nodes: FlowNode[], edges: Edge[], branchPlaceholder: s
     if (n.type === "condition") {
       const outEdges = edges.filter((e) => e.source === n.id);
       data.branches = outEdges.map((e) => ({
-        label: ((e as Edge & { label?: string }).label || "").trim() || branchPlaceholder.replace("{index}", String(outEdges.indexOf(e) + 1)),
+        label:
+          ((e as Edge & { label?: string }).label || "").trim() ||
+          branchPlaceholder.replace("{index}", String(outEdges.indexOf(e) + 1)),
         target: e.target,
       }));
     }
@@ -314,7 +322,6 @@ export function hasGraphCycle(nodes: WorkflowGraphNode[], edges: { source: strin
   for (const n of nodes) if (visit(n.id)) return true;
   return false;
 }
-
 
 // Tool catalog entries for the tool-node dropdown (fetched by the page).
 export type ToolCatalogEntry = {
@@ -494,10 +501,13 @@ export function WorkflowCanvasEditor({
         {headerLeft}
         <CustomMenu
           customButton={
-            <Button variant="secondary" size="lg"
-  icon={<Plus className="size-3.5" aria-hidden />}
-  label={t("agent_teams_canvas_add_node")}
-/>
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="lg"
+              icon={<Plus className="size-3.5" aria-hidden />}
+              label={t("agent_teams_canvas_add_node")}
+            />
           }
           placement="bottom-start"
           closeOnSelect
@@ -517,9 +527,14 @@ export function WorkflowCanvasEditor({
         {error ? <span className="text-12 text-danger-primary">{error}</span> : null}
         {message ? <span className="text-emerald-600 text-12">{message}</span> : null}
         {headerRight}
-        <Button variant="primary" size="lg" onClick={() => void save()} loading={saving}
-  label={saving ? t("agent_teams_canvas_saving") : t("agent_teams_canvas_save")}
-/>
+        <Button
+          stretch="auto"
+          variant="primary"
+          size="lg"
+          onClick={() => void save()}
+          loading={saving}
+          label={saving ? t("agent_teams_canvas_saving") : t("agent_teams_canvas_save")}
+        />
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -567,9 +582,7 @@ export function WorkflowCanvasEditor({
                 >
                   {nodeTypeLabel(t, selectedNode.type).slice(0, 1) || "N"}
                 </span>
-                <span className="text-13 font-medium text-primary">
-                  {nodeTypeLabel(t, selectedNode.type)}
-                </span>
+                <span className="text-13 font-medium text-primary">{nodeTypeLabel(t, selectedNode.type)}</span>
                 <span className="text-12 text-tertiary">{t("agent_teams_canvas_node_panel_title")}</span>
               </div>
               <div className="grid gap-1.5">
@@ -609,17 +622,28 @@ export function WorkflowCanvasEditor({
                           placeholder="expert_…"
                         />
                         {t("agent_teams_canvas_field_employee_empty_hint") ? (
-                          <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_field_employee_empty_hint")}</span>
+                          <span className={FIELD_HINT_CLASS}>
+                            · {t("agent_teams_canvas_field_employee_empty_hint")}
+                          </span>
                         ) : null}
                       </>
                     )}
                     {(() => {
                       const picked = (selectedNode.data.expertId ?? "").trim();
                       const bound = employees.find((emp) => emp.id === picked);
-                      if (bound) return <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_employee_persona_injected")}</span>;
+                      if (bound)
+                        return (
+                          <span className={FIELD_HINT_CLASS}>
+                            · {t("agent_teams_canvas_employee_persona_injected")}
+                          </span>
+                        );
                       // 越界警示：已选值不在团队名册（挂载时后端会拦，提前在画布可见）
                       if (picked && employees.length > 0 && t("agent_teams_canvas_employee_out_of_roster"))
-                        return <span className="text-11 text-danger-primary">· {t("agent_teams_canvas_employee_out_of_roster")}</span>;
+                        return (
+                          <span className="text-11 text-danger-primary">
+                            · {t("agent_teams_canvas_employee_out_of_roster")}
+                          </span>
+                        );
                       return null;
                     })()}
                     {t("agent_teams_canvas_member_source_hint") ? (
@@ -682,7 +706,7 @@ export function WorkflowCanvasEditor({
                         <FormSelect
                           value={selectedNode.data.tool_name ?? ""}
                           placeholder={t("agent_teams_canvas_field_tool_name")}
-                          options={toolCatalog.map((t) => ({ id: t.tool_name, name: t.tool_name }))}
+                          options={toolCatalog.map((tool) => ({ id: tool.tool_name, name: tool.tool_name }))}
                           onChange={(v) => patchSelected({ tool_name: v })}
                         />
                       </span>
@@ -701,7 +725,7 @@ export function WorkflowCanvasEditor({
                     <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_field_connection")}</span>
                     {(() => {
                       const toolType = toolCatalog.find(
-                        (t) => t.tool_name === selectedNode.data.tool_name
+                        (tool) => tool.tool_name === selectedNode.data.tool_name
                       )?.connection_type;
                       const options = toolType ? connections.filter((c) => c.type === toolType) : connections;
                       return options.length > 0 ? (
@@ -752,7 +776,9 @@ export function WorkflowCanvasEditor({
                           <div key={edge.id} className="flex items-center gap-2">
                             <Input
                               mode="primary"
-                              placeholder={t("agent_teams_canvas_branch_label_auto", { index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1 })}
+                              placeholder={t("agent_teams_canvas_branch_label_auto", {
+                                index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
+                              })}
                               onChange={(e) =>
                                 setEdges((current) =>
                                   current.map((x) => (x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x))
@@ -808,7 +834,11 @@ export function WorkflowCanvasEditor({
                         !users.some((u) => u.id === picked) &&
                         t("agent_teams_canvas_approver_out_of_roster")
                       )
-                        return <span className="text-11 text-danger-primary">· {t("agent_teams_canvas_approver_out_of_roster")}</span>;
+                        return (
+                          <span className="text-11 text-danger-primary">
+                            · {t("agent_teams_canvas_approver_out_of_roster")}
+                          </span>
+                        );
                       if (!picked && t("agent_teams_canvas_approver_team_hint"))
                         return <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_approver_team_hint")}</span>;
                       return null;
@@ -888,9 +918,13 @@ export function WorkflowCanvasEditor({
               ) : null}
               <span className="flex-1" />
               <div className="flex justify-end border-t border-subtle pt-3">
-                <Button variant="error-outline" size="lg" onClick={deleteSelected}
-  label={t("agent_teams_canvas_delete_node")}
-/>
+                <Button
+                  stretch="auto"
+                  variant="danger-outline"
+                  size="lg"
+                  onClick={deleteSelected}
+                  label={t("agent_teams_canvas_delete_node")}
+                />
               </div>
             </div>
           ) : (

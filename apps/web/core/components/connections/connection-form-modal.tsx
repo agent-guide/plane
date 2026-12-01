@@ -27,9 +27,15 @@ type TForm = {
 };
 
 const EMPTY: TForm = {
-  name: "", zentaoAuthMode: "password", url: "",
-  username: "", password: "", zentaosid: "",
-  httpAuth: "none", token: "", testPath: "",
+  name: "",
+  zentaoAuthMode: "password",
+  url: "",
+  username: "",
+  password: "",
+  zentaosid: "",
+  httpAuth: "none",
+  token: "",
+  testPath: "",
 };
 
 export const ConnectionFormModal = observer(function ConnectionFormModal({
@@ -56,7 +62,11 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
   const isEdit = false; // 编辑入口后续接线（列表行 onEdit）
 
   const reset = () => {
-    setType(""); setForm(EMPTY); setErrorKey(""); setResult(null); setAdvancedOpen(false);
+    setType("");
+    setForm(EMPTY);
+    setErrorKey("");
+    setResult(null);
+    setAdvancedOpen(false);
   };
 
   const close = () => {
@@ -128,7 +138,7 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                 key={tp}
                 type="button"
                 onClick={() => setType(tp)}
-                className="flex flex-col gap-1 rounded-lg border border-subtle px-3 py-3 text-left transition-colors hover:border-accent-primary/50"
+                className="hover:border-accent-primary/50 flex flex-col gap-1 rounded-lg border border-subtle px-3 py-3 text-left transition-colors"
               >
                 <span className="text-body-sm-medium text-primary">{t(`connections.type_${tp}`)}</span>
                 <span className="text-caption-sm-regular text-tertiary">{t(`connections.type_${tp}_hint`)}</span>
@@ -142,7 +152,9 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
             <label className="flex flex-col gap-1.5">
               <span className="text-caption-sm-medium text-secondary">{t("connections.field_name")}</span>
               <Input
-                mode="primary" inputSize="sm" className="w-full"
+                mode="primary"
+                inputSize="sm"
+                className="w-full"
                 value={form.name}
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                 placeholder={t("connections.name_placeholder")}
@@ -151,7 +163,9 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
             <label className="flex flex-col gap-1.5">
               <span className="text-caption-sm-medium text-secondary">{t("connections.field_url")}</span>
               <Input
-                mode="primary" inputSize="sm" className="w-full"
+                mode="primary"
+                inputSize="sm"
+                className="w-full"
                 value={form.url}
                 onChange={(e) => setForm((p) => ({ ...p, url: e.target.value }))}
                 placeholder="https://…"
@@ -180,20 +194,36 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                   <>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_account")}</span>
-                      <Input mode="primary" inputSize="sm" className="w-full" value={form.username}
-                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} />
+                      <Input
+                        mode="primary"
+                        inputSize="sm"
+                        className="w-full"
+                        value={form.username}
+                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
+                      />
                     </label>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_password")}</span>
-                      <Input mode="primary" inputSize="sm" type="password" className="w-full" value={form.password}
-                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} />
+                      <Input
+                        mode="primary"
+                        inputSize="sm"
+                        type="password"
+                        className="w-full"
+                        value={form.password}
+                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                      />
                     </label>
                   </>
                 ) : (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_session")}</span>
-                    <Input mode="primary" inputSize="sm" className="w-full" value={form.zentaosid}
-                      onChange={(e) => setForm((p) => ({ ...p, zentaosid: e.target.value }))} />
+                    <Input
+                      mode="primary"
+                      inputSize="sm"
+                      className="w-full"
+                      value={form.zentaosid}
+                      onChange={(e) => setForm((p) => ({ ...p, zentaosid: e.target.value }))}
+                    />
                     <span className="text-11 text-tertiary">{t("connections.session_hint")}</span>
                   </label>
                 )}
@@ -220,33 +250,58 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                   <>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_account")}</span>
-                      <Input mode="primary" inputSize="sm" className="w-full" value={form.username}
-                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} />
+                      <Input
+                        mode="primary"
+                        inputSize="sm"
+                        className="w-full"
+                        value={form.username}
+                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
+                      />
                     </label>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_password")}</span>
-                      <Input mode="primary" inputSize="sm" type="password" className="w-full" value={form.password}
-                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} />
+                      <Input
+                        mode="primary"
+                        inputSize="sm"
+                        type="password"
+                        className="w-full"
+                        value={form.password}
+                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                      />
                     </label>
                   </>
                 ) : form.httpAuth === "bearer" ? (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_token")}</span>
-                    <Input mode="primary" inputSize="sm" type="password" className="w-full" value={form.token}
-                      onChange={(e) => setForm((p) => ({ ...p, token: e.target.value }))} />
+                    <Input
+                      mode="primary"
+                      inputSize="sm"
+                      type="password"
+                      className="w-full"
+                      value={form.token}
+                      onChange={(e) => setForm((p) => ({ ...p, token: e.target.value }))}
+                    />
                   </label>
                 ) : null}
                 {/* 高级区：默认收起，不吓普通用户 */}
-                <button type="button" className="self-start text-caption-sm-medium text-tertiary hover:text-secondary"
-                  onClick={() => setAdvancedOpen((v) => !v)}>
+                <button
+                  type="button"
+                  className="self-start text-caption-sm-medium text-tertiary hover:text-secondary"
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                >
                   {t("connections.advanced")} {advancedOpen ? "−" : "+"}
                 </button>
                 {advancedOpen ? (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_test_path")}</span>
-                    <Input mode="primary" inputSize="sm" className="w-full" value={form.testPath}
+                    <Input
+                      mode="primary"
+                      inputSize="sm"
+                      className="w-full"
+                      value={form.testPath}
                       onChange={(e) => setForm((p) => ({ ...p, testPath: e.target.value }))}
-                      placeholder={t("connections.test_path_placeholder")} />
+                      placeholder={t("connections.test_path_placeholder")}
+                    />
                   </label>
                 ) : null}
               </>
@@ -261,9 +316,11 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
         ) : null}
         {/* 保存即测试结果（内联；失败不阻塞保存按钮——可先存后修） */}
         {result ? (
-          <p className={`m-0 rounded-md px-3 py-2 text-body-xs-regular ${
-            result.ok ? "bg-success-primary/10 text-success-primary" : "bg-danger-primary/5 text-danger-primary"
-          }`}>
+          <p
+            className={`m-0 rounded-md px-3 py-2 text-body-xs-regular ${
+              result.ok ? "bg-success-primary/10 text-success-primary" : "bg-danger-primary/5 text-danger-primary"
+            }`}
+          >
             {result.ok ? `✓ ${result.note}` : `${t("connections.test_failed")}：${result.note}`}
             {!result.ok ? ` · ${t("connections.test_failed_hint")}` : ""}
           </p>
@@ -277,16 +334,16 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
         ) : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-          <Button variant="secondary" size="sm" onClick={close}
-  label={t("cancel")}
-/>
+          <Button stretch="auto" variant="secondary" size="sm" onClick={close} label={t("cancel")} />
           <Button
-            variant="primary" size="sm" loading={saving}
+            stretch="auto"
+            variant="primary"
+            size="sm"
+            loading={saving}
             disabled={effectiveType === "" || missing.length > 0}
             onClick={() => void submit()}
-          
-  label={t("connections.save")}
-/>
+            label={t("connections.save")}
+          />
         </div>
       </div>
     </ModalCore>

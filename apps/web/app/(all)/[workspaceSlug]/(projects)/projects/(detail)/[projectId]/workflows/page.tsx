@@ -83,9 +83,13 @@ const ProjectWorkflowsPage = observer(function ProjectWorkflowsPage() {
               </Header.LeftItem>
               <Header.RightItem>
                 {bound ? (
-                  <PropelButton variant="primary" size="lg" onClick={() => managerRef.current?.openCreate()}
-  label={t("agent_teams_workflows_create")}
-/>
+                  <PropelButton
+                    stretch="auto"
+                    variant="primary"
+                    size="lg"
+                    onClick={() => managerRef.current?.openCreate()}
+                    label={t("agent_teams_workflows_create")}
+                  />
                 ) : null}
               </Header.RightItem>
             </Header>

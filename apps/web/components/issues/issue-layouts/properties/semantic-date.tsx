@@ -11,7 +11,31 @@
  */
 import { useState } from "react";
 import { differenceInCalendarDays, format } from "date-fns";
-import { enUS, zhCN, zhTW, ja, ko, de, fr, es, it, ptBR, ru, uk, tr, nl, pl, cs, sk, ro, bg, id, vi, ka } from "date-fns/locale";
+import type { Locale } from "date-fns";
+import {
+  enUS,
+  zhCN,
+  zhTW,
+  ja,
+  ko,
+  de,
+  fr,
+  es,
+  it,
+  ptBR,
+  ru,
+  uk,
+  tr,
+  nl,
+  pl,
+  cs,
+  sk,
+  ro,
+  bg,
+  id,
+  vi,
+  ka,
+} from "date-fns/locale";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Calendar } from "@makeplane/propel/components/calendar";
@@ -21,28 +45,28 @@ import type { DateSelectCommonProps, WeekStart } from "@plane/blocks/property-se
 
 /** i18n 语言 → date-fns locale + 数字日期 token（非字母语言用本地习惯写法）。 */
 const DATE_LOCALES: Record<string, { locale: Locale; token: string }> = {
-  "en":     { locale: enUS,  token: "MMM d" },
-  "zh-CN":  { locale: zhCN,  token: "M月d日" },
-  "zh-TW":  { locale: zhTW,  token: "M月d日" },
-  "ja":     { locale: ja,    token: "M月d日" },
-  "ko":     { locale: ko,    token: "M월 d일" },
-  "de":     { locale: de,    token: "d. MMM" },
-  "fr":     { locale: fr,    token: "d MMM" },
-  "es":     { locale: es,    token: "d MMM" },
-  "it":     { locale: it,    token: "d MMM" },
-  "pt-BR":  { locale: ptBR,  token: "d MMM" },
-  "ru":     { locale: ru,    token: "d MMM" },
-  "ua":     { locale: uk,    token: "d MMM" },
-  "tr-TR":  { locale: tr,    token: "d MMM" },
-  "nl":     { locale: nl,    token: "d MMM" },
-  "pl":     { locale: pl,    token: "d MMM" },
-  "cs":     { locale: cs,    token: "d MMM" },
-  "sk":     { locale: sk,    token: "d MMM" },
-  "ro":     { locale: ro,    token: "d MMM" },
-  "bg":     { locale: bg,    token: "d MMM" },
-  "id":     { locale: id,    token: "d MMM" },
-  "vi-VN":  { locale: vi,    token: "d MMM" },
-  "ka-ge":  { locale: ka,    token: "d MMM" },
+  en: { locale: enUS, token: "MMM d" },
+  "zh-CN": { locale: zhCN, token: "M月d日" },
+  "zh-TW": { locale: zhTW, token: "M月d日" },
+  ja: { locale: ja, token: "M月d日" },
+  ko: { locale: ko, token: "M월 d일" },
+  de: { locale: de, token: "d. MMM" },
+  fr: { locale: fr, token: "d MMM" },
+  es: { locale: es, token: "d MMM" },
+  it: { locale: it, token: "d MMM" },
+  "pt-BR": { locale: ptBR, token: "d MMM" },
+  ru: { locale: ru, token: "d MMM" },
+  ua: { locale: uk, token: "d MMM" },
+  "tr-TR": { locale: tr, token: "d MMM" },
+  nl: { locale: nl, token: "d MMM" },
+  pl: { locale: pl, token: "d MMM" },
+  cs: { locale: cs, token: "d MMM" },
+  sk: { locale: sk, token: "d MMM" },
+  ro: { locale: ro, token: "d MMM" },
+  bg: { locale: bg, token: "d MMM" },
+  id: { locale: id, token: "d MMM" },
+  "vi-VN": { locale: vi, token: "d MMM" },
+  "ka-ge": { locale: ka, token: "d MMM" },
 };
 
 /** 按界面语言本地化的数字日期（如 zh「11月30日」/ en「Nov 30」）。 */
@@ -65,20 +89,33 @@ function useSemanticDateLabel(value: Date | null, placeholder: string, formatDat
   const days = differenceInCalendarDays(value, new Date());
   if (days === 0) {
     const hasTime = value.getHours() !== 0 || value.getMinutes() !== 0;
-    return hasTime
-      ? t("today_at", { ns: "dates", time: format(value, "HH:mm") })
-      : t("today", { ns: "dates" });
+    return hasTime ? t("today_at", { ns: "dates", time: format(value, "HH:mm") }) : t("today", { ns: "dates" });
   }
   if (days === 1) return t("tomorrow", { ns: "dates" });
   if (days < 0) return t("overdue_days", { ns: "dates", days: -days });
-  const dateText = value.getFullYear() === new Date().getFullYear() ? formatDate(value) : `${formatDate(value)} ${format(value, "yyyy")}`;
+  const dateText =
+    value.getFullYear() === new Date().getFullYear()
+      ? formatDate(value)
+      : `${formatDate(value)} ${format(value, "yyyy")}`;
   return t("due_on", { ns: "dates", date: dateText });
 }
 
 export function SemanticDateSelect(props: SemanticDateSelectProps) {
-  const { value, onChange, placeholder = "", minDate, maxDate, weekStartsOn, defaultMonth, disabled, clearable = false, onClose, className, ...rest } = props;
+  const {
+    value,
+    onChange,
+    placeholder = "",
+    minDate,
+    maxDate,
+    weekStartsOn,
+    defaultMonth,
+    disabled,
+    clearable = false,
+    onClose,
+    className,
+    ...rest
+  } = props;
   const [isOpen, setIsOpen] = useState(props.defaultOpen ?? false);
-  const { t } = useTranslation();
   const formatDate = useLocalizedDate();
   const label = useSemanticDateLabel(value, placeholder, formatDate);
 

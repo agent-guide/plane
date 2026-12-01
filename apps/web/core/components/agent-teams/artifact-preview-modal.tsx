@@ -24,7 +24,6 @@ import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 import { Button } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
-import { cn } from "@plane/utils";
 // icons
 import { Check, Copy, Download, FileBox, RefreshCw, X } from "lucide-react";
 // components
@@ -127,19 +126,19 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
               </div>
               {content != null && (
                 <Button
+                  stretch="auto"
                   variant="secondary"
                   size="sm"
                   onClick={() => void handleCopy()}
-                  className={cn("gap-1.5", copied && "text-success-primary")}
                   icon={copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
                   label={copied ? t("agent_teams_artifact_copied") : t("agent_teams_artifact_copy")}
                 />
               )}
               {content != null ? (
                 <Button
+                  stretch="auto"
                   variant="primary"
                   size="sm"
-                  className="gap-1.5"
                   onClick={() => {
                     // 编排域工件：正文已页内加载，下载走前端 blob
                     const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
@@ -150,10 +149,9 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
                     a.click();
                     URL.revokeObjectURL(href);
                   }}
-                
-  icon={<Download className="size-3.5" aria-hidden />}
-  label={t("agent_teams_artifact_download")}
-/>
+                  icon={<Download className="size-3.5" aria-hidden />}
+                  label={t("agent_teams_artifact_download")}
+                />
               ) : null}
               <button
                 type="button"
@@ -169,10 +167,14 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
             {error ? (
               <div className="flex flex-col items-center gap-2 py-10">
                 <p className="text-body-sm-regular text-tertiary">{t("agent_teams_artifact_preview_failed")}</p>
-                <Button variant="secondary" size="sm" onClick={() => void load(artifact)}
-  icon={<RefreshCw className="size-3.5" aria-hidden />}
-  label={t("agent_teams_artifact_retry")}
-/>
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void load(artifact)}
+                  icon={<RefreshCw className="size-3.5" aria-hidden />}
+                  label={t("agent_teams_artifact_retry")}
+                />
               </div>
             ) : content != null ? (
               <div className="max-h-[65vh] overflow-y-auto rounded-lg border border-subtle bg-layer-1 px-6 py-4">

@@ -222,9 +222,13 @@ const MemberListPage = observer(function MemberListPage() {
               </Header.LeftItem>
               <Header.RightItem>
                 {canManage ? (
-                  <PropelButton variant="primary" size="lg" onClick={() => setAddOpen(true)}
-  label={t("agent_teams_add_member_title")}
-/>
+                  <PropelButton
+                    stretch="auto"
+                    variant="primary"
+                    size="lg"
+                    onClick={() => setAddOpen(true)}
+                    label={t("agent_teams_add_member_title")}
+                  />
                 ) : null}
               </Header.RightItem>
             </Header>

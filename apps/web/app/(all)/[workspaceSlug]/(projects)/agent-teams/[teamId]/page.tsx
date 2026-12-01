@@ -202,7 +202,11 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
         // 与工作项列表同源的状态徽章（名+色）；无状态视图回退控制态文本
         task.stateName ? (
           <span className="inline-flex items-center gap-1.5 text-caption-sm-medium text-secondary">
-            <StateGroupIcon stateGroup={(task.stateGroup ?? "started") as StateGroup} color={task.stateColor ?? undefined} className="size-3.5 flex-shrink-0" />
+            <StateGroupIcon
+              stateGroup={(task.stateGroup ?? "started") as StateGroup}
+              color={task.stateColor ?? undefined}
+              className="size-3.5 flex-shrink-0"
+            />
             <span className="truncate">{task.stateName}</span>
           </span>
         ) : (
@@ -407,43 +411,44 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                             /* 引导而非置灰：先加成员才能上架（上架后团队才可被项目
                                绑定执行）——按钮直达加成员弹层，不让用户猜原因 */
                             <PropelButton
+                              stretch="auto"
                               variant="primary"
                               size="lg"
                               onClick={() => {
                                 setActionErrorKey("");
                                 setAddMemberOpen(true);
                               }}
-                            
-  icon={<UserPlus className="size-3.5" aria-hidden />}
-  label={t("agent_teams_activate_needs_member_cta")}
-/>
+                              icon={<UserPlus className="size-3.5" aria-hidden />}
+                              label={t("agent_teams_activate_needs_member_cta")}
+                            />
                           ) : (
                             <PropelButton
+                              stretch="auto"
                               variant="primary"
                               size="lg"
                               loading={actionBusy}
                               onClick={() =>
                                 void runManageAction(() => orchestrationService.activateTeam(workspaceSlug!, teamId))
                               }
-                            
-  icon={<Power className="size-3.5" aria-hidden />}
-  label={t("agent_teams_activate")}
-/>
+                              icon={<Power className="size-3.5" aria-hidden />}
+                              label={t("agent_teams_activate")}
+                            />
                           )
                         ) : null}
                         <PropelButton
+                          stretch="auto"
                           variant="secondary"
                           size="lg"
                           onClick={() => {
                             setActionErrorKey("");
                             setSettingsOpen(true);
                           }}
-                        
-  icon={<Settings className="size-3.5" aria-hidden />}
-  label={t("agent_teams_settings_title")}
-/>
+                          icon={<Settings className="size-3.5" aria-hidden />}
+                          label={t("agent_teams_settings_title")}
+                        />
                         {isAdmin ? (
                           <PropelButton
+                            stretch="auto"
                             variant="secondary"
                             size="lg"
                             loading={actionBusy}
@@ -452,10 +457,9 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                                 void runManageAction(() => orchestrationService.archiveTeam(workspaceSlug!, teamId));
                               }
                             }}
-                          
-  icon={<Archive className="size-3.5" aria-hidden />}
-  label={t("agent_teams_archive")}
-/>
+                            icon={<Archive className="size-3.5" aria-hidden />}
+                            label={t("agent_teams_archive")}
+                          />
                         ) : null}
                       </div>
                     ) : null}

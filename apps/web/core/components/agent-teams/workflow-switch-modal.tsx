@@ -131,15 +131,15 @@ export function WorkflowSwitchModal({
           <div className="flex flex-col items-center gap-2 rounded-md border border-subtle px-4 py-6 text-center">
             <p className="text-13 text-tertiary">{t("agent_teams_wf_bind_no_flows")}</p>
             <PropelButton
+              stretch="auto"
               variant="primary"
               size="sm"
               onClick={() => {
                 handleClose();
                 window.location.assign(`/${workspaceSlug}/projects/${projectId}/workflows`);
               }}
-            
-  label={t("agent_teams_wf_bind_go_create")}
-/>
+              label={t("agent_teams_wf_bind_go_create")}
+            />
           </div>
         ) : (
           <div className="space-y-2">
@@ -212,18 +212,16 @@ export function WorkflowSwitchModal({
           {t(isMountMode ? "agent_teams_wf_setup_semantics" : "agent_teams_wf_switch_semantics")}
         </p>
         <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-          <PropelButton variant="secondary" size="lg" onClick={handleClose}
-  label={t("cancel")}
-/>
+          <PropelButton stretch="auto" variant="secondary" size="lg" onClick={handleClose} label={t("cancel")} />
           <PropelButton
+            stretch="auto"
             variant="primary"
             size="lg"
             onClick={() => void submit()}
             loading={submitting}
             disabled={!selected || (!isMountMode && selected === currentWorkflowVersionId)}
-          
-  label={t(isMountMode ? "agent_teams_wf_setup_confirm" : "agent_teams_wf_switch_confirm")}
-/>
+            label={t(isMountMode ? "agent_teams_wf_setup_confirm" : "agent_teams_wf_switch_confirm")}
+          />
         </div>
       </div>
     </ModalCore>

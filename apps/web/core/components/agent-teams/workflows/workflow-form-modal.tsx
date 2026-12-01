@@ -79,12 +79,15 @@ export function WorkflowFormModal({
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-        <PropelButton variant="secondary" size="lg" onClick={onClose}
-  label={t("cancel")}
-/>
-        <PropelButton variant="primary" size="lg" onClick={onSubmit} loading={submitting}
-  label={submitting ? t("agent_teams_wf_saving") : t("save")}
-/>
+        <PropelButton stretch="auto" variant="secondary" size="lg" onClick={onClose} label={t("cancel")} />
+        <PropelButton
+          stretch="auto"
+          variant="primary"
+          size="lg"
+          onClick={onSubmit}
+          loading={submitting}
+          label={submitting ? t("agent_teams_wf_saving") : t("save")}
+        />
       </div>
     </ModalCore>
   );

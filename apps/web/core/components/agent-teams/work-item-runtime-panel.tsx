@@ -1000,12 +1000,22 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                 </p>
               )}
               <div className="flex justify-end gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setRetryConfirmOpen(false)} disabled={retrying}
-  label={t("agent_teams_panel_cancel")}
-/>
-                <Button variant="primary" size="sm" onClick={() => void handleRetry()} disabled={retrying}
-  label={retrying ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
-/>
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRetryConfirmOpen(false)}
+                  disabled={retrying}
+                  label={t("agent_teams_panel_cancel")}
+                />
+                <Button
+                  stretch="auto"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleRetry()}
+                  disabled={retrying}
+                  label={retrying ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
+                />
               </div>
             </div>
           </ModalCore>

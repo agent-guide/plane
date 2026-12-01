@@ -89,8 +89,9 @@ export function ApprovalAnswerArea({
         <div className="flex flex-wrap gap-2">
           {options.map((option) => (
             <Button
+              stretch="auto"
               key={option.value}
-              variant={option.terminal ? "error-outline" : "primary"}
+              variant={option.terminal ? "danger-outline" : "primary"}
               size="sm"
               loading={answering === option.value}
               disabled={optionDisabled(option.value, option.terminal)}
@@ -102,9 +103,8 @@ export function ApprovalAnswerArea({
                   attachmentIds ?? []
                 )
               }
-            
-  label={option.label}
-/>
+              label={option.label}
+            />
           ))}
         </div>
       </div>
@@ -120,14 +120,14 @@ export function ApprovalAnswerArea({
         {attachHint}
         <div className="flex items-center justify-end">
           <Button
+            stretch="auto"
             variant="primary"
             size="sm"
             loading={answering === "text"}
             disabled={answering !== "" || (!hasReason && !attachmentCount)}
             onClick={() => onAnswer("approved", textAnswer.trim(), "text", attachmentIds ?? [])}
-          
-  label={t("agent_teams_inbox_submit")}
-/>
+            label={t("agent_teams_inbox_submit")}
+          />
         </div>
       </div>
     );
@@ -144,7 +144,7 @@ export function ApprovalAnswerArea({
             approval.humanNode ? "agent_teams_inbox_confirm_note_placeholder" : "agent_teams_inbox_answer_placeholder"
           )}
           rows={3}
-      className="min-h-[72px] w-full text-[13px]"
+          className="min-h-[72px] w-full text-[13px]"
         />
         {attachmentSlot}
         <div className="flex flex-wrap gap-2">
@@ -160,8 +160,9 @@ export function ApprovalAnswerArea({
               : option.label;
             return (
               <Button
+                stretch="auto"
                 key={option.value}
-                variant={option.terminal ? "error-outline" : "primary"}
+                variant={option.terminal ? "danger-outline" : "primary"}
                 size="sm"
                 loading={answering === option.value}
                 disabled={optionDisabled(option.value, option.terminal)}
@@ -178,9 +179,8 @@ export function ApprovalAnswerArea({
                     attachmentIds ?? []
                   )
                 }
-              
-  label={label}
-/>
+                label={label}
+              />
             );
           })}
         </div>
@@ -192,23 +192,23 @@ export function ApprovalAnswerArea({
   return (
     <div className="flex gap-2">
       <Button
+        stretch="auto"
         variant="primary"
         size="sm"
         loading={answering === "approve"}
         disabled={answering !== ""}
         onClick={() => onAnswer("approved", "", "approve")}
-      
-  label={t("agent_teams_panel_approve")}
-/>
+        label={t("agent_teams_panel_approve")}
+      />
       <Button
-        variant="error-outline"
+        stretch="auto"
+        variant="danger-outline"
         size="sm"
         loading={answering === "reject"}
         disabled={answering !== ""}
         onClick={() => onAnswer("rejected", "", "reject")}
-      
-  label={t("agent_teams_panel_reject")}
-/>
+        label={t("agent_teams_panel_reject")}
+      />
     </div>
   );
 }

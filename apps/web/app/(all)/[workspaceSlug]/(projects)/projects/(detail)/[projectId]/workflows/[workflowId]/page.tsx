@@ -30,7 +30,6 @@ import type { WorkflowGraph } from "@/services/agent-teams/workflow.service";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
 
-
 /** 发布终态轮询：publish 接口是"启动发布"语义——引擎就绪在请求外完成，
  * 窗口内未就绪时返回 `publishing`（进行中），由 worker 对账收尾。
  * 因此 `publishing` 绝不能当失败：只有明确 `published` / `failed` 才是终态。
@@ -96,7 +95,6 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   // 工作区连接（AI 节点连接选择，连接管理设计 §5.2）
   const [connections, setConnections] = useState<Array<{ name: string; type: string; status?: string }>>([]);
 
-
   const reload = useCallback(async () => {
     setLoading(true);
     setLoadError("");
@@ -109,7 +107,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
     } finally {
       setLoading(false);
     }
-  }, [workspaceSlug, projectId, workflowId]);
+  }, [workspaceSlug, projectId, workflowId, t]);
 
   useEffect(() => {
     if (!projectId || !workflowId) return;
@@ -142,9 +140,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
         setActionError(t("agent_teams_workflows_publish_failed"));
         await reload();
       } else {
-        setActionMessage(
-          t("agent_teams_workflows_still_publishing")
-        );
+        setActionMessage(t("agent_teams_workflows_still_publishing"));
       }
     })().catch(() => {
       if (!cancelled) setPublishing(false);
@@ -242,9 +238,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
         await reload();
       } else if (outcome === "timeout") {
         // 仍在发布中：不报失败，如实告知稍后回看
-        setActionMessage(
-          t("agent_teams_workflows_still_publishing")
-        );
+        setActionMessage(t("agent_teams_workflows_still_publishing"));
         await reload();
       } else {
         // 后端返回了未知/中间状态（如 draft）：既非成功也非失败，如实呈现
@@ -304,13 +298,22 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
               <>
                 {actionMessage ? <span className="text-12 text-tertiary">{actionMessage}</span> : null}
                 {actionError ? <span className="text-12 text-danger-primary">{actionError}</span> : null}
-                <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(true)}
-  label={t("agent_teams_workflows_settings")}
-/>
-                <Button variant="primary" size="lg" onClick={() => void publish()} loading={publishing || loading}
-  icon={<Rocket className="size-4" aria-hidden />}
-  label={publishing ? t("agent_teams_workflows_publishing") : t("agent_teams_workflows_publish")}
-/>
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => setSettingsOpen(true)}
+                  label={t("agent_teams_workflows_settings")}
+                />
+                <Button
+                  stretch="auto"
+                  variant="primary"
+                  size="lg"
+                  onClick={() => void publish()}
+                  loading={publishing || loading}
+                  icon={<Rocket className="size-4" aria-hidden />}
+                  label={publishing ? t("agent_teams_workflows_publishing") : t("agent_teams_workflows_publish")}
+                />
               </>
             }
             toolCatalog={[]}
@@ -357,12 +360,21 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
             </div>
           </div>
           <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">
-            <Button variant="secondary" size="lg" onClick={() => setSettingsOpen(false)}
-  label={t("agent_teams_workflows_cancel")}
-/>
-            <Button variant="primary" size="lg" onClick={() => void saveInfo()} loading={savingInfo}
-  label={savingInfo ? t("agent_teams_workflows_saving") : t("agent_teams_workflows_save")}
-/>
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="lg"
+              onClick={() => setSettingsOpen(false)}
+              label={t("agent_teams_workflows_cancel")}
+            />
+            <Button
+              stretch="auto"
+              variant="primary"
+              size="lg"
+              onClick={() => void saveInfo()}
+              loading={savingInfo}
+              label={savingInfo ? t("agent_teams_workflows_saving") : t("agent_teams_workflows_save")}
+            />
           </div>
         </ModalCore>
       </div>
