@@ -9,7 +9,7 @@ import { useTranslation } from "@plane/i18n";
 import type { IUser } from "@plane/types";
 // plane ui
 // hooks
-import { useCurrentTime } from "@/hooks/use-current-time";
+import { useLocalClock } from "@/hooks/use-local-clock";
 
 export interface IUserGreetingsView {
   user: IUser;
@@ -17,35 +17,8 @@ export interface IUserGreetingsView {
 
 export function UserGreetingsView(props: IUserGreetingsView) {
   const { user } = props;
-  // current time hook
-  const { currentTime } = useCurrentTime();
-  // store hooks
   const { t } = useTranslation();
-
-  // 问候时段按用户资料时区判定——与下方时钟同时区，避免"问候语与钟表对不上"
-  const hour = new Intl.DateTimeFormat("en-US", {
-    hour12: false,
-    hour: "numeric",
-    timeZone: user?.user_timezone,
-  }).format(currentTime);
-
-  const date = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-  }).format(currentTime);
-
-  const weekDay = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-  }).format(currentTime);
-
-  const timeString = new Intl.DateTimeFormat("en-US", {
-    timeZone: user?.user_timezone,
-    hour12: false, // Use 24-hour format
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(currentTime);
-
-  const greeting = parseInt(hour, 10) < 12 ? "morning" : parseInt(hour, 10) < 18 ? "afternoon" : "evening";
+  const { greeting, dateTimeLine } = useLocalClock();
 
   return (
     <div className="my-6 flex flex-col items-center">
@@ -54,9 +27,7 @@ export function UserGreetingsView(props: IUserGreetingsView) {
       </h2>
       <h5 className="flex items-center gap-2 font-medium text-placeholder">
         <div>{greeting === "morning" ? "🌤️" : greeting === "afternoon" ? "🌥️" : "🌙️"}</div>
-        <div>
-          {weekDay}, {date} {timeString}
-        </div>
+        <div>{dateTimeLine}</div>
       </h5>
     </div>
   );
