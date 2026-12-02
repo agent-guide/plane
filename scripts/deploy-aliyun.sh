@@ -208,7 +208,17 @@ probe() { # $1=描述 $2=命令
 }
 probe "redis PONG"       "podman exec plane-redis redis-cli ping | grep -q PONG"
 probe "plane api 18101"  "curl -sf -o /dev/null http://127.0.0.1:18101/api/instances/"
-probe "celery worker"    "podman exec plane-celery-worker celery -A plane inspect ping | grep -q pong"
+# celery 两段式（verify 脚本同款定案）：进程在=部署成功；ping 是注册确认，
+# 冷启动常超窗口——降级警告不中止部署（12-02 体检误报同源，勿再单点 ping 卡部署）
+if podman exec plane-celery-worker sh -c 'for d in /proc/[0-9]*/cmdline; do tr "\0" " " < "$d" 2>/dev/null | grep -q "celery.*worker" && exit 0; done; exit 1' 2>/dev/null; then
+  if podman exec plane-celery-worker celery -A plane inspect ping 2>/dev/null | grep -q pong; then
+    ok "celery worker（ping 已注册）"
+  else
+    echo "  ⚠ celery worker 进程在，ping 注册中（冷启动，消费不受影响）"
+  fi
+else
+  fail "celery worker 进程不存在"
+fi
 probe "plane-web 19100"  "curl -sf -o /dev/null http://127.0.0.1:19100/"
 probe "airflow 18090"    "curl -sf -o /dev/null http://127.0.0.1:18090/api/v2/monitor/health"
 probe "url-mcp 8624"     "curl -sf http://127.0.0.1:8624/health | grep -q url_reader"
