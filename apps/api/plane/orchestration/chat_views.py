@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 
 from django.db import IntegrityError
-from django.http import StreamingHttpResponse
 from django.utils import timezone as dj_tz
 from rest_framework.response import Response
 
@@ -259,114 +258,19 @@ class ConversationMessagesEndpoint(BaseAPIView):
             conversation=conv, role=AgentMessage.Role.USER, kind=AgentMessage.Kind.TEXT,
             content={"text": text}, attachments=attachment_ids,
             client_message_id=client_message_id)
+        reply = AgentMessage.objects.create(
+            conversation=conv, role=AgentMessage.Role.AGENT, kind=AgentMessage.Kind.TEXT,
+            content={"text": ""}, source_user_message=str(user_msg.id))
         conv.last_message_at = dj_tz.now()
         conv.save(update_fields=["last_message_at", "updated_at"])
-        return _stream_agent_reply(conv, text, attachment_ids,
-                                   user_message_id=str(user_msg.id),
-                                   web_search=bool(request.data.get("web_search")))
-
-
-_REPLY_PERSIST_EVERY = 8  # 增量落库节流（每 N 个 delta 刷一次游标）
-
-
-def _stream_agent_reply(conv: AgentConversation, text: str, attachment_ids: list[str],
-                        user_message_id: str = "", web_search: bool = False):
-    """拉起员工 turn 并 SSE 流式返回；回复增量写库（断线续传锚点）。"""
-    from .chat import build_chat_prompt, stream_agent_turn, maybe_compact_history
-    from .execution_context import answer_attachment_results
-
-    # 附件解析（C1/C4 管线同源）：解析文本注入 prompt
-    blocks, _results = (answer_attachment_results(attachment_ids, workspace_id=conv.workspace_id)
-                        if attachment_ids else ([], []))
-    prompt = build_chat_prompt(conversation=conv, user_text=text, attachment_blocks=blocks,
-                               web_search=web_search)
-
-    reply = AgentMessage.objects.create(
-        conversation=conv, role=AgentMessage.Role.AGENT, kind=AgentMessage.Kind.TEXT,
-        content={"text": ""})
-
-    def sse():
-        from .worker import AgentTurnError, _normalize_agent_error
-        chunks: list[str] = []
-        try:
-            stream = stream_agent_turn(
-                agent_definition_id=conv.agent_member.agent_definition_id,
-                prompt=prompt, session_hint=f"chat:{conv.id}")
-            for event in stream:
-                if event["type"] == "delta":
-                    chunks.append(event["text"])
-                    _persist_reply(reply, chunks)
-                    yield _sse_frame("delta", {"v": 2, "text": event["text"], "messageId": reply.id})
-                elif event["type"] == "stage":
-                    frame = {"v": 2, "phase": event.get("phase", "tool"), "label": event.get("label", "")}
-                    if event.get("out"):
-                        frame["out"] = event["out"]
-                    yield _sse_frame("stage", frame)
-                elif event["type"] == "done":
-                    final_text = "".join(chunks)
-                    # 确认卡识别（L1：建卡预览 JSON 独占回复）
-                    card = _parse_confirm_card(final_text)
-                    if card:
-                        card = _inject_confirm_options(card, conv.team)
-                        reply.kind = AgentMessage.Kind.CONFIRM_CARD
-                        reply.content = {"text": "", "confirm": card}
-                    else:
-                        reply.content = {"text": final_text}
-                    reply.streaming_offset = len(chunks)
-                    reply.save(update_fields=["kind", "content", "streaming_offset", "updated_at"])
-                    maybe_compact_history(conv)
-                    # 协议 v2 §四：done 带定稿快照（含 user 消息真实 id，供前端
-                    # 替换乐观占位），前端据此定稿、不再回拉
-                    yield _sse_frame("done", {
-                        "v": 2, "messageId": reply.id, "userMessageId": user_message_id,
-                        "kind": reply.kind,
-                        # 完整定稿快照：confirm_card 时含 confirm、flow_card 时含 card，
-                        # text 时含 text——前端据此渲染卡片，不得只给 text（否则
-                        # 确认卡场景前端定稿拿不到结构、渲染空）
-                        "content": reply.content, "stopReason": event.get("stopReason", ""),
-                    })
-        except GeneratorExit:
-            # 客户端断开（刷新/切走/停止）：已收增量必须落库收敛（节流阈值内
-            # 的 chunks 原先丢在内存 → 占位行永远空 → 前端空气泡，01-25 实证）
-            reply.content = {"text": "".join(chunks), "interrupted": True}
-            reply.streaming_offset = len(chunks)
-            reply.save(update_fields=["content", "streaming_offset", "updated_at"])
-            raise
-        except AgentTurnError as exc:
-            normalized = _normalize_agent_error(exc)
-            reply.content = {"text": "".join(chunks), "error": normalized}
-            # T1 预算检查点（设计 §3.3 拍板 2）：超时不判死——partial 保留，
-            # 前端渲染三选（继续=发下一条消息即可，员工上下文里有 partial；
-            # 转流程卡=请员工出确认卡；停止=保留现状）
-            if normalized.get("code") == "timeout" and chunks:
-                reply.content["checkpoint"] = True
-                normalized = {**normalized, "checkpoint": True,
-                              "options": ["continue", "convert", "stop"]}
-            reply.save(update_fields=["content", "updated_at"])
-            yield _sse_frame("error", {"v": 2, **normalized})
-        except Exception as exc:  # noqa: BLE001 —— 兜底：非预期异常（消费端解析/落库）
-            # 不冒泡 500、不留空消息（14:49 ACP 长输入空消息根因即此处曾无兜底）
-            normalized = _normalize_agent_error(exc)
-            reply.content = {"text": "".join(chunks), "error": normalized}
-            reply.save(update_fields=["content", "updated_at"])
-            yield _sse_frame("error", {"v": 2, **normalized})
-        finally:
-            conv.last_message_at = dj_tz.now()
-            conv.save(update_fields=["last_message_at", "updated_at"])
-
-    response = StreamingHttpResponse(sse(), content_type="text/event-stream")
-    response["Cache-Control"] = "no-cache"
-    response["X-Accel-Buffering"] = "no"
-    return response
-
-
-def _persist_reply(reply: AgentMessage, chunks: list[str]) -> None:
-    """流式增量落库（断线续传锚点）。节流写库，避免每 delta 一次 DB。"""
-    if len(chunks) % _REPLY_PERSIST_EVERY:
-        return
-    reply.content = {"text": "".join(chunks)}
-    reply.streaming_offset = len(chunks)
-    reply.save(update_fields=["content", "streaming_offset", "updated_at"])
+        # 连接解耦（2026-12-02，Claude/ChatGPT 模式）：turn 交给 Procrastinate
+        # worker 持久执行，POST 立即返回 ack；实时投递由 stream 视图端点承担，
+        # 客户端断线重连后从落库增量重取——生成不再随连接生死。
+        from .tasks import defer_chat_turn
+        defer_chat_turn(conversation_id=str(conv.id), reply_id=str(reply.id),
+                        user_message_id=str(user_msg.id),
+                        web_search=bool(request.data.get("web_search")))
+        return Response({"userMessageId": str(user_msg.id), "messageId": str(reply.id)})
 
 
 def _parse_confirm_card(text: str) -> dict | None:
@@ -387,25 +291,110 @@ def _parse_confirm_card(text: str) -> dict | None:
     return None
 
 
+def _time_mono() -> float:
+    import time as _time
+    return _time.monotonic()
+
+
 def _sse_frame(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 class ConversationStreamEndpoint(BaseAPIView):
-    """断线续传：取回复消息当前增量（streaming_offset 即游标——§3.2）。"""
+    """回复实时投递视图（连接解耦后 turn 的唯一消费端）。
+
+    GET ?message=<replyId>&from=<chars>——SSE 流：
+    - delta：content.text 自 from 起的增量（重连传 from=已收长度，精确接续）；
+    - stage：进行中阶段（落库暂存，重连后下一个变化起可续见）；
+    - done：终态快照（kind/content/stopReason；finalized 即必定可回放——
+      重连/晚到客户端拿到的不是残流而是完整定稿）；
+    - error：终态为错误时的归一化错误（随后仍跟一帧 done 收流）。
+
+    视图轮询落库增量（300ms）而非订阅 worker：投递只是展示层，持久状态在
+    DB——视图挂了/断了不影响生成，重开即续。ping 帧防代理掐空闲连接。
+    """
+
+    POLL_INTERVAL = 0.3
+    PING_EVERY = 15.0
 
     def get(self, request, slug, conversation_id):
         conv = _load_conversation(request, slug, conversation_id)
         if conv is None:
             return Response({"error": "conversation not found"}, status=404)
-        m = conv.messages.filter(id=request.GET.get("message"),
-                                 role=AgentMessage.Role.AGENT).first()
-        if m is None:
+        reply = conv.messages.filter(id=request.GET.get("message"),
+                                     role=AgentMessage.Role.AGENT).first()
+        if reply is None:
             return Response({"error": "message not found"}, status=404)
-        done = bool((m.content or {}).get("text")) or m.kind != AgentMessage.Kind.TEXT \
-            or bool((m.content or {}).get("error"))
-        return Response({"messageId": m.id, "kind": m.kind, "content": m.content,
-                         "streamingOffset": m.streaming_offset, "done": done})
+        try:
+            sent = max(0, int(request.GET.get("from", 0)))
+        except (TypeError, ValueError):
+            sent = 0
+        # 视图最长跟随秒数（0=不限，生产默认）。测试 seam：TestCase 内无法
+        # 模拟客户端断开，用显式超时收流；对客户端重连无影响（终态可回放）。
+        try:
+            deadline = max(0.0, float(request.GET.get("timeout", 0)))
+        except (TypeError, ValueError):
+            deadline = 0.0
+        started = _time_mono()
+        reply_id = reply.id
+
+        def view():
+            import time as _time
+            nonlocal sent
+            last_stage = None
+            last_ping = _time.monotonic()
+            while True:
+                m = AgentMessage.objects.filter(id=reply_id).first()
+                if m is None:
+                    return
+                content = m.content or {}
+                text = content.get("text") or ""
+                if len(text) > sent:
+                    yield _sse_frame("delta", {"v": 2, "text": text[sent:], "messageId": m.id})
+                    sent = len(text)
+                stage = content.get("_stage")
+                if stage and stage != last_stage:
+                    yield _sse_frame("stage", {"v": 2, **stage})
+                    last_stage = stage
+                if m.finalized:
+                    # 终态定稿快照（剥除 _stage 暂存；错误以独立 error 帧先出）
+                    snapshot = {k: v for k, v in content.items() if k != "_stage"}
+                    if snapshot.get("error"):
+                        yield _sse_frame("error", {"v": 2, **snapshot["error"]})
+                    yield _sse_frame("done", {
+                        "v": 2, "messageId": m.id,
+                        "userMessageId": m.source_user_message or "",
+                        "kind": m.kind, "content": snapshot,
+                        "stopReason": "stopped" if snapshot.get("interrupted") else ""})
+                    return
+                if _time.monotonic() - last_ping > self.PING_EVERY:
+                    yield ": ping\n\n"
+                    last_ping = _time.monotonic()
+                if deadline and _time.monotonic() - started > deadline:
+                    return
+                _time.sleep(self.POLL_INTERVAL)
+
+        from django.http import StreamingHttpResponse
+        response = StreamingHttpResponse(view(), content_type="text/event-stream")
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
+
+
+class ConversationStopEndpoint(BaseAPIView):
+    """停止生成（用户「停止」）：置 stop_requested，worker 在 delta 间隙收敛
+    partial 落终态。与断开 SSE 视图不同——视图断开只是不看了，生成继续。"""
+
+    def post(self, request, slug, conversation_id, message_id):
+        conv = _load_conversation(request, slug, conversation_id)
+        if conv is None:
+            return Response({"error": "conversation not found"}, status=404)
+        updated = AgentMessage.objects.filter(
+            id=message_id, conversation=conv, role=AgentMessage.Role.AGENT,
+            finalized=False).update(stop_requested=True)
+        if not updated:
+            return Response({"error": "message not found or finalized"}, status=404)
+        return Response({"ok": True}, status=200)
 
 
 def _inject_confirm_options(confirm: dict, team) -> dict:

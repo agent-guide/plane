@@ -7,7 +7,7 @@ from django.urls import path
 from .chat_views import (
     ConversationsEndpoint, ConversationDetailEndpoint, ConversationConfirmEndpoint,
     ConversationShareEndpoint,
-    ConversationMessagesEndpoint, ConversationStreamEndpoint,
+    ConversationMessagesEndpoint, ConversationStopEndpoint, ConversationStreamEndpoint,
 )
 from .views import (
     ConnectionsEndpoint, ConnectionDetailEndpoint, ConnectionTestEndpoint, ConnectionResolveEndpoint,
@@ -41,6 +41,7 @@ urlpatterns = [
 path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/messages/<str:message_id>/confirm/", ConversationConfirmEndpoint.as_view(), name="orchestration-conversation-confirm"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/messages/<str:message_id>/share/", ConversationShareEndpoint.as_view(), name="orchestration-conversation-share"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/stream/", ConversationStreamEndpoint.as_view(), name="orchestration-conversation-stream"),
+    path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/messages/<str:message_id>/stop/", ConversationStopEndpoint.as_view(), name="orchestration-conversation-stop"),
     path("workspaces/<str:slug>/agent-teams/quota/", TeamQuotaEndpoint.as_view(), name="orchestration-team-quota"),
     # 连接管理（工作区级外部系统凭据，设计 §4）
     path("workspaces/<str:slug>/connections/", ConnectionsEndpoint.as_view(), name="orchestration-connections"),

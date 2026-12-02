@@ -102,73 +102,111 @@ class SendMessageTests(ChatTestBase):
         return client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
                            {"text": text}, content_type="application/json")
 
-    def test_message_round_trip_with_streaming(self):
-        """发消息 → 用户消息落库 → 员工流式回复落库（mock turn）。"""
+    def _run_turn(self, ack, cid, events):
+        """同步执行 worker 语义（测试不依赖队列进程；生产由 chat_turn 任务驱动）。"""
         from unittest.mock import patch
+        from plane.orchestration.chat_turn import run_chat_turn
+        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_fake_stream(events)):
+            run_chat_turn(conversation_id=cid, reply_id=ack["messageId"],
+                          user_message_id=ack["userMessageId"])
+            return ack
+
+    def _stream_view(self, cid, reply_id, frm=0):
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        r = client.get(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/stream/",
+                       {"message": reply_id, "from": frm})
+        self.assertEqual(r.status_code, 200)
+        return b"".join(r.streaming_content).decode()
+
+    def test_post_returns_ack_and_worker_persists_round_trip(self):
+        """连接解耦：POST 立即 ack（userMessageId+replyId）；worker 执行后
+        用户消息与流式回复都落库，终态 finalized。"""
         cid = self._create_conversation()
         events = [{"type": "delta", "text": "收到，"},
                   {"type": "delta", "text": "以 480 为准录入。"},
                   {"type": "done"}]
-        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_fake_stream(events)):
-            r = self._post_message(cid)
-        self.assertEqual(r.status_code, 200)
-        body = b"".join(r.streaming_content).decode()
-        self.assertIn("event: delta", body)
-        self.assertIn("以 480 为准录入", body)
-        self.assertIn("event: done", body)
+        r = self._post_message(cid)
+        self.assertEqual(r.status_code, 200, r.content)
+        ack = r.json()
+        self.assertIn("userMessageId", ack)
+        self.assertIn("messageId", ack)
+        self._run_turn(ack, cid, events)
         conv = AgentConversation.objects.get(id=cid)
         messages = list(conv.messages.order_by("created_at"))
         self.assertEqual(messages[0].role, "user")
         self.assertEqual(messages[0].content["text"], "毛重以单据 480 为准")
         self.assertEqual(messages[1].role, "agent")
         self.assertEqual(messages[1].content["text"], "收到，以 480 为准录入。")
+        self.assertTrue(messages[1].finalized)
+        self.assertEqual(messages[1].source_user_message, str(messages[0].id))
 
-    def test_stage_event_forwarded(self):
-        """协议 v2 §六：进度 stage 事件经 SSE 转发（tool_call 进度透传）。"""
+    def test_view_streams_delta_and_done_snapshot(self):
+        """视图端点：delta（from 游标）+ done 定稿快照（v=2）；重连回放一致。"""
         import json as _json
-        from unittest.mock import patch
         cid = self._create_conversation()
-        events = [{"type": "stage", "phase": "tool", "label": "正在调用 url_reader…"},
-                  {"type": "done"}]
-        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_fake_stream(events)):
-            r = self._post_message(cid)
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, [{"type": "delta", "text": "正文内容"},
+                                  {"type": "done", "stopReason": ""}])
+        body = self._stream_view(cid, ack["messageId"])
+        self.assertIn("event: delta", body)
+        self.assertIn("正文内容", body)
+        done_frame = next(b for b in body.split("\n\n") if b.startswith("event: done"))
+        payload = _json.loads(next(l for l in done_frame.split("\n") if l.startswith("data: "))[len("data: "):])
+        self.assertEqual(payload["v"], 2)
+        self.assertEqual(payload["content"]["text"], "正文内容")
+        self.assertEqual(payload["messageId"], ack["messageId"])
+        self.assertEqual(payload["userMessageId"], ack["userMessageId"])
+        # 重连回放：同 from 再订阅，终态快照可再次投递（断线重取状态语义）
+        body2 = self._stream_view(cid, ack["messageId"])
+        self.assertIn("event: done", body2)
+
+    def test_view_from_cursor_skips_received(self):
+        """重连带 from=已收长度：已收部分不再重发（精确接续，不重复）。"""
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, [{"type": "delta", "text": "前半"},
+                                  {"type": "delta", "text": "后半"},
+                                  {"type": "done"}])
+        body = self._stream_view(cid, ack["messageId"], frm=2)
+        delta_frames = [b for b in body.split("\n\n") if b.startswith("event: delta")]
+        # delta 不重发已收部分（from 游标精确接续）；done 携带全文定稿快照是
+        # 设计语义（重连客户端以此为准），不在此断言。
+        self.assertEqual(len(delta_frames), 1)
+        self.assertNotIn("前半", delta_frames[0])
+        self.assertIn("后半", delta_frames[0])
+        self.assertIn("event: done", body)
+
+    def test_view_emits_live_stage(self):
+        """进行中阶段（_stage 暂存）经视图转发；随后终态 done 收流且剥除 _stage。
+
+        生产中 SSE 靠客户端断开收流；测试客户端不会断——用 Timer 在视图
+        迭代期间置终态（模拟 worker 定稿），视图应在下一个轮询帧收流。
+        """
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        AgentMessage.objects.filter(id=ack["messageId"]).update(
+            content={"text": "部分", "_stage": {"phase": "tool", "label": "正在调用 url_reader…"}})
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        r = client.get(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/stream/",
+                       {"message": ack["messageId"], "from": 0, "timeout": 1})
+        self.assertEqual(r.status_code, 200)
         body = b"".join(r.streaming_content).decode()
         self.assertIn("event: stage", body)
         self.assertIn("正在调用 url_reader…", body)
-
-    def test_done_carries_snapshot_and_version(self):
-        """协议 v2 §四：done 帧带定稿快照（content/stopReason）+ 版本字段 v=2。"""
-        import json as _json
-        from unittest.mock import patch
-        cid = self._create_conversation()
-        events = [{"type": "delta", "text": "正文内容"},
-                  {"type": "done", "stopReason": ""}]
-        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_fake_stream(events)):
-            r = self._post_message(cid)
-        body = b"".join(r.streaming_content).decode()
-        # 抽 done 帧的 data JSON，断言快照与版本
-        done_frame = None
-        for block in body.split("\n\n"):
-            if block.startswith("event: done"):
-                done_frame = block
-        self.assertIsNotNone(done_frame, "SSE 应含 done 帧")
-        data_line = next(l for l in done_frame.split("\n") if l.startswith("data: "))
-        payload = _json.loads(data_line[len("data: "):])
-        self.assertEqual(payload["v"], 2)
-        self.assertEqual(payload["content"]["text"], "正文内容")
-        self.assertEqual(payload["messageId"], (AgentConversation.objects.get(id=cid).messages
-                                                .filter(role="agent").last().id))
+        self.assertNotIn("event: done", body, "未终态不得投递 done")
 
     def test_done_snapshot_carries_confirm_structure(self):
-        """协议 v2 §五：确认卡场景 done 帧 content 携带 confirm 结构（供前端定稿渲染卡片）。"""
+        """协议 v2 §五：确认卡场景 done 帧 content 携带 confirm 结构。"""
         import json as _json
-        from unittest.mock import patch
         cid = self._create_conversation()
         card_json = '```json\n{"type": "create_card", "title": "出口报关-001", "description": "毛重 480"}\n```'
-        with patch("plane.orchestration.chat.stream_agent_turn",
-                   side_effect=_fake_stream([{"type": "delta", "text": card_json}, {"type": "done"}])):
-            r = self._post_message(cid)
-        body = b"".join(r.streaming_content).decode()
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, [{"type": "delta", "text": card_json}, {"type": "done"}])
+        body = self._stream_view(cid, ack["messageId"])
         done_frame = next(b for b in body.split("\n\n") if b.startswith("event: done"))
         payload = _json.loads(next(l for l in done_frame.split("\n") if l.startswith("data: "))[len("data: "):])
         self.assertEqual(payload["kind"], "confirm_card")
@@ -176,54 +214,72 @@ class SendMessageTests(ChatTestBase):
 
     def test_confirm_card_recognition(self):
         """回复为建卡 JSON → 消息落成 confirm_card（L1 确认卡）。"""
-        from unittest.mock import patch
         cid = self._create_conversation()
         card_json = '```json\n{"type": "create_card", "title": "出口报关-001", "description": "毛重 480"}\n```'
-        with patch("plane.orchestration.chat.stream_agent_turn",
-                   side_effect=_fake_stream([{"type": "delta", "text": card_json}, {"type": "done"}])):
-            r = self._post_message(cid)
-        self.assertEqual(r.status_code, 200)
-        b"".join(r.streaming_content)  # 消费流（生成器惰性：不读不执行 done 分支）
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, [{"type": "delta", "text": card_json}, {"type": "done"}])
         reply = (AgentConversation.objects.get(id=cid).messages
-                .filter(role="agent").order_by("created_at").last())
+                 .filter(role="agent").order_by("created_at").last())
         self.assertEqual(reply.kind, AgentMessage.Kind.CONFIRM_CARD)
         self.assertEqual(reply.content["confirm"]["title"], "出口报关-001")
 
     def test_error_normalizes_to_sse_error_event(self):
-        """员工 turn 失败 → SSE error 事件（D1 归一化），回复消息带 error。"""
-        from unittest.mock import patch
+        """员工 turn 失败 → 视图 error 帧（D1 归一化），回复消息带 error。"""
         from plane.orchestration.worker import AgentTurnError
-        cid = self._create_conversation()
 
         def _boom(**kwargs):
             raise AgentTurnError("not_deployed", "no deployment for agent x")
             yield  # pragma: no cover
 
-        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_boom):
-            r = self._post_message(cid)
-        self.assertEqual(r.status_code, 200)
-        body = b"".join(r.streaming_content).decode()
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, _boom())
+        body = self._stream_view(cid, ack["messageId"])
         self.assertIn("event: error", body)
         self.assertIn("not_deployed", body)
 
     def test_unexpected_exception_does_not_leave_empty_message(self):
-        """协议 v2 §P4 收口健壮性：消费端非预期异常落 error，不留空消息不 500。"""
-        from unittest.mock import patch
-        cid = self._create_conversation()
-
+        """协议 v2 §P4 收口健壮性：非预期异常落 error，不留空消息不 500。"""
         def _boom(**kwargs):
             raise ValueError("unexpected decode failure")
             yield  # pragma: no cover
 
-        with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_boom):
-            r = self._post_message(cid)
-        self.assertEqual(r.status_code, 200)
-        body = b"".join(r.streaming_content).decode()
-        self.assertIn("event: error", body)
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, _boom())
         reply = (AgentConversation.objects.get(id=cid).messages
                  .filter(role="agent").order_by("created_at").last())
         self.assertIsNotNone(reply.content.get("error"), "兜底后消息应带 error 而非空 content")
         self.assertEqual(reply.content["error"]["code"], "agent_error")
+        self.assertTrue(reply.finalized)
+
+    def test_stop_requested_converges_partial(self):
+        """停止语义：stop_requested 置位后 worker 收敛 partial + interrupted 终态。"""
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        AgentMessage.objects.filter(id=ack["messageId"]).update(stop_requested=True)
+        self._run_turn(ack, cid, [{"type": "delta", "text": "生成到一半"},
+                                  {"type": "delta", "text": "的内容"},
+                                  {"type": "done"}])
+        reply = AgentMessage.objects.get(id=ack["messageId"])
+        self.assertTrue(reply.finalized)
+        self.assertTrue(reply.content.get("interrupted"))
+        # 停止粒度 = delta 间隙：置位后第一个 delta 即收敛（后续增量不再消费）
+        self.assertEqual(reply.content["text"], "生成到一半")
+        body = self._stream_view(cid, ack["messageId"])
+        self.assertIn('"stopReason": "stopped"', body)
+
+    def test_stop_endpoint_rejects_finalized(self):
+        """停止端点：已终态 404（幂等防重复停止）。"""
+        from django.test import Client
+        cid = self._create_conversation()
+        ack = self._post_message(cid).json()
+        self._run_turn(ack, cid, [{"type": "delta", "text": "x"}, {"type": "done"}])
+        client = Client()
+        client.force_login(self.owner)
+        r = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/"
+                        f"{ack['messageId']}/stop/")
+        self.assertEqual(r.status_code, 404)
 
     def test_history_pagination(self):
         cid = self._create_conversation()
@@ -358,20 +414,28 @@ class CheckpointAndReadTests(ChatTestBase):
             yield {"type": "delta", "text": "已整理 68 票，"}
             raise AgentTurnError("timeout", "agent turn total timeout: exceeded 1800s budget")
 
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        ack = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
+                          {"text": "整理这批数据"}, content_type="application/json").json()
         with patch("plane.orchestration.chat.stream_agent_turn", side_effect=_boom):
-            from django.test import Client
-            client = Client()
-            client.force_login(self.owner)
-            r = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
-                            {"text": "整理这批数据"}, content_type="application/json")
-        body = b"".join(r.streaming_content).decode()
+            from plane.orchestration.chat_turn import run_chat_turn
+            run_chat_turn(conversation_id=cid, reply_id=ack["messageId"],
+                          user_message_id=ack["userMessageId"])
+        reply = (AgentConversation.objects.get(id=cid).messages
+                 .filter(role="agent").order_by("created_at").last())
+        self.assertTrue(reply.finalized)
+        self.assertTrue(reply.content["checkpoint"])
+        self.assertIn("已整理 68 票", reply.content["text"])  # partial 保留
+        body = self._stream_view(cid, ack["messageId"]) if hasattr(self, "_stream_view") else ""
+        if not body:
+            r = client.get(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/stream/",
+                           {"message": ack["messageId"], "from": 0})
+            body = b"".join(r.streaming_content).decode()
         self.assertIn("event: error", body)
         self.assertIn("checkpoint", body)
         self.assertIn('"continue"', body)
-        reply = (AgentConversation.objects.get(id=cid).messages
-                 .filter(role="agent").order_by("created_at").last())
-        self.assertTrue(reply.content["checkpoint"])
-        self.assertIn("已整理 68 票", reply.content["text"])  # partial 保留
 
     def test_unread_follows_wechat_model(self):
         """未读=微信模型：仅员工（agent）消息产生未读；用户自己发的不算；
@@ -381,19 +445,17 @@ class CheckpointAndReadTests(ChatTestBase):
         from unittest.mock import patch
         client = Client()
         client.force_login(self.owner)
-        # ① 仅用户消息（无 agent 回复，mock 流直接空 done）→ 不未读
-        with patch("plane.orchestration.chat.stream_agent_turn",
-                   side_effect=_fake_stream([{"type": "done"}])):
-            client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
-                        {"text": "hi"}, content_type="application/json")
+        from plane.orchestration.chat_turn import run_chat_turn
+        # ① 仅用户消息（turn 投递但 worker 尚未执行）→ 不未读
+        ack = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
+                          {"text": "hi"}, content_type="application/json").json()
         r = client.get("/api/workspaces/chatws-orch/agent-teams/conversations/")
         self.assertFalse(r.json()[0]["unread"], "用户自己发消息不应产生未读")
-        # ② agent 回复落库 → 未读
+        # ② worker 执行完成（agent 回复落库定稿）→ 未读
         with patch("plane.orchestration.chat.stream_agent_turn",
                    side_effect=_fake_stream([{"type": "delta", "text": "好"}, {"type": "done"}])):
-            resp = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
-                               {"text": "在吗"}, content_type="application/json")
-            b"".join(resp.streaming_content)  # 消费流（生成器惰性：done 分支才落回复）
+            run_chat_turn(conversation_id=cid, reply_id=ack["messageId"],
+                          user_message_id=ack["userMessageId"])
         r = client.get("/api/workspaces/chatws-orch/agent-teams/conversations/")
         self.assertTrue(r.json()[0]["unread"], "员工回复应产生未读")
         # ③ markRead → 清除

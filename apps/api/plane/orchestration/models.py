@@ -362,6 +362,17 @@ class AgentMessage(OrchestrationBaseModel):
     client_message_id = models.CharField(
         max_length=64, blank=True, default="", db_index=True,
         help_text="客户端幂等键：跨 done/历史精确对账乐观条目")
+    # ── turn 与连接解耦（2026-12-02，Claude/ChatGPT 模式）──
+    # 生成在 worker 持久执行，SSE 视图只是实时投递；断线不杀生成。
+    finalized = models.BooleanField(
+        default=False, db_index=True,
+        help_text="终态标记：worker 完成定稿（done/error/stopped 三态之一）")
+    stop_requested = models.BooleanField(
+        default=False,
+        help_text="用户请求停止：worker 在 delta 间隙轮询，收到即收敛 partial")
+    source_user_message = models.CharField(
+        max_length=64, blank=True, default="",
+        help_text="本回复对应的用户消息 id：done 快照回传，供前端换乐观占位")
 
     class Meta:
         indexes = [models.Index(fields=["conversation", "created_at"])]

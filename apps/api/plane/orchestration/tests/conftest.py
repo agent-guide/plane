@@ -52,4 +52,13 @@ def _stub_command_defer(request, monkeypatch):
 
     monkeypatch.setattr(tasks, "defer_command", fake_defer)
     monkeypatch.setattr(tasks, "command_exists", fake_exists)
+
+    def fake_chat_turn_defer(conversation_id, reply_id, user_message_id, web_search):
+        key = f"chat_turn:{reply_id}"
+        DEFERRED[key] = ("orchestration.chat_turn",
+                         {"conversationId": conversation_id, "replyId": reply_id,
+                          "userMessageId": user_message_id, "webSearch": web_search}, None)
+        return None
+
+    monkeypatch.setattr(tasks, "defer_chat_turn", fake_chat_turn_defer)
     yield

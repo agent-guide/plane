@@ -165,38 +165,14 @@ export async function confirmCard(
   });
 }
 
-/** 发消息并消费 SSE 流（POST 即流式响应；AbortSignal 取消=关流）。 */
-export async function sendMessage(
-  workspaceSlug: string,
-  conversationId: string,
-  text: string,
-  attachmentIds: string[],
-  onEvent: (event: ChatStreamEvent) => void,
-  signal?: AbortSignal,
-  webSearch = false,
-  clientMessageId = ""
-): Promise<void> {
-  const response = await fetch(
-    `/api/workspaces/${workspaceSlug}/agent-teams/conversations/${conversationId}/messages/`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text,
-        attachment_ids: attachmentIds,
-        web_search: webSearch,
-        client_message_id: clientMessageId,
-      }),
-      signal,
-    }
-  );
-  if (!response.ok || !response.body) throw new Error(`${response.status}`);
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+/**
+ * SSE 帧解析（视图流共用）：event:/data: 两行成帧；流结束冲刷无终止空行的
+ * 最后一帧；兼容 CRLF；`: ping` 心跳行忽略。
+ *
+ * 解析器为每次 consume 新建（闭包持 buffer），无跨连接残留。
+ */
+function createSseParser(onEvent: (event: ChatStreamEvent) => void) {
   let buffer = "";
-  /* 单帧解析：event:/data: 两行成帧。抽成函数是为了流结束时还能冲刷
-   * 缓冲里的最后一帧——此前 done 帧若随连接关闭落在 buffer 里未以空行
-   * 结尾，就会被静默丢弃（回复不落定稿、刷新才可见）。 */
   const handleFrame = (frame: string) => {
     let type = "";
     let data = "";
@@ -205,11 +181,12 @@ export async function sendMessage(
       if (line.startsWith("event: ")) type = line.slice(7).trim();
       else if (line.startsWith("data: ")) data += line.slice(6);
     }
-    if (!type || !data) return;
+    if (!type || !data || type === "ping") return;
     try {
       const obj = JSON.parse(data);
       if (type === "delta") onEvent({ type: "delta", text: obj.text ?? "", messageId: obj.messageId });
-      else if (type === "stage") onEvent({ type: "stage", phase: obj.phase ?? "tool", label: obj.label ?? "" });
+      else if (type === "stage")
+        onEvent({ type: "stage", phase: obj.phase ?? "tool", label: obj.label ?? "", out: obj.out });
       else if (type === "done")
         onEvent({
           type: "done",
@@ -231,25 +208,98 @@ export async function sendMessage(
       /* 忽略残帧 */
     }
   };
-  // SSE 流读取是顺序语义（逐帧消费），await 在循环内是必须而非可并行化——
-  // no-await-in-loop 误报，豁免。
-  /* eslint-disable no-await-in-loop */
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  return (chunk: string, flush = false) => {
+    buffer += chunk;
     let sep: number;
-    // SSE 帧以空行（LF 或 CRLF）分隔
     while ((sep = buffer.search(/\r?\n\r?\n/)) >= 0) {
-      const match = buffer.slice(sep).match(/^\r?\n\r?\n/)?.[0].length ?? 2;
-      const frame = buffer.slice(0, sep);
-      buffer = buffer.slice(sep + match);
-      handleFrame(frame);
+      const sepLen = buffer.slice(sep).match(/^\r?\n\r?\n/)?.[0].length ?? 2;
+      handleFrame(buffer.slice(0, sep));
+      buffer = buffer.slice(sep + sepLen);
     }
+    if (flush && buffer.trim()) handleFrame(buffer);
+  };
+}
+
+/**
+ * 发消息并跟随回复（2026-12-02 连接解耦，Claude/ChatGPT 模式）：
+ * 1) POST 落库即返回 ack（userMessageId + replyId）——turn 由服务端 worker
+ *    持久执行，与本次连接无关；
+ * 2) 订阅 stream 视图端点消费实时增量（from 游标）；
+ * 3) 视图断开 ≠ 生成停止：自动退避重连（1s/3s）从已收长度接续；服务端
+ *    finalized 即可回放——重连拿到的要么是继续的增量、要么是终态 done。
+ * AbortSignal 只停止「跟随」，不停止生成（停止走 stopMessage）。
+ */
+export async function sendMessage(
+  workspaceSlug: string,
+  conversationId: string,
+  text: string,
+  attachmentIds: string[],
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+  webSearch = false,
+  clientMessageId = "",
+  onReplyId?: (replyId: string) => void
+): Promise<void> {
+  const post = await fetch(`/api/workspaces/${workspaceSlug}/agent-teams/conversations/${conversationId}/messages/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text,
+      attachment_ids: attachmentIds,
+      web_search: webSearch,
+      client_message_id: clientMessageId,
+    }),
+    signal,
+  });
+  if (!post.ok) throw new Error(`${post.status}`);
+  const ack = (await post.json()) as { userMessageId: string; messageId: string };
+  onReplyId?.(ack.messageId);
+
+  let received = 0; // 已收正文字符数（重连 from 游标）
+  const consume = async (): Promise<"done" | "dropped"> => {
+    const view = await fetch(
+      `/api/workspaces/${workspaceSlug}/agent-teams/conversations/${conversationId}/stream/?message=${ack.messageId}&from=${received}`,
+      { signal }
+    );
+    if (!view.ok || !view.body) throw new Error(`${view.status}`);
+    let settled = false;
+    const parse = createSseParser((ev) => {
+      if (ev.type === "delta") received += ev.text.length;
+      if (ev.type === "done" || ev.type === "error") settled = true;
+      onEvent(ev);
+    });
+    const reader = view.body.getReader();
+    const decoder = new TextDecoder();
+    // SSE 流读取是顺序语义（逐帧消费），await 在循环内是必须而非可并行化——
+    // no-await-in-loop 误报，豁免。
+    /* eslint-disable no-await-in-loop */
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parse(decoder.decode(value, { stream: true }));
+    }
+    parse(decoder.decode(), true);
+    return settled ? "done" : "dropped";
+  };
+
+  // 视图跟随 + 断线退避重连（1s → 3s → 放弃上抛 VIEW_LOST，由调用方收敛）
+  const BACKOFFS = [1000, 3000];
+  /* eslint-disable no-await-in-loop */
+  for (let attempt = 0; ; attempt++) {
+    const result = await consume();
+    if (result === "done") return;
+    if (attempt >= BACKOFFS.length) throw new Error("VIEW_LOST");
+    await new Promise((r) => setTimeout(r, BACKOFFS[attempt]));
   }
-  // 流结束：冲刷未以空行结尾的最后一帧（done 常是最后一帧）
-  buffer += decoder.decode();
-  if (buffer.trim()) handleFrame(buffer);
+}
+
+/** 停止生成：与断开视图（只是不看了）不同——这会真正终止服务端 turn。 */
+export async function stopMessage(workspaceSlug: string, conversationId: string, messageId: string): Promise<void> {
+  const response = await fetch(
+    `/api/workspaces/${workspaceSlug}/agent-teams/conversations/${conversationId}/messages/${messageId}/stop/`,
+    { method: "POST", headers: { "Content-Type": "application/json" } }
+  );
+  if (!response.ok) throw new Error(`${response.status}`);
 }
 
 export async function shareMessageToCard(

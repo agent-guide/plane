@@ -108,6 +108,25 @@ def agent_invoke_task(executionId: str, nodeKey: str, attempt: int = 1,
                         attempt=attempt, human_answer=humanAnswer)
 
 
+def defer_chat_turn(conversation_id: str, reply_id: str,
+                    user_message_id: str, web_search: bool) -> None:
+    """投递会话 turn（每个回复一次新任务，无幂等键语义——幂等由
+    reply.finalized 在 handler 侧保证）。测试套件经 conftest 打桩。"""
+    app.configure_task("orchestration.chat_turn").defer(
+        conversationId=conversation_id, replyId=reply_id,
+        userMessageId=user_message_id, webSearch=web_search)
+
+
+@app.task(name="orchestration.chat_turn")
+def chat_turn_task(conversationId: str, replyId: str, userMessageId: str = "",
+                   webSearch: bool = False) -> None:
+    """会话 turn 持久执行（2026-12-02 连接解耦）：生成与 SSE 视图分离，
+    断线不杀生成。handler 见 chat_turn.run_chat_turn（幂等：已终态直接返回）。"""
+    from .chat_turn import run_chat_turn
+    run_chat_turn(conversation_id=conversationId, reply_id=replyId,
+                  user_message_id=userMessageId, web_search=webSearch)
+
+
 @app.task(name="orchestration.engine_cancel")
 def engine_cancel_task(executionId: str) -> None:
     from .worker import handle_engine_cancel

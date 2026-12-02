@@ -12,6 +12,7 @@
  */
 import {
   confirmCard as confirmCardApi,
+  stopMessage as stopMessageApi,
   createConversation,
   deleteConversation,
   listConversations,
@@ -50,6 +51,8 @@ export type StreamTurnOptions = {
   webSearchEnabled?: boolean;
   /** 客户端幂等键：随消息上行，服务端落库（done/历史回传供对账） */
   clientMessageId?: string;
+  /** POST ack 到达即回调（服务端 replyId——连接解耦后立即可知） */
+  onReplyId?: (replyId: string) => void;
   onToken: (token: string) => void;
   onStage?: (stage: { phase: "tool" | "plan"; label: string }) => void; // 协议 v2：进度透传
   onDone?: (done: {
@@ -144,13 +147,19 @@ export const chatService = {
       },
       opts.signal,
       Boolean(opts.webSearchEnabled),
-      opts.clientMessageId ?? ""
+      opts.clientMessageId ?? "",
+      opts.onReplyId
     );
   },
 
   async setArchived(workspaceSlug: string, sessionId: string, archived: boolean): Promise<void> {
     if (archived) await deleteConversation(workspaceSlug, sessionId);
     else await restoreConversation(workspaceSlug, sessionId);
+  },
+
+  /** 停止生成（2026-12-02 连接解耦）：真正终止服务端 turn；断开视图不算停止。 */
+  async stopMessage(workspaceSlug: string, sessionId: string, messageId: string): Promise<void> {
+    await stopMessageApi(workspaceSlug, sessionId, messageId);
   },
 
   async markRead(workspaceSlug: string, sessionId: string): Promise<void> {

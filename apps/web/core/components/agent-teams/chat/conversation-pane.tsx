@@ -46,6 +46,9 @@ export function ConversationPane({
   const [shareMessage, setShareMessage] = useState<ChatMessage | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /* 当前在途回复的服务端 id（2026-12-02 连接解耦）：停止端点与本地定稿
+   * 都用它——与 worker 落库行同 id，重进/对账天然去重。 */
+  const activeReplyIdRef = useRef<string | null>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   // 渲染节流（协议 v2 §六）：delta 高频，按动画帧合并后一次 setState，
   // 避免每 token 全文 markdown 重渲染
@@ -114,6 +117,10 @@ export function ConversationPane({
           clientMessageId,
         },
       ]);
+      /* 占位 id 先用本地 id：首个事件到达即换成服务端 replyId（onToken/
+       * onStage 都带 messageId 语义缺失——统一在 onToken 前经 streamTurn 的
+       * ack 换 id 见 chat.service；此处以首事件换，事件里 delta 带 messageId）。
+       * 简化实现：chat.service 在 ack 后注入一帧内部事件见 onReplyId。 */
       setStreaming({ id: assistantLocalId, text: "", sourceCount: 0 });
       const controller = new AbortController();
       abortRef.current = controller;
@@ -126,6 +133,10 @@ export function ConversationPane({
             signal: controller.signal,
             webSearchEnabled: webSearch,
             clientMessageId,
+            onReplyId: (replyId) => {
+              activeReplyIdRef.current = replyId;
+              setStreaming((prev) => (prev ? { ...prev, id: replyId } : prev));
+            },
             onToken: (token) => {
               // 动画帧批处理：帧内多个 delta 合并成一次 setState（协议 v2 §六）
               tokenBufRef.current += token;
@@ -175,26 +186,31 @@ export function ConversationPane({
         void chatService.markRead(workspaceSlug, conversationId).then(() => onSessionsRefresh());
       } catch (err) {
         if ((err as Error).name === "AbortError") {
-          // 停止：本地用 partial 定稿「已中断」，不回拉（后端 GeneratorExit 落库
-          // 供下次进入恢复；本次显示以前端本地 partial 为准）——定稿条目
-          // 以追加落账（assistant 占位不在 messages，与 onDone 同因）
+          // 停止（2026-12-02 语义变更）：服务端 worker 收敛 partial 并落
+          // interrupted 终态；本地流式气泡转定稿（id 已是服务端 replyId，
+          // 与落库行同 id——重进/对账天然一致，不再本地另造条目）。
           let partial = "";
+          let stoppedId = assistantLocalId;
           setStreaming((current) => {
             partial = current?.text ?? "";
+            stoppedId = current?.id ?? stoppedId;
             return null;
           });
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: assistantLocalId,
-              role: "agent",
-              kind: "text",
-              content: { text: partial, interrupted: true },
-              attachments: [],
-              streamingOffset: 0,
-              createdAt: new Date().toISOString(),
-            },
-          ]);
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === stoppedId)) return prev;
+            return [
+              ...prev,
+              {
+                id: stoppedId,
+                role: "agent",
+                kind: "text",
+                content: { text: partial, interrupted: true },
+                attachments: [],
+                streamingOffset: 0,
+                createdAt: new Date().toISOString(),
+              },
+            ];
+          });
         } else {
           // 失败收敛：partial + 错误折成一条历史消息（不留悬挂空气泡）
           setStreaming((current) => {
@@ -221,12 +237,19 @@ export function ConversationPane({
       } finally {
         setSending(false);
         abortRef.current = null;
+        activeReplyIdRef.current = null;
       }
     },
     [conversationId, sending, workspaceSlug, t, onSessionsRefresh]
   );
 
-  const handleStop = useCallback(() => abortRef.current?.abort(), []);
+  // 停止 = 服务端终止（2026-12-02）：断开视图只是不看，worker 会继续生成；
+  // 这里先请求停止再断跟随，终态（interrupted 快照）经视图最后一帧到达。
+  const handleStop = useCallback(() => {
+    const replyId = activeReplyIdRef.current;
+    if (replyId) void chatService.stopMessage(workspaceSlug, conversationId, replyId).catch(() => {});
+    abortRef.current?.abort();
+  }, [workspaceSlug, conversationId]);
 
   // ── 确认卡（L1：确认创建走闸门链 / 取消） ────────────────────
   const handleConfirmCard = useCallback(
