@@ -43,7 +43,8 @@ probe "doc-mcp 8625"     "curl -sf http://127.0.0.1:8625/health | grep -q parse_
 # celery 探活两段式（12-02 定稿）：进程在=已部署运行，ping 只是注册确认。
 # 冷启动期（import 几十个任务+连 broker）inspect ping 常超窗口——先确认进程
 # 活着（永远秒回），ping 失败只降级为警告而非失败，杜绝"worker 健康但报 ✘"
-if podman exec plane-celery-worker sh -c 'kill -0 1 && pgrep -f "celery.*worker" >/dev/null' 2>/dev/null; then
+# 进程检查：容器最小镜像无 ps/pgrep——用 /proc 扫 cmdline（可移植做法）
+if podman exec plane-celery-worker sh -c 'for d in /proc/[0-9]*/cmdline; do tr "\0" " " < "$d" 2>/dev/null | grep -q "celery.*worker" && exit 0; done; exit 1' 2>/dev/null; then
   if podman exec plane-celery-worker celery -A plane inspect ping 2>/dev/null | grep -q pong; then
     ok "celery worker（ping 已注册）"
   else
