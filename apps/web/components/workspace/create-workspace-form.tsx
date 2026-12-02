@@ -80,7 +80,8 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
   // 执行平台连接：清单 ≤1（只有默认）时整个字段不渲染——单一平台环境零打扰
   const { data: platformConnections } = useSWR("ORCHESTRATION_CONNECTIONS", listPlatformConnections);
   const connections = platformConnections ?? [];
-  const [platformKey, setPlatformKey] = useState<string | null>(null);
+  // 平台作为表单字段（进 react-hook-form：未选时 isValid=false → 提交按钮禁用，
+  // 而非提交后才 toast；Enter 提交的兜底守卫仍在 handleCreateWorkspace）
   // router
   const router = useAppRouter();
   // store hooks
@@ -92,14 +93,14 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
     setValue,
     getValues,
     formState: { errors, isSubmitting, isValid },
-  } = useForm<IWorkspace>({ defaultValues, mode: "onChange" });
+  } = useForm<IWorkspace & { platform?: string }>({ defaultValues, mode: "onChange" });
 
-  const handleCreateWorkspace = async (formData: IWorkspace) => {
-    // 租户必选（2026-12-02 定案：管理端配置的列表，用户主动勾选——不静默默认）
-    if (connections.length > 0 && !platformKey) {
+  const handleCreateWorkspace = async (formData: IWorkspace & { platform?: string }) => {
+    // 租户必选（Enter 直提可绕过禁用按钮，此处兜底——正常路径按钮已禁用）
+    if (connections.length > 0 && !formData.platform) {
       setToast({
         type: "error",
-        title: t("common.error"),
+        title: t("workspace_creation.toast.error.title"),
         message: t("orchestration_platform.required"),
       });
       return;
@@ -112,12 +113,12 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
           const workspaceResponse = await createWorkspace(formData);
           // 绑定执行平台（创建时机的唯一一次选择；失败不回滚工作区——
           // 落默认连接仍可用，绑定缺失时建团队前可补）
-          if (platformKey) {
-            const bound = await bindPlatformConnection(workspaceResponse.slug, platformKey);
+          if (formData.platform) {
+            const bound = await bindPlatformConnection(workspaceResponse.slug, formData.platform);
             if (!bound) {
               setToast({
                 type: "error",
-                title: t("common.error"),
+                title: t("workspace_creation.toast.error.title"),
                 message: t("orchestration_platform.bind_failed"),
               });
             }
@@ -295,27 +296,37 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
         </div>
         {connections.length >= 1 && (
           <div className="flex flex-col gap-2 text-body-xs-regular">
-            <span>{t("orchestration_platform.label")}</span>
+            <span>
+              {t("orchestration_platform.label")}
+              <span className="ml-0.5 text-danger-primary">*</span>
+            </span>
             <div className="w-full">
-              <Select<TPlatformConnection>
-                value={connections.find((c) => c.key === platformKey) ?? null}
-                /* Select 单选契约：onChange 回调选项 id 字符串（getOptionValue 值） */
-                onChange={(key) => setPlatformKey(key ?? null)}
-                getValues={() => connections}
-                getOptionValue={(conn) => conn.key}
-                getOptionLabel={(conn) => conn.label}
-                showSearch={false}
-                pinSelected={false}
-                placeholder={t("orchestration_platform.placeholder")}
-              >
-                <Select.Trigger<TPlatformConnection> variant="select-md">
-                  {(selected) => (
-                    <span className="grow truncate text-left">
-                      {selected[0]?.label ?? t("orchestration_platform.placeholder")}
-                    </span>
-                  )}
-                </Select.Trigger>
-              </Select>
+              <Controller
+                name="platform"
+                control={control}
+                rules={{ required: t("orchestration_platform.required") }}
+                render={({ field }) => (
+                  <Select<TPlatformConnection>
+                    value={connections.find((c) => c.key === field.value) ?? null}
+                    /* Select 单选契约：onChange 回调选项 id 字符串（getOptionValue 值） */
+                    onChange={(key) => field.onChange(key ?? "")}
+                    getValues={() => connections}
+                    getOptionValue={(conn) => conn.key}
+                    getOptionLabel={(conn) => conn.label}
+                    showSearch={false}
+                    pinSelected={false}
+                    placeholder={t("orchestration_platform.placeholder")}
+                  >
+                    <Select.Trigger<TPlatformConnection> variant="select-md">
+                      {(selected) => (
+                        <span className="grow truncate text-left">
+                          {selected[0]?.label ?? t("orchestration_platform.placeholder")}
+                        </span>
+                      )}
+                    </Select.Trigger>
+                  </Select>
+                )}
+              />
             </div>
             <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
           </div>
