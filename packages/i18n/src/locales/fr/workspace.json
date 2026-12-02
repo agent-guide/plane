@@ -387,9 +387,10 @@
     }
   },
   "orchestration_platform": {
-    "label": "Plateforme d'exécution",
-    "placeholder": "Choisir la plateforme",
+    "label": "Locataire",
+    "placeholder": "Choisir le locataire",
     "hint": "Environnement d'exécution des employés numériques et workflows. Non modifiable après création.",
-    "bind_failed": "Échec de la liaison ; plateforme par défaut utilisée"
+    "bind_failed": "Échec de la liaison ; plateforme par défaut utilisée",
+    "required": "Veuillez choisir un locataire"
   }
 }

@@ -387,9 +387,10 @@
     }
   },
   "orchestration_platform": {
-    "label": "Plataforma de ejecución",
-    "placeholder": "Elegir plataforma",
+    "label": "Inquilino",
+    "placeholder": "Elegir inquilino",
     "hint": "Entorno donde corren empleados digitales y flujos. No se puede cambiar tras la creación.",
-    "bind_failed": "Error al vincular; se usará la plataforma predeterminada"
+    "bind_failed": "Error al vincular; se usará la plataforma predeterminada",
+    "required": "Seleccione un inquilino"
   }
 }

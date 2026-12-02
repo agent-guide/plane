@@ -387,9 +387,10 @@
     }
   },
   "orchestration_platform": {
-    "label": "Ausführungsplattform",
-    "placeholder": "Plattform wählen",
+    "label": "Mandant",
+    "placeholder": "Mandant wählen",
     "hint": "Umgebung, in der digitale Mitarbeiter und Workflows laufen. Nach Erstellung nicht änderbar.",
-    "bind_failed": "Plattform-Bindung fehlgeschlagen; Standard wird verwendet"
+    "bind_failed": "Plattform-Bindung fehlgeschlagen; Standard wird verwendet",
+    "required": "Bitte Mandant wählen"
   }
 }

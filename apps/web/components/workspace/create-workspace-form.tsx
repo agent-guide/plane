@@ -81,7 +81,6 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
   const { data: platformConnections } = useSWR("ORCHESTRATION_CONNECTIONS", listPlatformConnections);
   const connections = platformConnections ?? [];
   const [platformKey, setPlatformKey] = useState<string | null>(null);
-  const defaultPlatform = connections.find((c) => c.isDefault) ?? connections[0];
   // router
   const router = useAppRouter();
   // store hooks
@@ -96,6 +95,15 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
   } = useForm<IWorkspace>({ defaultValues, mode: "onChange" });
 
   const handleCreateWorkspace = async (formData: IWorkspace) => {
+    // 租户必选（2026-12-02 定案：管理端配置的列表，用户主动勾选——不静默默认）
+    if (connections.length > 0 && !platformKey) {
+      setToast({
+        type: "error",
+        title: t("common.error"),
+        message: t("orchestration_platform.required"),
+      });
+      return;
+    }
     try {
       const res = (await workspaceService.workspaceSlugCheck(formData.slug)) as { status: boolean };
       if (res.status === true && !RESTRICTED_URLS.includes(formData.slug)) {
@@ -104,9 +112,8 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
           const workspaceResponse = await createWorkspace(formData);
           // 绑定执行平台（创建时机的唯一一次选择；失败不回滚工作区——
           // 落默认连接仍可用，绑定缺失时建团队前可补）
-          const selectedPlatform = platformKey ?? defaultPlatform?.key;
-          if (selectedPlatform && selectedPlatform !== defaultPlatform?.key) {
-            const bound = await bindPlatformConnection(workspaceResponse.slug, selectedPlatform);
+          if (platformKey) {
+            const bound = await bindPlatformConnection(workspaceResponse.slug, platformKey);
             if (!bound) {
               setToast({
                 type: "error",
@@ -286,22 +293,12 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
             )}
           </div>
         </div>
-        {connections.length === 1 && (
-          /* 单平台：信息展示（看得见、免交互）——隐藏曾让用户怀疑功能不存在 */
-          <div className="flex flex-col gap-2 text-body-xs-regular">
-            <span>{t("orchestration_platform.label")}</span>
-            <div className="rounded-lg border border-subtle bg-layer-1 px-3 py-2 text-body-sm-regular text-secondary">
-              {connections[0].label}
-            </div>
-            <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
-          </div>
-        )}
-        {connections.length > 1 && (
+        {connections.length >= 1 && (
           <div className="flex flex-col gap-2 text-body-xs-regular">
             <span>{t("orchestration_platform.label")}</span>
             <div className="w-full">
               <Select<TPlatformConnection>
-                value={connections.find((c) => c.key === (platformKey ?? defaultPlatform?.key)) ?? null}
+                value={connections.find((c) => c.key === platformKey) ?? null}
                 /* Select 单选契约：onChange 回调选项 id 字符串（getOptionValue 值） */
                 onChange={(key) => setPlatformKey(key ?? null)}
                 getValues={() => connections}

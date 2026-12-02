@@ -387,9 +387,10 @@
     }
   },
   "orchestration_platform": {
-    "label": "執行平台",
-    "placeholder": "選擇執行平台",
+    "label": "租戶",
+    "placeholder": "選擇租戶",
     "hint": "數位員工與流程運行的平台環境。建立後不可更改。",
-    "bind_failed": "執行平台綁定失敗，將使用預設平台"
+    "bind_failed": "執行平台綁定失敗，將使用預設平台",
+    "required": "請選擇租戶"
   }
 }
