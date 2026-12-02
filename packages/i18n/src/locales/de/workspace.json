@@ -385,5 +385,11 @@
       "title": "Noch keine Arbeitsbereiche",
       "description": "Auf dieser Instanz erstellte Arbeitsbereiche werden hier angezeigt."
     }
+  },
+  "orchestration_platform": {
+    "label": "Ausführungsplattform",
+    "placeholder": "Plattform wählen",
+    "hint": "Umgebung, in der digitale Mitarbeiter und Workflows laufen. Nach Erstellung nicht änderbar.",
+    "bind_failed": "Plattform-Bindung fehlgeschlagen; Standard wird verwendet"
   }
 }

@@ -385,5 +385,11 @@
       "title": "Henüz çalışma alanı yok",
       "description": "Bu kurulumda oluşturulan çalışma alanları burada görünür."
     }
+  },
+  "orchestration_platform": {
+    "label": "Execution platform",
+    "placeholder": "Select platform",
+    "hint": "Where your digital workers and workflows run. This cannot be changed after creation.",
+    "bind_failed": "Failed to bind execution platform; the default platform will be used"
   }
 }

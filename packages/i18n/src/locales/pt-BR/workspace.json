@@ -385,5 +385,11 @@
       "title": "Ainda não há espaços de trabalho",
       "description": "Os espaços de trabalho criados nesta instância aparecem aqui."
     }
+  },
+  "orchestration_platform": {
+    "label": "Execution platform",
+    "placeholder": "Select platform",
+    "hint": "Where your digital workers and workflows run. This cannot be changed after creation.",
+    "bind_failed": "Failed to bind execution platform; the default platform will be used"
   }
 }

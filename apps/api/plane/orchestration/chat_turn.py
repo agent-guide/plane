@@ -75,7 +75,8 @@ def run_chat_turn(conversation_id: str, reply_id: str,
     try:
         stream = stream_agent_turn(
             agent_definition_id=conv.agent_member.agent_definition_id,
-            prompt=prompt, session_hint=f"chat:{conv.id}")
+            prompt=prompt, session_hint=f"chat:{conv.id}",
+            workspace_id=str(conv.workspace_id))
         for event in stream:
             if event["type"] == "delta":
                 chunks.append(event["text"])

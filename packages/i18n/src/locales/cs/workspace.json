@@ -385,5 +385,11 @@
       "title": "Zatím žádné pracovní prostory",
       "description": "Zde se zobrazí pracovní prostory vytvořené v této instanci."
     }
+  },
+  "orchestration_platform": {
+    "label": "Execution platform",
+    "placeholder": "Select platform",
+    "hint": "Where your digital workers and workflows run. This cannot be changed after creation.",
+    "bind_failed": "Failed to bind execution platform; the default platform will be used"
   }
 }

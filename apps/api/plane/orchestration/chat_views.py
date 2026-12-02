@@ -50,7 +50,7 @@ def _unread_flag(c: AgentConversation) -> bool:
 def _conversation_json(c: AgentConversation, last_message: str = "",
                        last_error: dict | None = None) -> dict:
     from .agent_directory import resolve_agent_names
-    names = resolve_agent_names([c.agent_member.agent_definition_id])
+    names = resolve_agent_names([c.agent_member.agent_definition_id], str(c.workspace_id))
     agent_name = names.get(c.agent_member.agent_definition_id) or c.agent_member.role
     return {
         "id": c.id,
@@ -600,7 +600,7 @@ class ConversationShareEndpoint(BaseAPIView):
         from django.utils.html import escape
         html_body = _md.markdown(m.content["text"], extensions=["tables", "fenced_code", "nl2br"])
         from .agent_directory import resolve_agent_names
-        names = resolve_agent_names([conv.agent_member.agent_definition_id])
+        names = resolve_agent_names([conv.agent_member.agent_definition_id], str(conv.workspace_id))
         agent_name = names.get(conv.agent_member.agent_definition_id) or conv.agent_member.role
         comment = IssueComment.objects.create(
             workspace_id=issue.workspace_id, project_id=issue.project_id,

@@ -6,6 +6,7 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useState } from "react";
+import useSWR from "swr";
 import { observer } from "mobx-react";
 import { Controller, useForm } from "react-hook-form";
 import { Field } from "@makeplane/propel/components/field";
@@ -41,6 +42,24 @@ type Props = {
 
 const workspaceService = new WorkspaceService();
 
+/** 执行平台连接（建工作区时选择，2026-12-02 多平台定案） */
+type TPlatformConnection = { key: string; label: string; isDefault: boolean };
+
+export const listPlatformConnections = async (): Promise<TPlatformConnection[]> => {
+  const response = await fetch("/api/orchestration/connections/");
+  if (!response.ok) return [];
+  return response.json();
+};
+
+const bindPlatformConnection = async (workspaceSlug: string, key: string): Promise<boolean> => {
+  const response = await fetch(`/api/workspaces/${workspaceSlug}/orchestration/binding/`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  return response.ok;
+};
+
 export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: Props) {
   const { t } = useTranslation();
   const {
@@ -56,6 +75,11 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
   // states
   const [slugError, setSlugError] = useState(false);
   const [invalidSlug, setInvalidSlug] = useState(false);
+  // 执行平台连接：清单 ≤1（只有默认）时整个字段不渲染——单一平台环境零打扰
+  const { data: platformConnections } = useSWR("ORCHESTRATION_CONNECTIONS", listPlatformConnections);
+  const connections = platformConnections ?? [];
+  const [platformKey, setPlatformKey] = useState<string | null>(null);
+  const defaultPlatform = connections.find((c) => c.isDefault) ?? connections[0];
   // router
   const router = useAppRouter();
   // store hooks
@@ -76,6 +100,19 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
         setSlugError(false);
         try {
           const workspaceResponse = await createWorkspace(formData);
+          // 绑定执行平台（创建时机的唯一一次选择；失败不回滚工作区——
+          // 落默认连接仍可用，绑定缺失时建团队前可补）
+          const selectedPlatform = platformKey ?? defaultPlatform?.key;
+          if (selectedPlatform && selectedPlatform !== defaultPlatform?.key) {
+            const bound = await bindPlatformConnection(workspaceResponse.slug, selectedPlatform);
+            if (!bound) {
+              setToast({
+                type: "error",
+                title: t("common.error"),
+                message: t("orchestration_platform.bind_failed"),
+              });
+            }
+          }
           setToast({
             type: "success",
             title: t("workspace_creation.toast.success.title"),
@@ -247,6 +284,33 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
             )}
           </div>
         </div>
+        {connections.length > 1 && (
+          <div className="flex flex-col gap-2 text-body-xs-regular">
+            <span>{t("orchestration_platform.label")}</span>
+            <div className="w-full">
+              <Select<TPlatformConnection>
+                value={connections.find((c) => c.key === (platformKey ?? defaultPlatform?.key)) ?? null}
+                /* Select 单选契约：onChange 回调选项 id 字符串（getOptionValue 值） */
+                onChange={(key) => setPlatformKey(key ?? null)}
+                getValues={() => connections}
+                getOptionValue={(conn) => conn.key}
+                getOptionLabel={(conn) => conn.label}
+                showSearch={false}
+                pinSelected={false}
+                placeholder={t("orchestration_platform.placeholder")}
+              >
+                <Select.Trigger<TPlatformConnection> variant="select-md">
+                  {(selected) => (
+                    <span className="grow truncate text-left">
+                      {selected[0]?.label ?? t("orchestration_platform.placeholder")}
+                    </span>
+                  )}
+                </Select.Trigger>
+              </Select>
+            </div>
+            <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-4">
         {secondaryButton}

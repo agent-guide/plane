@@ -263,21 +263,23 @@ def _internal_node_call(method: str, path: str, payload: dict) -> dict:
     return _open_internal(req)
 
 
-def _agwmngr_headers() -> dict:
-    import os
-    token = os.environ.get("AGWMNGR_TENANT_TOKEN", "")
-    if not token:
-        raise RuntimeError("AGWMNGR_TENANT_TOKEN not configured")
-    return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+def _agwmngr_context(workspace_id: str | None = None) -> tuple[str, dict]:
+    """执行平台调用上下文（base 路径 + 认证头），按工作区绑定解析连接
+    （2026-12-02 多平台定案；未绑定/未传 → 默认连接，与历史行为一致）。"""
+    from .platform_connections import resolve_connection
+    conn = resolve_connection(workspace_id)
+    if conn is None:
+        raise RuntimeError("执行平台租户未配置（ORCHESTRATION_CONNECTIONS / AGWMNGR_* env）")
+    return (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}",
+            {"Authorization": f"Bearer {conn.token}", "Content-Type": "application/json"})
 
 
-def _agwmngr_base() -> str:
-    import os
-    base = os.environ.get("AGWMNGR_BASE_URL", "").rstrip("/")
-    tenant = os.environ.get("AGWMNGR_TENANT_ID", "")
-    if not base or not tenant:
-        raise RuntimeError("AGWMNGR_BASE_URL/TENANT_ID not configured")
-    return f"{base}/api/platform/v1/tenants/{tenant}"
+def _agwmngr_headers(workspace_id: str | None = None) -> dict:
+    return _agwmngr_context(workspace_id)[1]
+
+
+def _agwmngr_base(workspace_id: str | None = None) -> str:
+    return _agwmngr_context(workspace_id)[0]
 
 
 # 节点"任务完成"终止标记（与 build_node_prompt 的执行纪律对应）：
@@ -641,7 +643,7 @@ def _cancel_agent_turn(context_id: str, base: str, headers: dict) -> None:
 
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
-                      trace_sink=None) -> str:
+                      trace_sink=None, workspace_id: str | None = None) -> str:
     """agent 节点执行：解析部署 → 建调用上下文 → turn（SSE 聚合为完整回复）。
 
     阶段 0/1′ 摸底验证的租户调用链；SSE 形态与旧 llm_gateway 同源
@@ -655,8 +657,8 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     两道任一超时即抛错记失败，交给 Airflow 重试线——绝不为一条死流堵住
     整个单线程 worker。
     """
-    headers = _agwmngr_headers()
-    base = _agwmngr_base()
+    headers = _agwmngr_headers(workspace_id)
+    base = _agwmngr_base(workspace_id)
 
     def call(method: str, path: str, payload: dict | None = None, timeout: float = 30):
         req = urllib.request.Request(
@@ -1238,16 +1240,19 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         except Exception:
             pass
 
+    # 工作区绑定解析执行平台连接（2026-12-02 多平台）：execution 经 issue 取
+    _workspace_id = str(execution.issue.workspace_id)
     reply = invoke_agent_node(
         agent_definition_id=node["expertId"], prompt=prompt,
-        session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink)
+        session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
+        workspace_id=_workspace_id)
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
     if not reply.strip():
         reply = invoke_agent_node(
             agent_definition_id=node["expertId"], prompt=prompt,
             session_hint=f"{thread_hint}:r", total_timeout=node_total,
-            trace_sink=trace_sink)
+            trace_sink=trace_sink, workspace_id=_workspace_id)
     if not reply.strip():
         raise AgentTurnError(
             "empty_reply",

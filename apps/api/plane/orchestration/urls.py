@@ -10,6 +10,7 @@ from .chat_views import (
     ConversationMessagesEndpoint, ConversationStopEndpoint, ConversationStreamEndpoint,
 )
 from .views import (
+    PlatformConnectionsEndpoint, WorkspaceOrchestrationBindingEndpoint,
     ConnectionsEndpoint, ConnectionDetailEndpoint, ConnectionTestEndpoint, ConnectionResolveEndpoint,
     ApprovalsEndpoint, ApprovalAttachmentsEndpoint, DagNodeFailView, DagNodeFinishView, DagNodeStartView, DagNodeView,
     EngineEventEndpoint, ProjectBindingsEndpoint, ProjectExecutionsEndpoint,
@@ -31,6 +32,8 @@ urlpatterns = [
     path("workspaces/<str:slug>/agent-teams/approvals/<str:approval_id>/", ApprovalsEndpoint.as_view(http_method_names=["post"]), name="orchestration-approval-answer"),
     path("workspaces/<str:slug>/agent-teams/approvals/<str:approval_id>/attachments/", ApprovalAttachmentsEndpoint.as_view(), name="orchestration-approval-attachments"),
     # quota / agent-catalog / conversations 必须排在 <team_id> 通配之前，否则会被当成 team_id
+    path("orchestration/connections/", PlatformConnectionsEndpoint.as_view(), name="orchestration-platform-connections"),
+    path("workspaces/<str:slug>/orchestration/binding/", WorkspaceOrchestrationBindingEndpoint.as_view(), name="orchestration-workspace-binding"),
     path("workspaces/<str:slug>/agent-teams/agent-catalog/", TeamAgentCatalogEndpoint.as_view(), name="orchestration-agent-catalog"),
     path("workspaces/<str:slug>/agent-teams/conversations/", ConversationsEndpoint.as_view(), name="orchestration-conversations"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/", ConversationDetailEndpoint.as_view(), name="orchestration-conversation-detail"),

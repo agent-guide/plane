@@ -310,12 +310,75 @@ class TeamsEndpoint(BaseAPIView):
             return Response({"error": "workspace not found"}, status=404)
 
 
+class PlatformConnectionsEndpoint(BaseAPIView):
+    """执行平台连接清单（建工作区表单数据源，2026-12-02 多平台定案）。
+
+    全局端点（工作区创建发生在工作区存在之前）：只回 key/label/isDefault，
+    不含任何秘密。清单由部署级 env 维护（ORCHESTRATION_CONNECTIONS），
+    Plane 不提供增删改。
+    """
+
+    def get(self, request):
+        from .platform_connections import public_connections
+        return Response(public_connections())
+
+
+class WorkspaceOrchestrationBindingEndpoint(BaseAPIView):
+    """工作区 ↔ 执行平台连接绑定（创建工作区时写入，终身只读）。
+
+    - GET：{key,label,isDefault} 或 null（未绑定=用默认连接）；
+    - PUT {key}：仅当「无既有绑定 且 工作区尚无任何 agent 团队」时接受
+      （绑定语义=员工住址，团队/会话存在后换绑定=孤儿化引用）。
+      违反返回 409 并说明原因。
+    """
+
+    def get(self, request, slug):
+        from plane.db.models.workspace import Workspace
+        ws = Workspace.objects.filter(slug=slug).first()
+        if ws is None:
+            return Response({"error": "workspace not found"}, status=404)
+        binding = getattr(ws, "orchestration_binding", None)
+        if binding is None:
+            return Response(None)
+        from .platform_connections import get_connection, default_connection
+        conn = get_connection(binding.connection_key)
+        if conn is None:
+            # 清单里被移除：显式暴露而非静默换默认（静默换租户是本设计防的事故）
+            return Response({"key": binding.connection_key, "label": binding.connection_key,
+                             "isDefault": False, "missing": True})
+        return Response({"key": conn.key, "label": conn.label, "isDefault": conn.is_default})
+
+    def put(self, request, slug):
+        from plane.db.models.workspace import Workspace
+        from .models import AgentTeam, WorkspaceOrchestrationBinding
+        from .platform_connections import get_connection
+        ws = Workspace.objects.filter(slug=slug).first()
+        if ws is None:
+            return Response({"error": "workspace not found"}, status=404)
+        key = str(request.data.get("key") or "").strip()
+        if not get_connection(key):
+            return Response({"error": "unknown connection key", "code": "UNKNOWN_CONNECTION"},
+                            status=400)
+        if WorkspaceOrchestrationBinding.objects.filter(workspace=ws).exists():
+            return Response({"error": "绑定已存在且终身不可改", "code": "BINDING_IMMUTABLE"},
+                            status=409)
+        if AgentTeam.objects.filter(workspace=ws).exists():
+            return Response(
+                {"error": "工作区已存在执行团队，绑定只能在创建工作区时选择",
+                 "code": "BINDING_LOCKED_BY_TEAMS"}, status=409)
+        WorkspaceOrchestrationBinding.objects.create(
+            workspace=ws, connection_key=key, created_by=request.user)
+        return Response({"key": key}, status=201)
+
+
 class TeamAgentCatalogEndpoint(BaseAPIView):
     """加成员候选：租户 agent 目录（经 agwmngr 读时聚合；不可达返回 503 语义空列表）。"""
 
     def get(self, request, slug):
         from .agent_directory import list_catalog
-        catalog = list_catalog()
+        from plane.db.models.workspace import Workspace
+        ws = Workspace.objects.filter(slug=slug).values_list("id", flat=True).first()
+        catalog = list_catalog(str(ws) if ws else None)
         if catalog is None:
             return Response({"error": "agent catalog unavailable", "code": "AGENT_CATALOG_UNAVAILABLE"}, status=503)
         return Response(catalog)
@@ -342,7 +405,7 @@ def _agent_names_for(team: AgentTeam) -> dict[str, str]:
     """团队的数字成员定义名（一次批量查询，读时聚合）。"""
     from .agent_directory import resolve_agent_names
     ids = team.members.filter(kind=AgentTeamMember.Kind.AGENT).values_list("agent_definition_id", flat=True)
-    return resolve_agent_names(ids)
+    return resolve_agent_names(ids, str(team.workspace_id))
 
 
 class TeamDetailEndpoint(BaseAPIView):
@@ -538,7 +601,10 @@ class TeamShareableIssuesEndpoint(BaseAPIView):
             for e in exec_map.values()
             if e.current_member and e.current_member.kind == "agent"
         }
-        agent_names = resolve_agent_names(agent_defs)
+        # WorkItemExecution 无 workspace 直字段：经 issue 取（同一工作区的执行面板）
+        _first_exec = next(iter(exec_map.values()), None)
+        _ws_id = str(_first_exec.issue.workspace_id) if _first_exec else None
+        agent_names = resolve_agent_names(agent_defs, _ws_id)
 
         items = []
         for issue in result:
@@ -1449,7 +1515,12 @@ class StartExecutionEndpoint(BaseAPIView):
         if not issue or not binding:
             return Response({"error": "issue or binding not found"}, status=404)
         try:
-            execution = execution_svc.start_execution(issue=issue, binding=binding, user_id=request.user.id)
+            # mode：缺省 resume（断点续跑，12-02 定案）；restart=从头执行全部步骤
+            # （确认弹窗次要选项）。校验非法值不放大面——非 restart 一律 resume。
+            _mode = request.data.get("mode", "resume")
+            execution = execution_svc.start_execution(
+                issue=issue, binding=binding, user_id=request.user.id,
+                mode="restart" if _mode == "restart" else "resume")
             return Response(_execution_json(execution), status=201)
         except TeamDomainError as exc:
             return _error_response(exc)

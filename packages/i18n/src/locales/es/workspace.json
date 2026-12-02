@@ -385,5 +385,11 @@
       "title": "Aún no hay espacios de trabajo",
       "description": "Los espacios de trabajo creados en esta instancia aparecen aquí."
     }
+  },
+  "orchestration_platform": {
+    "label": "Plataforma de ejecución",
+    "placeholder": "Elegir plataforma",
+    "hint": "Entorno donde corren empleados digitales y flujos. No se puede cambiar tras la creación.",
+    "bind_failed": "Error al vincular; se usará la plataforma predeterminada"
   }
 }

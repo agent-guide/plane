@@ -141,7 +141,8 @@ def build_chat_prompt(*, conversation, user_text: str, attachment_blocks: list[s
     # 主名统一=员工定义名（agwmngr 目录，与界面显示同源）；名册 role 降为
     # 职责描述——曾直接用 role 当员工名，与目录名/人设名三处错位致自称漂移
     from .agent_directory import resolve_agent_names
-    catalog_names = resolve_agent_names([member.agent_definition_id])
+    catalog_names = resolve_agent_names([member.agent_definition_id],
+                                        str(conversation.workspace_id))
     agent_name = catalog_names.get(member.agent_definition_id) or member.role or "数字员工"
     system = CHAT_SYSTEM_TEMPLATE.format(
         team_name=conversation.team.name,
@@ -196,8 +197,8 @@ def _resolve_member_persona(member) -> str:
 
 
 def _release_persona_via_deployments(agent_definition_id: str) -> str:
-    base = _agwmngr_base()
-    headers = _agwmngr_headers()
+    base = _agwmngr_base(workspace_id)
+    headers = _agwmngr_headers(workspace_id)
 
     def call(method, path, payload=None, timeout=15):
         req = urllib.request.Request(f"{base}{path}", method=method,
@@ -297,7 +298,8 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
 
 
 def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: str,
-                      idle_timeout: float = 240.0, total_timeout: float = 1800.0):
+                      idle_timeout: float = 240.0, total_timeout: float = 1800.0,
+                      workspace_id: str | None = None):
     """对话版 turn：生成器逐事件 yield（与 invoke_agent_node 同链，流式形态）。
 
     yield 事件：{"type": "delta", "text": 增量} / {"type": "stage", "text": 阶段}
@@ -306,8 +308,8 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
     网关侧按其作用域超时回收 turn）。
     """
     import time as _time
-    base = _agwmngr_base()
-    headers = _agwmngr_headers()
+    base = _agwmngr_base(workspace_id)
+    headers = _agwmngr_headers(workspace_id)
 
     def call_checked(method, path, payload=None, timeout=30):
         req = urllib.request.Request(f"{base}{path}", method=method,

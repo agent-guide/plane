@@ -385,5 +385,11 @@
       "title": "暂无工作区",
       "description": "在此实例上创建的工作区将显示在这里。"
     }
+  },
+  "orchestration_platform": {
+    "label": "执行平台",
+    "placeholder": "选择执行平台",
+    "hint": "数字员工与流程运行的平台环境。创建后不可更改。",
+    "bind_failed": "执行平台绑定失败，将使用默认平台"
   }
 }

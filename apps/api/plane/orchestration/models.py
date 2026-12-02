@@ -37,6 +37,22 @@ class OrchestrationBaseModel(models.Model):
 # ---------------------------------------------------------------- 团队域
 
 
+class WorkspaceOrchestrationBinding(OrchestrationBaseModel):
+    """工作区 ↔ 执行平台连接绑定（2026-12-02 定案）。
+
+    - 只在**工作区创建时**写入（彼时无任何团队/会话/流程引用，选择零破坏），
+      之后终身不可改——租户是「员工住址」，换绑定=孤儿化全部既有引用。
+    - 仅存 connection_key（env 清单的引用）；连接本身（地址/租户/令牌）
+      是部署级决策，不入库。工作区删除级联删除绑定。
+    """
+
+    workspace = models.OneToOneField(Workspace, on_delete=models.CASCADE,
+                                     related_name="orchestration_binding")
+    connection_key = models.CharField(max_length=64)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                   null=True, related_name="orchestration_bindings")
+
+
 class AgentTeam(OrchestrationBaseModel):
     """工作区级执行团队（↔ 旧 agent_teams；权限矩阵与配额在服务层）。"""
 

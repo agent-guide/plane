@@ -385,5 +385,11 @@
       "title": "Chưa có không gian làm việc nào",
       "description": "Các không gian làm việc được tạo trên phiên bản này sẽ hiển thị tại đây."
     }
+  },
+  "orchestration_platform": {
+    "label": "Execution platform",
+    "placeholder": "Select platform",
+    "hint": "Where your digital workers and workflows run. This cannot be changed after creation.",
+    "bind_failed": "Failed to bind execution platform; the default platform will be used"
   }
 }

@@ -27,7 +27,8 @@ def ensure_bot_for_agent(*, agent_definition_id: str, workspace_id: str, display
     email = f"agent-{digest}@runtime.local"
     user = User.objects.filter(email=email).first()
     if user is None:
-        name = display_name or _directory_name(agent_definition_id) or agent_definition_id.rsplit(":", 1)[-1]
+        name = (display_name or _directory_name(agent_definition_id, workspace_id)
+                or agent_definition_id.rsplit(":", 1)[-1])
         user = User.objects.create(
             email=email, username=f"agent-{digest}", display_name=name,
             first_name=name[:30], last_name="", is_bot=True, is_active=True,
@@ -39,9 +40,9 @@ def ensure_bot_for_agent(*, agent_definition_id: str, workspace_id: str, display
     return user
 
 
-def _directory_name(agent_definition_id: str) -> str | None:
+def _directory_name(agent_definition_id: str, workspace_id: str | None = None) -> str | None:
     from .agent_directory import resolve_agent_names
-    return resolve_agent_names([agent_definition_id]).get(agent_definition_id)
+    return resolve_agent_names([agent_definition_id], workspace_id).get(agent_definition_id)
 
 
 def sync_issue_assignee(*, issue, previous_member, next_member, workspace_id: str) -> None:

@@ -18,24 +18,24 @@ import urllib.request
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _config() -> tuple[str, str, str] | None:
-    base = os.environ.get("AGWMNGR_BASE_URL", "").rstrip("/")
-    token = os.environ.get("AGWMNGR_TENANT_TOKEN", "")
-    tenant = os.environ.get("AGWMNGR_TENANT_ID", "")
-    if not (base and token and tenant):
+def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
+    """按工作区绑定解析连接（2026-12-02 多平台）；未配置返回 None 维持降级。"""
+    from .platform_connections import resolve_connection
+    conn = resolve_connection(workspace_id)
+    if conn is None:
         return None
-    return base, token, tenant
+    return conn.base_url, conn.token, conn.tenant_id
 
 
-def resolve_agent_names(definition_ids) -> dict[str, str]:
+def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict[str, str]:
     """批量取 agent 显示名（definition id → draft.name，缺名回退 slug）。
 
-    未配置 env 或 agwmngr 不可达 → 空映射（调用方自行降级）。
+    未配置或 agwmngr 不可达 → 空映射（调用方自行降级）。
     """
     ids = set(definition_ids)
     if not ids:
         return {}
-    cfg = _config()
+    cfg = _config(workspace_id)
     if cfg is None:
         return {}
     base, token, tenant = cfg
@@ -56,9 +56,9 @@ def resolve_agent_names(definition_ids) -> dict[str, str]:
     return names
 
 
-def list_catalog() -> list[dict] | None:
+def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
     """租户 agent 目录（加成员候选列表）。未配置/不可达 → None（前端显空态）。"""
-    cfg = _config()
+    cfg = _config(workspace_id)
     if cfg is None:
         return None
     base, token, tenant = cfg

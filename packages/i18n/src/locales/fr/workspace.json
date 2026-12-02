@@ -385,5 +385,11 @@
       "title": "Aucun espace de travail pour le moment",
       "description": "Les espaces de travail créés sur cette instance s’affichent ici."
     }
+  },
+  "orchestration_platform": {
+    "label": "Plateforme d'exécution",
+    "placeholder": "Choisir la plateforme",
+    "hint": "Environnement d'exécution des employés numériques et workflows. Non modifiable après création.",
+    "bind_failed": "Échec de la liaison ; plateforme par défaut utilisée"
   }
 }
