@@ -286,6 +286,16 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
             )}
           </div>
         </div>
+        {connections.length === 1 && (
+          /* 单平台：信息展示（看得见、免交互）——隐藏曾让用户怀疑功能不存在 */
+          <div className="flex flex-col gap-2 text-body-xs-regular">
+            <span>{t("orchestration_platform.label")}</span>
+            <div className="rounded-lg border border-subtle bg-layer-1 px-3 py-2 text-body-sm-regular text-secondary">
+              {connections[0].label}
+            </div>
+            <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
+          </div>
+        )}
         {connections.length > 1 && (
           <div className="flex flex-col gap-2 text-body-xs-regular">
             <span>{t("orchestration_platform.label")}</span>
