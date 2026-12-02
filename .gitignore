@@ -123,6 +123,7 @@ scripts/*
 !scripts/bootstrap-plane-secrets.sh
 !scripts/bootstrap-agwmngr-tenant.sh
 !scripts/deploy-aliyun.sh
+!scripts/verify-aliyun.sh
 !scripts/quadlet/
 !scripts/env/
 !scripts/local/
