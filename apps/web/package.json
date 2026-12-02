@@ -60,6 +60,7 @@
     "mobx-react": "catalog:",
     "mobx-utils": "catalog:",
     "next-themes": "catalog:",
+    "pinyin-pro": "^3.29.5",
     "react": "catalog:",
     "react-color": "catalog:",
     "react-day-picker": "catalog:",

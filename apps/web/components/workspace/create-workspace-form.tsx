@@ -20,6 +20,8 @@ import type { IWorkspace } from "@plane/types";
 import { Select } from "@plane/blocks/select";
 import { validateWorkspaceName, validateSlug } from "@plane/utils";
 // hooks
+import { slugify } from "@/lib/slugify";
+// hooks
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useAppRouter } from "@/hooks/use-app-router";
 // services
@@ -183,9 +185,9 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
                       onChange={(e) => {
                         onChange(e.target.value);
                         setValue("name", e.target.value);
-                        setValue("slug", e.target.value.toLocaleLowerCase().trim().replace(/ /g, "-"), {
-                          shouldValidate: true,
-                        });
+                        /* slug 统一经 slugify（2026-12-02：中文名转无声调拼音，
+                           纯拉丁维持小写+空白转连字符——此前中文原样透传必 400） */
+                        setValue("slug", slugify(e.target.value), { shouldValidate: true });
                       }}
                       ref={ref}
                       placeholder={t("workspace_creation.form.name.placeholder")}
@@ -222,7 +224,7 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
                     size="2xl"
                     id="workspaceUrl"
                     type="text"
-                    value={value.toLocaleLowerCase().trim().replace(/ /g, "-")}
+                    value={slugify(value)}
                     onChange={(e) => {
                       const validation = validateSlug(e.target.value);
                       if (validation === true) setInvalidSlug(false);
