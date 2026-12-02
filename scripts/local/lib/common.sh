@@ -60,6 +60,7 @@ DB_URL="${DB_URL:-$(grep -E '^DATABASE_URL=' "$API_DIR/.env" 2>/dev/null | tail 
 step() { echo "==== $* ===="; }
 ok()   { echo "  ✅ $*"; }
 fail() { echo "  ❌ $*" >&2; exit 1; }
+warn() { echo "  ⚠️  $*" >&2; }   # 非致命提示（smoke 12-02 实证缺失：set -e 下 127 直接中断）
 hint() { echo "  💡 $*"; }
 
 wait_port() { # wait_port <port> <timeout_s> <name>
