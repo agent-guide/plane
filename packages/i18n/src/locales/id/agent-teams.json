@@ -492,7 +492,6 @@
   "agent_teams_chat_confirm_workflow": "Alur kerja",
   "agent_teams_chat_confirm_project_select": "Pilih proyek",
   "agent_teams_chat_confirm_override_hint": "Tugas ini akan dijalankan dengan alur kerja yang dipilih, bukan default",
-
   "agent_teams_trace_title": "Riwayat kerja ({count} langkah)",
   "agent_teams_trace_tool": "Panggil {name}",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
@@ -518,5 +517,9 @@
   "agent_teams_chat_pick_team": "Pick a team on the left to see its chats",
   "agent_teams_chat_team_session_count": "{count} chats",
   "agent_teams_chat_back_to_teams": "Back to teams",
-  "agent_teams_chat_shared_to": "Shared to \"{name}\""
+  "agent_teams_chat_shared_to": "Shared to \"{name}\"",
+  "agent_teams_panel_retry_node": "Jalankan ulang \"{node}\"",
+  "agent_teams_panel_retry_full": "Jalankan semua langkah dari awal",
+  "agent_teams_panel_retry_no_checkpoint": "Belum ada langkah yang selesai — semuanya akan dijalankan dari awal",
+  "agent_teams_panel_retrying_text": "Mencoba ulang…"
 }

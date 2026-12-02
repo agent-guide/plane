@@ -492,7 +492,6 @@
   "agent_teams_chat_confirm_workflow": "워크플로",
   "agent_teams_chat_confirm_project_select": "프로젝트 선택",
   "agent_teams_chat_confirm_override_hint": "이 작업은 기본값 대신 선택한 워크플로로 실행됩니다",
-
   "agent_teams_trace_title": "작업 과정({count}단계)",
   "agent_teams_trace_tool": "{name} 호출",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
@@ -518,5 +517,9 @@
   "agent_teams_chat_pick_team": "왼쪽에서 팀을 선택해 대화를 보세요",
   "agent_teams_chat_team_session_count": "대화 {count}개",
   "agent_teams_chat_back_to_teams": "팀 목록으로 돌아가기",
-  "agent_teams_chat_shared_to": "\"{name}\"에 공유됨"
+  "agent_teams_chat_shared_to": "\"{name}\"에 공유됨",
+  "agent_teams_panel_retry_node": "「{node}」 다시 실행",
+  "agent_teams_panel_retry_full": "처음부터 모든 단계 실행",
+  "agent_teams_panel_retry_no_checkpoint": "완료된 단계가 없어 처음부터 실행합니다",
+  "agent_teams_panel_retrying_text": "재시도 중…"
 }

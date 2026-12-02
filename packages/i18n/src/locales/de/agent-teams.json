@@ -492,7 +492,6 @@
   "agent_teams_chat_confirm_workflow": "Workflow",
   "agent_teams_chat_confirm_project_select": "Projekt auswählen",
   "agent_teams_chat_confirm_override_hint": "Diese Aufgabe wird mit dem ausgewählten Workflow statt dem Standard ausgeführt",
-
   "agent_teams_trace_title": "Arbeitsablauf ({count} Schritte)",
   "agent_teams_trace_tool": "{name} aufrufen",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
@@ -518,5 +517,9 @@
   "agent_teams_chat_pick_team": "Pick a team on the left to see its chats",
   "agent_teams_chat_team_session_count": "{count} chats",
   "agent_teams_chat_back_to_teams": "Back to teams",
-  "agent_teams_chat_shared_to": "Shared to \"{name}\""
+  "agent_teams_chat_shared_to": "Shared to \"{name}\"",
+  "agent_teams_panel_retry_node": "„{node}\" erneut ausführen",
+  "agent_teams_panel_retry_full": "Alle Schritte von vorn ausführen",
+  "agent_teams_panel_retry_no_checkpoint": "Noch keine abgeschlossenen Schritte — alles wird von vorn ausgeführt",
+  "agent_teams_panel_retrying_text": "Wird wiederholt…"
 }

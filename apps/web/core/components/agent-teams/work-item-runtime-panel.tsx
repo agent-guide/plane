@@ -358,11 +358,19 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
   const [retryConfirmOpen, setRetryConfirmOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const handleRetry = useCallback(async () => {
+  const [retryFromRestart, setRetryFromRestart] = useState(false);
+  // 确认弹窗上下文：失败的节点名（直陈文案）+ 可续跑（有成功前置步骤才给
+  // 「从头执行全部步骤」的差异选项——无成功节点时两个模式等价，不摆无效选择）
+  const failedStep = steps.find((step) => step.status === "failed");
+  const retryNodeName = failedStep?.name ?? null;
+  const retryCanResume = steps.some((step) => step.status === "success");
+  // 断点续跑（12-02 定案）：默认 resume（从失败处继续，沿用已完成步骤——地下
+  // 管道界面零标注）；confirm 弹窗次要选项切 restart（从头执行全部步骤）
+  const handleRetry = useCallback(async (mode: "resume" | "restart" = "resume") => {
     setRetryError(null);
     setRetrying(true);
     try {
-      await orchestrationService.startExecution(workspaceSlug, projectId, issueId);
+      await orchestrationService.startExecution(workspaceSlug, projectId, issueId, mode);
       setRetryConfirmOpen(false);
       // 串行有界重拉：终态无轮询可恢复，必须逐次确认（并行无意义）
       for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -896,6 +904,19 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                         </div>
                         {/* 每步产出统一内联折叠（超两行截断就地展开，展开限高滚动） */}
                         {renderConclusion(step)}
+                        {/* 失败步骤 + 终态：行内重试入口（12-02 断点续跑定案——操作长在
+                            上下文中，n8n/GH Actions 同构；文案只有动词零机制词） */}
+                        {step.status === "failed" && isTerminal && summary?.retryable ? (
+                          <div className="mt-1">
+                            <button
+                              type="button"
+                              onClick={() => { setRetryFromRestart(false); setRetryConfirmOpen(true); }}
+                              className="hover:text-accent-hover text-body-xs-medium text-accent-primary"
+                            >
+                              {t("agent_teams_panel_retry")}
+                            </button>
+                          </div>
+                        ) : null}
                         {/* 工作过程留痕：实时动作 + 完整过程可回看 */}
                         {renderTrace(step, isCurrent)}
                         {/* 审批操作内嵌等待步骤：待确认内容（agent 归纳的
@@ -973,7 +994,7 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setRetryConfirmOpen(true)}
+                    onClick={() => { setRetryFromRestart(false); setRetryConfirmOpen(true); }}
                     className="hover:text-accent-hover text-body-xs-medium text-accent-primary"
                   >
                     {t("agent_teams_panel_retry")}
@@ -993,7 +1014,21 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
           <ModalCore isOpen={retryConfirmOpen} handleClose={() => setRetryConfirmOpen(false)} width={EModalWidth.SM}>
             <div className="flex flex-col gap-4 p-6">
               <h3 className="text-base-medium text-primary">{t("agent_teams_panel_retry")}</h3>
-              <p className="text-body-sm-regular text-secondary">{t("agent_teams_panel_retry_confirm")}</p>
+              <p className="text-body-sm-regular text-secondary">
+                {t("agent_teams_panel_retry_node", { node: retryNodeName ?? "" })}
+              </p>
+              {retryCanResume ? null : (
+                <p className="text-body-xs-regular text-placeholder">
+                  {t("agent_teams_panel_retry_no_checkpoint")}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setRetryFromRestart((v) => !v)}
+                className="self-start text-left text-body-xs-medium text-tertiary transition-colors hover:text-accent-primary"
+              >
+                {retryFromRestart ? "◉" : "○"} {t("agent_teams_panel_retry_full")}
+              </button>
               {retryError && (
                 <p className="rounded bg-danger-subtle px-2.5 py-1.5 text-body-xs-medium text-danger-primary">
                   {retryError}
@@ -1012,9 +1047,9 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                   stretch="auto"
                   variant="primary"
                   size="sm"
-                  onClick={() => void handleRetry()}
+                  onClick={() => void handleRetry(retryFromRestart ? "restart" : "resume")}
                   disabled={retrying}
-                  label={retrying ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
+                  label={retrying ? t("agent_teams_panel_retrying_text") : t("agent_teams_panel_retry")}
                 />
               </div>
             </div>

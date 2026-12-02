@@ -493,7 +493,6 @@
   "agent_teams_chat_confirm_workflow": "Flux",
   "agent_teams_chat_confirm_project_select": "Sélectionner un projet",
   "agent_teams_chat_confirm_override_hint": "Cette tâche s'exécutera avec le flux sélectionné au lieu du flux par défaut",
-
   "agent_teams_trace_title": "Historique de travail ({count} étapes)",
   "agent_teams_trace_tool": "Appeler {name}",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
@@ -519,5 +518,9 @@
   "agent_teams_chat_pick_team": "Pick a team on the left to see its chats",
   "agent_teams_chat_team_session_count": "{count} chats",
   "agent_teams_chat_back_to_teams": "Back to teams",
-  "agent_teams_chat_shared_to": "Shared to \"{name}\""
+  "agent_teams_chat_shared_to": "Shared to \"{name}\"",
+  "agent_teams_panel_retry_node": "Réexécuter « {node} »",
+  "agent_teams_panel_retry_full": "Tout réexécuter depuis le début",
+  "agent_teams_panel_retry_no_checkpoint": "Aucune étape terminée — tout sera exécuté depuis le début",
+  "agent_teams_panel_retrying_text": "Nouvelle tentative…"
 }

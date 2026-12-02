@@ -489,14 +489,24 @@ def process_event(*, external_event_id: str, event_type: str, payload: dict) -> 
 # ---------------------------------------------------------------- 受控启动（校验链清单 §1 启动段）
 
 
-def start_execution(*, issue, binding, user_id, workflow_version_id: str = "") -> WorkItemExecution:
+def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", mode: str = "resume") -> WorkItemExecution:
     """受控启动：校验链 + 冻结上下文 + outbox 启动命令（worker 触发引擎）。
 
     校验（顺序即暴露顺序）：
     EXECUTION_CONFLICT（已有活跃）→ AGENT_TEAM_INACTIVE → AGENT_TEAM_EMPTY
     → WORKFLOW_VERSION_NOT_PUBLISHED
+
+    断点续跑（12-02 定案，业界 GH Actions re-run failed jobs / Temporal replay
+    同构）：mode=resume（默认）且上一执行为 failed 终态时——
+    - 版本钉死上一执行 frozen 的 workflowVersionId（重试不重解析绑定当前版本，
+      换新流程走已有的卡片切流程入口，GH Actions re-run 用原 commit 同律）
+    - 继承上一执行的 SUCCESS 节点记录（含 chosenBranch/prior 产出语义自然成立，
+      传感器首 poke 即见 success 跳过；人工审批已通过的不再重问）——
+      copy-forward 是地下管道，界面零标注（设计定案：机制词不上界面）
+    - 上一执行无成功节点/继承异常 → 自动回退全量（等价 restart，静默）
+    mode=restart（显式全量）或首跑：现状语义，不做继承。
     """
-    from .models import ProjectTeamBinding, WorkflowVersion
+    from .models import ProjectTeamBinding, WorkflowVersion, NodeRuntimeRecord
     if WorkItemExecution.objects.filter(
         issue=issue,
     ).exclude(business_status__in=list(TERMINAL_STATUSES)).exists():
@@ -509,8 +519,27 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "") -
     if not team.members.filter(enabled=True).exists():
         raise TeamDomainError(409, "AGENT_TEAM_EMPTY", "An active team requires at least one enabled member")
     version = binding.workflow_version
+    # 断点续跑的继承上下文：上一执行（时间最近）failed 终态时的成功节点与 frozen 版本
+    _inherit = None
+    if mode == "resume" and not workflow_version_id:
+        prev = WorkItemExecution.objects.filter(issue=issue).order_by("-created_at").first()
+        if prev is not None and prev.business_status == "failed":
+            _prev_vid = (prev.frozen_context or {}).get("workflowVersionId")
+            _succ = list(prev.node_records.filter(
+                status=NodeRuntimeRecord.Status.SUCCESS).order_by("updated_at"))
+            if _succ and _prev_vid:
+                _inherit = {"version_id": _prev_vid, "records": _succ}
+    if _inherit is not None:
+        # 钉死上一执行版本（重试=原定义，换新流程走卡片切流程入口）
+        _pinned = WorkflowVersion.objects.filter(id=_inherit["version_id"]).first()
+        if _pinned is not None and _pinned.status == WorkflowVersion.Status.PUBLISHED:
+            version = _pinned
+        # 版本已非 published（被下架等）：回退绑定当前版本、不做继承（全量语义）
+        else:
+            _inherit = None
     # 单卡流程覆盖（11-23 确认卡升级）：确认卡选了非绑定流程时按选择执行，
-    # 绑定管默认、单卡选择管覆盖；需同项目且已发布（与绑定版本同校验口径）
+    # 绑定管默认、单卡选择管覆盖；需同项目且已发布（与绑定版本同校验口径）；
+    # 显式覆盖优先于 resume 钉版（用户此刻的明确选择是最强意图）
     if workflow_version_id:
         override = WorkflowVersion.objects.filter(
             id=workflow_version_id,
@@ -548,6 +577,17 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "") -
             execution = WorkItemExecution.objects.create(
                 issue=issue, binding=binding, frozen_context=frozen,
             )
+            # copy-forward：继承上一执行成功节点（同事务——执行与继承原子可见，
+            # 传感器/时间线首查即得；失败即整体回滚回退全量，下轮重试可重来）。
+            # 记录换新执行归属（不 copy 原 id）；attempt 沿用原值——已成功节点
+            # 不重跑、时间线照常呈现，界面零标注（设计定案）
+            if _inherit is not None:
+                for rec in _inherit["records"]:
+                    NodeRuntimeRecord.objects.create(
+                        execution=execution, node_key=rec.node_key,
+                        status=NodeRuntimeRecord.Status.SUCCESS,
+                        attempt=rec.attempt, result=rec.result,
+                        human_answer=rec.human_answer)
             # 同事务投递（Procrastinate DjangoConnector 共享 Django 连接）——
             # 执行行与启动命令原子提交，等价旧 outbox 同事务写入语义
             from .tasks import defer_command, execution_lock

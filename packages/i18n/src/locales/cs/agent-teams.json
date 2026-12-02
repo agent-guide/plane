@@ -492,7 +492,6 @@
   "agent_teams_chat_confirm_workflow": "Postup",
   "agent_teams_chat_confirm_project_select": "Vyberte projekt",
   "agent_teams_chat_confirm_override_hint": "Tento úkol bude spuštěn podle vybraného postupu, nikoli podle výchozího",
-
   "agent_teams_trace_title": "Historie práce ({count} kroků)",
   "agent_teams_trace_tool": "Volání {name}",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
@@ -518,5 +517,9 @@
   "agent_teams_chat_pick_team": "Pick a team on the left to see its chats",
   "agent_teams_chat_team_session_count": "{count} chats",
   "agent_teams_chat_back_to_teams": "Back to teams",
-  "agent_teams_chat_shared_to": "Shared to \"{name}\""
+  "agent_teams_chat_shared_to": "Shared to \"{name}\"",
+  "agent_teams_panel_retry_node": "Znovu spustit „{node}\"",
+  "agent_teams_panel_retry_full": "Spustit všechny kroky od začátku",
+  "agent_teams_panel_retry_no_checkpoint": "Žádné dokončené kroky — vše se spustí od začátku",
+  "agent_teams_panel_retrying_text": "Opakuji…"
 }

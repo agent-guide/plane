@@ -492,7 +492,6 @@
   "agent_teams_chat_confirm_workflow": "流程",
   "agent_teams_chat_confirm_project_select": "选择项目",
   "agent_teams_chat_confirm_override_hint": "此任务将按所选流程执行（非绑定默认）",
-
   "agent_teams_trace_title": "工作过程（{count} 段）",
   "agent_teams_trace_tool": "调用 {name}",
   "agent_teams_trace_verb_supp": "查看了补充资料",
@@ -518,5 +517,9 @@
   "agent_teams_chat_pick_team": "从左侧选择团队查看会话",
   "agent_teams_chat_team_session_count": "{count} 个会话",
   "agent_teams_chat_back_to_teams": "返回团队列表",
-  "agent_teams_chat_shared_to": "已分享到《{name}》"
+  "agent_teams_chat_shared_to": "已分享到《{name}》",
+  "agent_teams_panel_retry_node": "重新执行「{node}」",
+  "agent_teams_panel_retry_full": "从头执行全部步骤",
+  "agent_teams_panel_retry_no_checkpoint": "本单尚无已完成的步骤，将从头执行",
+  "agent_teams_panel_retrying_text": "重试中…"
 }

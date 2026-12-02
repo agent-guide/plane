@@ -591,11 +591,14 @@ export async function cancelWorkItemExecution(workspace: string, projectId: stri
 export async function startExecution(
   workspace: string,
   projectId: string,
-  issueId: string
+  issueId: string,
+  /** 重试模式（12-02 断点续跑定案）：resume=从失败处继续（默认，沿用已完成步骤）；
+   * restart=从头执行全部步骤。缺省由后端按 resume 处理。 */
+  mode: "resume" | "restart" = "resume"
 ): Promise<OrchestrationExecution> {
   return request(`${PJ(workspace, projectId)}/executions/start/`, {
     method: "POST",
-    body: JSON.stringify({ issueId }),
+    body: JSON.stringify({ issueId, mode }),
     headers: csrfHeaders(),
   });
 }
