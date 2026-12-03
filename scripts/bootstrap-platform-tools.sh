@@ -77,7 +77,7 @@ OFF_LIST=$(api "$AGWMNGR/api/platform/v1/catalog/offerings?category=tool" || ech
 TOOL_LIST=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" || echo '{"items":[]}')
 while IFS='|' read -r TNAME TDESC_ZH_EN TDESC_ZH; do
   STABLE_ID="mcp:platform-tools:$TNAME"
-  echo "② 目录 offering（$STABLE_ID）"
+  echo "② 目录 offering（${STABLE_ID}）"
   OFF_ID=$(echo "$OFF_LIST" | jsonget "next((o['offeringId'] for o in d.get('items',[]) if o.get('upstreamStableId')=='$STABLE_ID'), '')")
   if [ -n "$OFF_ID" ]; then
     status "OK" "已登记（${OFF_ID}）"
@@ -92,7 +92,7 @@ while IFS='|' read -r TNAME TDESC_ZH_EN TDESC_ZH; do
       status "OK" "已登记（${OFF_ID}，创建即生效）"
     fi
   fi
-  echo "③ 租户工具定义（$TENANT / $TNAME）"
+  echo "③ 租户工具定义（$TENANT / ${TNAME}）"
   HAVE_TOOL=$(echo "$TOOL_LIST" | jsonget "str(any(t.get('name')=='$TNAME' for t in d.get('items',[]))).lower()")
   if [ "$HAVE_TOOL" = "true" ]; then
     status "OK" "已存在"

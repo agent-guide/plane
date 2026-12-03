@@ -40,15 +40,20 @@ if [ -z "$TENANT_TOKEN" ] && ! mgr GET "/api/platform/v1/tenants/$TENANT_ID/agen
 if grep -q '^TENANT_TOKEN=' .env; then
   set -a; source .env; set +a; ok "复用既有服务令牌"; else
   R=$(mgr POST /api/platform/v1/identity/service-principals \
-    "{\"name\":\"$TENANT_SVC_NAME\",\"tenant_id\":\"$TENANT_ID\",\"role\":\"admin\",\"expires_at\":\"2027-12-31T00:00:00Z\"}") \
+    "{\"name\":\"$TENANT_SVC_NAME\",\"tenant_id\":\"$TENANT_ID\",\"role\":\"admin\",\"expires_at\":\"$(date -u -v+180d +%Y-%m-%dT%H:%M:%SZ)\"}") \
     || fail "服务主体创建失败（可能已存在但 .env 丢了 token——agwmngr 侧删主体后重跑）"
   TENANT_TOKEN=$(echo "$R" | jget "d['token']")
   echo "TENANT_TOKEN=$TENANT_TOKEN" >> .env
   ok "服务主体 $SVC 已建"; fi
 mgr PUT /api/platform/v1/identity/tenant-gateway-grants \
-  "{\"principal_id\":\"$SVC\",\"tenant_id\":\"$TENANT_ID\",\"gateway_id\":\"$GW_ID\",\"access\":\"manage\"}" >/dev/null \
-  && ok "网关 manage 授权完成"
-tt() { curl -sf -H "Authorization: Bearer $TENANT_TOKEN" "$MGR$1" "${@:2}"; }
+  "{\"tenant_id\":\"$TENANT_ID\",\"gateway_id\":\"$GW_ID\"}" >/dev/null \
+  && ok "网关授权完成（租户级）"
+tt() { # tt <方法> <路径> [curl 附加参数] —— 租户服务令牌（原函数误把 -X 当 $1 拼进 URL，12-02 修）
+  local m="GET" p="$1"
+  if [ "$1" = "-X" ]; then m="$2"; p="$3"; shift 2; fi
+  shift 1
+  curl -sf -X "$m" -H "Authorization: Bearer $TENANT_TOKEN" "$MGR$p" "$@"
+}
 
 step "④ LLM 路由与模型链（真实上游）"
 if [ "${LLM_API_KEY:-__SET_ME__}" = "__SET_ME__" ]; then
@@ -74,7 +79,7 @@ EOF
   OFF=$(mgr GET /api/platform/v1/catalog/offerings | jget "next((o['offeringId'] for o in (d.get('items',d)) if o.get('upstreamStableId')=='chat-main'),'')" )
   [ -n "$OFF" ] || OFF=1
   mgr GET "/api/platform/v1/catalog/offerings/$OFF" >/dev/null 2>&1 || \
-    mgr POST /api/platform/v1/catalog/offerings "{\"category\":\"model\",\"kind\":\"gateway-backed\",\"name\":\"chat-main model\",\"description\":\"local\",\"source_gateway_id\":\"$GW_ID\",\"upstream_stable_id\":\"chat-main\",\"availability\":{\"mode\":\"tenant-allowlist\",\"tenant_ids\":[\"$TENANT_ID\"]}}" >/dev/null
+    mgr POST /api/platform/v1/catalog/offerings "{\"category\":\"model\",\"kind\":\"gateway-backed\",\"name\":\"chat-main model\",\"description\":\"local\",\"source_gateway_id\":\"$GW_ID\",\"upstream_stable_id\":\"chat-main\",\"availability\":{\"tenant_ids\":[\"$TENANT_ID\"]}}" >/dev/null
   mgr POST "/api/platform/v1/catalog/offerings/$OFF/approve" '' >/dev/null 2>&1 || true
   MID=$(tt "/api/platform/v1/tenants/$TENANT_ID/models" | jget "d['items'][0]['id']") || MID=""
   if [ -z "$MID" ]; then
@@ -87,7 +92,7 @@ EOF
 {"slug":"chat-employee","expected_version":0,"draft":{"name":"通关助手","description":"报关草稿生成",
  "systemPrompt":"你是报关助手，负责根据卡片内容生成报关单草稿。",
  "runtime":{"type":"builtin","advanced":{"topology":{"kind":"single"}}},
- "resources":{"modelDefinitionId":"$MID","toolDefinitionIds":[],"skillVersions":[],"instructionVersions":[],"knowledgeBaseIds":[]},"policy":{}}}
+ "resources":{"modelDefinitionId":"$MID","toolDefinitionIds":[],"skillVersions":[],"instructionVersions":[]},"policy":{}}}
 EOF
     ok "员工定义已建"; else ok "员工定义已存在"; fi
   REL=$(tt "/api/platform/v1/tenants/$TENANT_ID/agents/$AGENT/releases" | jget "d['items'][-1]['number']") || REL=""
