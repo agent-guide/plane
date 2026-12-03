@@ -231,7 +231,20 @@ export function AddMemberModal({
                 onValueChange={(value) => setSelected(value ?? "")}
                 getItemValue={(candidate) => candidate.id}
                 getItemLabel={(candidate) => candidate.name}
-                getItemProps={(candidate) => (candidate.hint ? { trailing: candidate.hint } : {})}
+                getItemProps={(candidate) =>
+                  candidate.hint
+                    ? {
+                        /* 描述进 trailing 槽位须显式限宽+截断：Base UI 的 trailing
+                           span 是 shrink-0 且无 truncate，超长描述会横向顶爆行
+                           （h-8 单行锁死）→ 名称 truncate 失效、整行错乱 */
+                        trailing: (
+                          <span className="max-w-40 truncate text-caption-sm-regular text-tertiary">
+                            {candidate.hint}
+                          </span>
+                        ),
+                      }
+                    : {}
+                }
                 empty={kind === "agent" ? t("agent_teams_member_no_experts") : t("agent_teams_member_no_humans")}
               />
             </div>
