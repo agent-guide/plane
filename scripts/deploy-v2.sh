@@ -53,12 +53,12 @@ echo "==== [2/4] 打包 api + url-mcp + doc-mcp ===="
   --exclude=.pytest_cache --exclude=.git .)
 # url-mcp：Mac 侧 esbuild（--target=node20）出单文件产物，服务器零 npm 零构建
 (cd "$REPO/services/url-mcp" && npm run build >/dev/null && COPYFILE_DISABLE=1 tar czf /tmp/url-mcp-v2.tar.gz \
+  server.ts tool.ts tools dist package.json README.md)
 
 # platform-tools-mcp：同款单文件产物（node ≥23 直跑 TS；服务器 node 20 用构建产物）
 (cd "$REPO/services/platform-tools-mcp" && npm ci --silent >/dev/null 2>&1 && npm run build >/dev/null && COPYFILE_DISABLE=1 tar czf /tmp/platform-tools-mcp-v2.tar.gz \
   -C "$REPO/services/platform-tools-mcp" dist package.json) \
   || { echo "FAIL: platform-tools-mcp 构建打包失败"; exit 1; }
-  server.ts tool.ts tools dist package.json README.md)
 # doc-mcp：Python 服务源 + 共享解析包（apps/api 的 -e 依赖也指向 packages/，
 # 远端解到 $V2ROOT/packages/ 供两边共用——单一权威源跨机保持）
 COPYFILE_DISABLE=1 tar czf /tmp/doc-mcp-v2.tar.gz -C "$REPO/services/doc-mcp" \
