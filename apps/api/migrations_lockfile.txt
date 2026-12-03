@@ -8,4 +8,4 @@ db: 0126_merge_20261127_0151
 
 license: 0006_instance_is_current_version_deprecated
 
-orchestration: 0015_agentmessage_client_message_id
+orchestration: 0017_workspaceorchestrationbinding

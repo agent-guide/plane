@@ -160,8 +160,11 @@ class DraftConversionGateTests(ApprovalRejectCancelsTestBase):
         ProjectMember.objects.create(workspace=self.ws, project=p2, member=self.owner, role=20, is_active=True)
         binding = services.bind_project(project=p2, team=self.team, user_id=self.owner.id, is_admin=True)
         self.assertIsNone(binding.workflow_version)
-        draft = DraftIssue.objects.create(
-            workspace=self.ws, project=p2, name="草稿-闸门", created_by=self.owner)
+        # BaseModel.save 的 crum 分支在无请求上下文时清空 created_by——
+        # create(created_by_id=) 只进字段初始化、save() 仍会抹掉；必须显式
+        # save(created_by_id=...) 走具名参数（BaseModel.save 契约）
+        draft = DraftIssue(workspace=self.ws, project=p2, name="草稿-闸门")
+        draft.save(created_by_id=self.owner.id)
         client = Client(); client.force_login(self.owner)
         r = client.post(
             f"/api/workspaces/arws-orch/draft-to-issue/{draft.id}/",

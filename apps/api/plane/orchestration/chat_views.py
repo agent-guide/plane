@@ -23,6 +23,7 @@ from django.utils import timezone as dj_tz
 from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
+from .permissions import OrchestrationBaseView, WS_MEMBER, WS_ADMIN
 
 from .models import AgentConversation, AgentMessage, AgentTeam
 from .services import TeamDomainError
@@ -120,7 +121,8 @@ def _load_conversation(request, slug, conversation_id: str) -> AgentConversation
     return conv
 
 
-class ConversationsEndpoint(BaseAPIView):
+class ConversationsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """会话列表 / 创建。"""
 
     def get(self, request, slug):
@@ -187,7 +189,8 @@ class ConversationsEndpoint(BaseAPIView):
         return Response(_conversation_json(conv), status=201)
 
 
-class ConversationDetailEndpoint(BaseAPIView):
+class ConversationDetailEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 成员可及；所有权隐私（非发起人 404）由视图层承担
     """改名（PATCH）/ 软删（DELETE，审计口径：仅整会话可删）。"""
 
     def patch(self, request, slug, conversation_id):
@@ -213,7 +216,8 @@ class ConversationDetailEndpoint(BaseAPIView):
         return Response({"id": conv.id, "deleted": True})
 
 
-class ConversationMessagesEndpoint(BaseAPIView):
+class ConversationMessagesEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """历史（GET，before 游标分页）/ 发消息（POST，SSE 流式响应）。"""
 
     def get(self, request, slug, conversation_id):
@@ -300,7 +304,8 @@ def _sse_frame(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-class ConversationStreamEndpoint(BaseAPIView):
+class ConversationStreamEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """回复实时投递视图（连接解耦后 turn 的唯一消费端）。
 
     GET ?message=<replyId>&from=<chars>——SSE 流：
@@ -381,7 +386,8 @@ class ConversationStreamEndpoint(BaseAPIView):
         return response
 
 
-class ConversationStopEndpoint(BaseAPIView):
+class ConversationStopEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """停止生成（用户「停止」）：置 stop_requested，worker 在 delta 间隙收敛
     partial 落终态。与断开 SSE 视图不同——视图断开只是不看了，生成继续。"""
 
@@ -431,7 +437,8 @@ def _inject_confirm_options(confirm: dict, team) -> dict:
     return confirm
 
 
-class ConversationConfirmEndpoint(BaseAPIView):
+class ConversationConfirmEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """确认卡执行（L1 闭环，设计 §2.2.1/§3.4）。
 
     POST ?action=confirm：走既有建卡闸门（绑定+版本 fail-closed）→ 建卡 →
@@ -575,7 +582,8 @@ class ConversationConfirmEndpoint(BaseAPIView):
                          "state": "confirmed", "issueId": str(issue.id)})
 
 
-class ConversationShareEndpoint(BaseAPIView):
+class ConversationShareEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """贴回卡片（§1 #10 产物管理）：会话产出以发起人身份落目标卡评论。
 
     - 内容 = 来源行（来自与「员工名」的对话）+ markdown→HTML（tables 扩展，

@@ -14,6 +14,10 @@ from django.utils import timezone
 from plane.app.views.base import BaseAPIView
 from plane.db.models.workspace import ROLE_CHOICES, WorkspaceMember
 from plane.db.models.project import Project
+from plane.db.models.project import ProjectMember
+from .permissions import (
+    OrchestrationBaseView, WS_MEMBER, WS_ADMIN, PJ_GUEST, PJ_MEMBER, PJ_ADMIN,
+)
 from plane.db.models.workspace import Workspace
 
 from rest_framework.response import Response
@@ -36,6 +40,17 @@ def _is_workspace_admin(user, slug) -> bool:
         return member.role == admin_value
     except WorkspaceMember.DoesNotExist:
         return False
+
+
+def _visible_project_ids(user, slug):
+    """项目可见性（12-03 越权修复）：工作区管理员 None=全可见；
+    否则=用户在该工作区 active 成员的项目 id 集合。团队域端点按此过滤，
+    未加入的项目（名称/工作流/执行动态）不再泄露给无权限成员。"""
+    if _is_workspace_admin(user, slug):
+        return None
+    return set(ProjectMember.objects.filter(
+        member=user, project__workspace__slug=slug, is_active=True,
+    ).values_list("project_id", flat=True))
 
 
 def _error_response(exc: TeamDomainError):
@@ -272,7 +287,8 @@ def _execution_json(e: WorkItemExecution):
     }
 
 
-class TeamsEndpoint(BaseAPIView):
+class TeamsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 成员可自建团队（v1 语义，test_member_cannot_touch 实证）
     def get(self, request, slug):
         from django.db.models import Count, Q
         teams = (
@@ -310,7 +326,8 @@ class TeamsEndpoint(BaseAPIView):
             return Response({"error": "workspace not found"}, status=404)
 
 
-class PlatformConnectionsEndpoint(BaseAPIView):
+class PlatformConnectionsEndpoint(OrchestrationBaseView):
+    authenticated_only = True  # 全局目录（无秘密）
     """执行平台连接清单（建工作区表单数据源，2026-12-02 多平台定案）。
 
     全局端点（工作区创建发生在工作区存在之前）：只回 key/label/isDefault，
@@ -323,7 +340,8 @@ class PlatformConnectionsEndpoint(BaseAPIView):
         return Response(public_connections())
 
 
-class WorkspaceOrchestrationBindingEndpoint(BaseAPIView):
+class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     """工作区 ↔ 执行平台连接绑定（创建工作区时写入，终身只读）。
 
     - GET：{key,label,isDefault} 或 null（未绑定=用默认连接）；
@@ -371,7 +389,8 @@ class WorkspaceOrchestrationBindingEndpoint(BaseAPIView):
         return Response({"key": key}, status=201)
 
 
-class TeamAgentCatalogEndpoint(BaseAPIView):
+class TeamAgentCatalogEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """加成员候选：租户 agent 目录（经 agwmngr 读时聚合；不可达返回 503 语义空列表）。"""
 
     def get(self, request, slug):
@@ -384,7 +403,8 @@ class TeamAgentCatalogEndpoint(BaseAPIView):
         return Response(catalog)
 
 
-class TeamQuotaEndpoint(BaseAPIView):
+class TeamQuotaEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """配额提示（新建弹层预取）：管理员 bypass，普通成员数自己非归档团队。"""
 
     def get(self, request, slug):
@@ -408,7 +428,8 @@ def _agent_names_for(team: AgentTeam) -> dict[str, str]:
     return resolve_agent_names(ids, str(team.workspace_id))
 
 
-class TeamDetailEndpoint(BaseAPIView):
+class TeamDetailEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     def _get(self, slug, team_id) -> AgentTeam | None:
         return AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
 
@@ -436,7 +457,8 @@ class TeamDetailEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class TeamLifecycleEndpoint(BaseAPIView):
+class TeamLifecycleEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_ADMIN, WS_ADMIN)  # 授权声明（default-deny 基类）
     """activate / archive（动作路由）。"""
 
     def post(self, request, slug, team_id, action):
@@ -456,7 +478,8 @@ class TeamLifecycleEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class TeamMembersEndpoint(BaseAPIView):
+class TeamMembersEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     def get(self, request, slug, team_id):
         team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
         if not team:
@@ -484,7 +507,8 @@ class TeamMembersEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class TeamMemberDetailEndpoint(BaseAPIView):
+class TeamMemberDetailEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     def patch(self, request, slug, team_id, member_id):
         team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
         member = AgentTeamMember.objects.filter(team=team, id=member_id).first() if team else None
@@ -515,13 +539,18 @@ class TeamMemberDetailEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class TeamProjectsEndpoint(BaseAPIView):
+class TeamProjectsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     """团队详情页「关联项目」：绑定全量返回（测试环境量级个位数，不分页）。"""
 
     def get(self, request, slug, team_id):
         bindings = ProjectTeamBinding.objects.filter(
             team__workspace__slug=slug, team_id=team_id,
         ).select_related("project", "workflow_version", "workflow_version__workflow").order_by("-created_at")
+        # 越权修复（12-03）：只返回请求用户可见项目（管理员全量）
+        visible = _visible_project_ids(request.user, slug)
+        if visible is not None:
+            bindings = bindings.filter(project_id__in=visible)
         return Response([{
             "projectId": b.id,
             "externalProjectId": str(b.project_id),
@@ -532,7 +561,8 @@ class TeamProjectsEndpoint(BaseAPIView):
         } for b in bindings])
 
 
-class TeamShareableIssuesEndpoint(BaseAPIView):
+class TeamShareableIssuesEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     """团队可分享卡列表（贴回卡片弹层数据源，2026-11-18）。
 
     - 范围：团队绑定项目下的**全部**卡（含终态——评论留痕不限对象状态，
@@ -551,6 +581,10 @@ class TeamShareableIssuesEndpoint(BaseAPIView):
         project_ids = ProjectTeamBinding.objects.filter(
             team__workspace__slug=slug, team_id=team_id,
         ).values_list("project_id", flat=True)
+        # 越权修复（12-03）：贴卡弹层同样按用户项目可见性过滤
+        visible = _visible_project_ids(request.user, slug)
+        if visible is not None:
+            project_ids = [pid for pid in project_ids if pid in visible]
 
         issues = Issue.objects.filter(project_id__in=list(project_ids))
         q = (request.GET.get("q") or "").strip()
@@ -635,7 +669,8 @@ class TeamShareableIssuesEndpoint(BaseAPIView):
         return Response({"items": items, "nextCursor": next_cursor, "hasMore": has_more})
 
 
-class TeamActiveTasksEndpoint(BaseAPIView):
+class TeamActiveTasksEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
     """团队详情页「进行中工作项」：本团队绑定下的非终态执行。
 
     字段对齐旧 AgentTeamActiveTask 消费面（taskBindingId 作 key、
@@ -646,7 +681,11 @@ class TeamActiveTasksEndpoint(BaseAPIView):
         from .state_machine import TERMINAL_STATUSES
         executions = WorkItemExecution.objects.filter(
             binding__team__workspace__slug=slug, binding__team_id=team_id,
-        ).exclude(business_status__in=list(TERMINAL_STATUSES)).select_related(
+        ).exclude(business_status__in=list(TERMINAL_STATUSES))
+        # 越权修复（12-03）：只返回请求用户可见项目的执行动态
+        visible = _visible_project_ids(request.user, slug)
+        if visible is not None:
+            executions = executions.filter(binding__project_id__in=visible).select_related(
             "issue", "issue__project", "current_member", "current_member__user",
         ).order_by("-updated_at")
         # 数字成员显示名：对本团队做一次目录批量查询
@@ -681,7 +720,8 @@ class TeamActiveTasksEndpoint(BaseAPIView):
 
 
 
-class ProjectWorkflowsEndpoint(BaseAPIView):
+class ProjectWorkflowsEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def get(self, request, slug, project_id):
         wfs = WorkflowDefinition.objects.filter(project__workspace__slug=slug, project_id=project_id)
         return Response([_workflow_json(wf, with_summary=True) for wf in wfs])
@@ -705,7 +745,8 @@ class ProjectWorkflowsEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class ProjectWorkflowDetailEndpoint(BaseAPIView):
+class ProjectWorkflowDetailEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def _get(self, slug, project_id, workflow_id):
         return WorkflowDefinition.objects.filter(
             project__workspace__slug=slug, project_id=project_id, id=workflow_id).first()
@@ -748,7 +789,8 @@ class ProjectWorkflowDetailEndpoint(BaseAPIView):
         return Response(status=204)
 
 
-class WorkflowVersionsEndpoint(BaseAPIView):
+class WorkflowVersionsEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def post(self, request, slug, project_id, workflow_id):
         """存草稿版本（发布前置）。"""
         wf = WorkflowDefinition.objects.filter(
@@ -762,7 +804,8 @@ class WorkflowVersionsEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class WorkflowPublishEndpoint(BaseAPIView):
+class WorkflowPublishEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_MEMBER, PJ_ADMIN)  # 授权声明（default-deny 基类）
     def post(self, request, slug, project_id, workflow_id, version_id):
         wf = WorkflowDefinition.objects.filter(
             project__workspace__slug=slug, project_id=project_id, id=workflow_id).first()
@@ -798,7 +841,8 @@ class WorkflowPublishEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class ProjectBindingsEndpoint(BaseAPIView):
+class ProjectBindingsEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def get(self, request, slug, project_id):
         bindings = ProjectTeamBinding.objects.filter(
             project__workspace__slug=slug, project_id=project_id)
@@ -847,7 +891,8 @@ class ProjectBindingsEndpoint(BaseAPIView):
 # ---------------------------------------------------------------- 执行与审批
 
 
-class ProjectTeamPanelEndpoint(BaseAPIView):
+class ProjectTeamPanelEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_GUEST)  # 授权声明（default-deny 基类）
     """项目卡团队徽章（§12.2）：绑定的团队名 + 在岗/等待计数；未绑定返回 null。"""
 
     def get(self, request, slug, project_id):
@@ -870,7 +915,8 @@ class ProjectTeamPanelEndpoint(BaseAPIView):
         })
 
 
-class ProjectExecutionsEndpoint(BaseAPIView):
+class ProjectExecutionsEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_GUEST)  # 授权声明（default-deny 基类）
     def get(self, request, slug, project_id):
         executions = WorkItemExecution.objects.filter(
             binding__project__workspace__slug=slug, binding__project_id=project_id,
@@ -878,7 +924,8 @@ class ProjectExecutionsEndpoint(BaseAPIView):
         return Response([_execution_json(e) for e in executions])
 
 
-class ApprovalsEndpoint(BaseAPIView):
+class ApprovalsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     @staticmethod
     def _user_in_execution_team(user_id, approval) -> bool:
         """未指定审批人时：可答范围 = 执行冻结名册的 human 成员（§3.3）。
@@ -1126,7 +1173,8 @@ class ApprovalsEndpoint(BaseAPIView):
         return Response({"id": approval.id, "result": approval.result})
 
 
-class ApprovalAttachmentsEndpoint(BaseAPIView):
+class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """审批答复附件挂载（C7）：作答前随传随挂——刷新/换人不丢，作答时与请求合并。
 
     POST {asset_id} 幂等挂载；DELETE ?asset_id= 卸载。可见性/可答范围与作答端点一致
@@ -1176,7 +1224,8 @@ class ApprovalAttachmentsEndpoint(BaseAPIView):
         return Response({"attachments": ids})
 
 
-class ConnectionsEndpoint(BaseAPIView):
+class ConnectionsEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_ADMIN, WS_ADMIN)  # 授权声明（default-deny 基类）
     """连接列表/创建（设计 §4；权限：管理员建改删、成员可读）。"""
 
     def get(self, request, slug):
@@ -1203,7 +1252,8 @@ class ConnectionsEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class ConnectionDetailEndpoint(BaseAPIView):
+class ConnectionDetailEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_ADMIN, WS_ADMIN)  # 授权声明（default-deny 基类）
     """编辑/删除（凭据留空=不修改；删除即失效，被引用则 409 带清单）。"""
 
     def _get(self, slug, conn_id):
@@ -1240,7 +1290,8 @@ class ConnectionDetailEndpoint(BaseAPIView):
             return _error_response(exc)
 
 
-class ConnectionTestEndpoint(BaseAPIView):
+class ConnectionTestEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_ADMIN, WS_ADMIN)  # 授权声明（default-deny 基类）
     """独立测试（不改内容）。"""
 
     def post(self, request, slug, conn_id):
@@ -1278,7 +1329,8 @@ class ConnectionResolveEndpoint(BaseAPIView):
         return Response({"config": config})
 
 
-class ProjectRuntimeOverviewEndpoint(BaseAPIView):
+class ProjectRuntimeOverviewEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_GUEST)  # 授权声明（default-deny 基类）
     """项目概览运行时区块：绑定 + 计数 + 最近运行动态。"""
 
     def get(self, request, slug, project_id):
@@ -1325,7 +1377,8 @@ class ProjectRuntimeOverviewEndpoint(BaseAPIView):
         })
 
 
-class WorkItemRuntimeEndpoint(BaseAPIView):
+class WorkItemRuntimeEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_GUEST, PJ_GUEST)  # 授权声明（default-deny 基类）
     """工作项详情运行时面板（§12.3）：执行摘要 + 结构化时间线，一次给全。
 
     时间线给结构化事件（kind + 上下文），文案归前端 i18n——修复旧链
@@ -1501,7 +1554,8 @@ class WorkItemRuntimeEndpoint(BaseAPIView):
         return Response({"executionId": execution.id, "businessStatus": execution.business_status})
 
 
-class StartExecutionEndpoint(BaseAPIView):
+class StartExecutionEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_MEMBER, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def post(self, request, slug, project_id):
         """受控启动：校验 + 冻结上下文 + outbox 启动命令。"""
         from plane.db.models.issue import Issue

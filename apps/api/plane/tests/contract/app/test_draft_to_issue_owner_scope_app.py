@@ -61,6 +61,21 @@ def owned_draft(db, workspace, create_user):
     ProjectMember.objects.create(
         project=project, member=create_user, workspace=workspace, role=20, is_active=True
     )
+    # fork 编排闸门（2026-11-04）：转正须「已绑团队且挂了流程版本」，否则
+    # 409 PROJECT_NOT_BOUND——夹具补齐两步绑定终态，正控用例才走得到 201
+    from plane.orchestration import services as orch_services
+    from plane.orchestration.models import WorkflowDefinition, WorkflowVersion, ProjectTeamBinding
+    team = orch_services.create_team(
+        workspace_id=workspace.id, user_id=create_user.id, is_admin=True, name="草稿转正契约团队")
+    orch_services.add_member(team=team, user_id=create_user.id, is_admin=True, kind="human",
+                             role="dev", user_ref=create_user.id)
+    orch_services.activate_team(team=team, user_id=create_user.id, is_admin=True)
+    # 编排域模型（OrchestrationBaseModel）无 created_by 字段，直接 create
+    wf = WorkflowDefinition.objects.create(name="wf", project=project)
+    wv = WorkflowVersion.objects.create(workflow=wf, version=1, definition={"nodes": [], "edges": []})
+    ProjectTeamBinding.objects.create(
+        team=team, project=project, workflow_version=wv,
+        status=ProjectTeamBinding.Status.ACTIVE)
     draft = DraftIssue(name="Private draft", workspace=workspace, project=project)
     draft.save(created_by_id=create_user.id)
     asset = FileAsset(

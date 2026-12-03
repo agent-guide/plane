@@ -446,3 +446,28 @@ class OrchestrationAPITest(TestCase):
         r = human_client.post(f"/api/workspaces/aws-orch/agent-teams/approvals/{approval_id}/",
                               {"decision": "approved"}, content_type="application/json")
         self.assertEqual(r.status_code, 200, r.content)
+
+    def test_team_projects_hidden_from_non_member(self):
+        """越权修复（12-03）：非项目成员看不到团队里自己无权限的项目绑定。"""
+        from plane.db.models.project import ProjectMember
+        # 建团队 + 绑项目（owner 是管理员，建第二个项目）
+        r = self.client.post("/api/workspaces/aws-orch/agent-teams/", {"name": "越权团队"}, content_type="application.json" if False else "application/json")
+        team_id = r.json()["id"]
+        secret_project = Project.objects.create(name="secret", identifier="SECRETP", workspace=self.ws, created_by=self.owner)
+        from plane.orchestration.models import WorkflowDefinition, WorkflowVersion, ProjectTeamBinding
+        wf = WorkflowDefinition.objects.create(name="wf", project=secret_project, created_by=self.owner)
+        wv = WorkflowVersion.objects.create(workflow=wf, version=1, definition={"nodes": [], "edges": []})
+        ProjectTeamBinding.objects.create(team_id=team_id, project=secret_project, workflow_version=wv,
+                                          status=ProjectTeamBinding.Status.ACTIVE)
+        # 管理员（owner）可见
+        r = self.client.get(f"/api/workspaces/aws-orch/agent-teams/{team_id}/projects/")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(any(p["projectName"] == "secret" for p in r.json()))
+        # 普通成员（human：工作区成员但非 secret 项目成员）不可见——注意需先落
+        # WorkspaceMember 行（工作区成员身份），否则 403 是另一层语义
+        WorkspaceMember.objects.get_or_create(workspace=self.ws, member=self.human, defaults={"role": 15})
+        self.client.force_login(self.human)
+        r = self.client.get(f"/api/workspaces/aws-orch/agent-teams/{team_id}/projects/")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(any(p["projectName"] == "secret" for p in r.json()),
+                         "非项目成员不应看到该项目绑定")

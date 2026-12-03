@@ -61,6 +61,20 @@ def _no_activity(db):
 def _project(workspace, identifier, owner):
     project = Project(name=f"Project {identifier}", identifier=identifier, workspace=workspace)
     project.save(created_by_id=owner.id)
+    # fork 编排闸门（2026-11-04）：转正须「已绑团队且挂了流程版本」——
+    # 夹具统一补齐两步绑定终态，转正用例才能测到原本的目标语义
+    from plane.orchestration import services as orch_services
+    from plane.orchestration.models import WorkflowDefinition, WorkflowVersion, ProjectTeamBinding
+    team = orch_services.create_team(
+        workspace_id=workspace.id, user_id=owner.id, is_admin=True, name=f"契约团队-{identifier}")
+    orch_services.add_member(team=team, user_id=owner.id, is_admin=True, kind="human",
+                             role="dev", user_ref=owner.id)
+    orch_services.activate_team(team=team, user_id=owner.id, is_admin=True)
+    wf = WorkflowDefinition.objects.create(name=f"wf-{identifier}", project=project)
+    wv = WorkflowVersion.objects.create(workflow=wf, version=1, definition={"nodes": [], "edges": []})
+    ProjectTeamBinding.objects.create(
+        team=team, project=project, workflow_version=wv,
+        status=ProjectTeamBinding.Status.ACTIVE)
     return project
 
 
