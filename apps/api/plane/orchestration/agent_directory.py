@@ -56,8 +56,34 @@ def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict
     return names
 
 
+def _active_deployment_ids(base: str, token: str, tenant: str) -> set[str] | None:
+    """租户内 lifecycleState=active 的部署所绑定的 agent 定义 id 集合。
+
+    与运行时解析同款口径（chat/worker 的 deployments ∩ definitionId 匹配）：
+    目录只回「有活跃部署」的定义，对齐「已发布专家目录」文案——未部署的
+    agent 不再进入加成员候选（选中后运行时必 not_deployed，失败后置给用户）。
+    拉取失败返回 None（调用方降级为不过滤，避免 deployments 接口抖动清空目录）。
+    """
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/deployments",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            items = json.loads(response.read() or b"{}").get("items") or []
+    except Exception:
+        return None
+    return {
+        d.get("definitionId") for d in (items or [])
+        if str(d.get("lifecycleState", "")).lower() == "active"
+    }
+
+
 def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
-    """租户 agent 目录（加成员候选列表）。未配置/不可达 → None（前端显空态）。"""
+    """租户 agent 目录（加成员候选列表）。未配置/不可达 → None（前端显空态）。
+
+    只回有活跃 deployment 的定义（2026-12-03 对齐「已发布专家目录」文案）；
+    deployments 接口不可达时降级为全量（宁可多列不可清空）。
+    """
     cfg = _config(workspace_id)
     if cfg is None:
         return None
@@ -70,6 +96,9 @@ def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
             items = json.loads(response.read() or b"{}").get("items") or []
     except Exception:
         return None
+    active = _active_deployment_ids(base, token, tenant)
+    if active is not None:
+        items = [item for item in items if item.get("id") in active]
     return [{
         "id": item.get("id"),
         "name": (item.get("draft") or {}).get("name") or item.get("slug") or item.get("id"),

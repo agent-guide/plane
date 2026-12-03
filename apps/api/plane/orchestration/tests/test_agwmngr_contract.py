@@ -80,6 +80,62 @@ class ShapeContractTests(unittest.TestCase):
             self.assertIn(required, DEPLOYMENT_ITEM_NUMBER)
 
 
+class CatalogFilterTests(unittest.TestCase):
+    """加成员目录过滤（2026-12-03「已发布专家目录」对齐）：
+
+    list_catalog 只回有活跃部署的定义；deployments 接口不可达时降级全量
+    （宁可多列不可清空）。冻结口径与 worker/chat 运行时解析一致
+    （definitionId + lifecycleState=active）。
+    """
+
+    AGENTS_BODY = {"items": [
+        {"id": "agent:demo:deployed", "slug": "deployed", "draft": {"name": "已部署", "description": "d1"}},
+        {"id": "agent:demo:idle", "slug": "idle", "draft": {"name": "未部署", "description": "d2"}},
+    ]}
+    DEPLOYMENTS_BODY = {"items": [
+        {"id": "dep:1", "definitionId": "agent:demo:deployed", "lifecycleState": "active"},
+        {"id": "dep:2", "definitionId": "agent:demo:idle", "lifecycleState": "failed"},
+    ]}
+
+    def _list_catalog(self, deployments_body):
+        """mock _config 与 opener：agents 正常回，deployments 按入参回（None=模拟网络失败）。"""
+        from plane.orchestration import agent_directory as ad
+
+        class _Resp:
+            def __init__(self, body):
+                self._body = json.dumps(body).encode()
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout=0):
+            # 调用序：先 agents（目录），后 deployments（过滤）
+            if "/deployments" in req.full_url:
+                if deployments_body is None:
+                    raise urllib.error.URLError("deployments unreachable")
+                return _Resp(deployments_body)
+            return _Resp(self.AGENTS_BODY)
+
+        with mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant")):
+            with mock.patch.object(ad, "_opener") as opener:
+                opener.open.side_effect = fake_open
+                return ad.list_catalog("ws")
+
+    def test_only_deployed_definitions_listed(self):
+        catalog = self._list_catalog(self.DEPLOYMENTS_BODY)
+        self.assertEqual([c["id"] for c in catalog], ["agent:demo:deployed"])
+
+    def test_deployments_unreachable_falls_back_to_full_list(self):
+        catalog = self._list_catalog(None)
+        self.assertEqual({c["id"] for c in catalog}, {"agent:demo:deployed", "agent:demo:idle"})
+
+
 class LiveContractTests(unittest.TestCase):
     """真机对拍（可选）：AGWMNGR_CONTRACT_BASE_URL + _TOKEN 指向运行中的 agwmngr。"""
 
