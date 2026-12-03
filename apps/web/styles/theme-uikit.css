@@ -31,189 +31,190 @@
   --control-height-lg: 2.25rem; /* 12-01 两档制定案：交互件 36（按钮/菜单/导航）；输入件 40（2xl）另档 */
 }
 html[data-theme*="light"],
-  html[data-theme*="light"] :host,
-  html:not([data-theme]),
-  html:not([data-theme]) :host {
-    /* ==================== 基础色板（zinc 墨阶，kanban-final 概念稿 2026-11-30 对表） ====================
+html[data-theme*="light"] :host,
+html:not([data-theme]),
+html:not([data-theme]) :host {
+  /* ==================== 基础色板（zinc 墨阶，kanban-final 概念稿 2026-11-30 对表） ====================
      * 实测：ink #101012 / ink-2 #3f3f46 / ink-3 #52525b / ink-4 #71717a；
      * 表面：card #fff / ctx #fafafa / rail & 托盘 #f4f4f5 / 发丝线 #e9e9eb·#e4e4e7 */
-    --neutral-white: #ffffff;
-    --neutral-100: #fafafa;
-    --neutral-200: #f4f4f5;
-    --neutral-300: #e4e4e7;
-    --neutral-400: #d4d4d8;
-    --neutral-500: #a1a1aa;
-    --neutral-600: #71717a;
-    --neutral-700: #52525b;
-    --neutral-800: #3f3f46;
-    --neutral-900: #27272a;
-    --neutral-1000: #18181b;
-    --neutral-1100: #18181b;
-    --neutral-1200: #101012;                /* ink：正文/激活（12-01 中性化：原 #101012 带蓝青 H210 S14，与锌灰阶不同族） */
-    --neutral-black: #000000;
+  --neutral-white: #ffffff;
+  --neutral-100: #fafafa;
+  --neutral-200: #f4f4f5;
+  --neutral-300: #e4e4e7;
+  --neutral-400: #d4d4d8;
+  --neutral-500: #a1a1aa;
+  --neutral-600: #71717a;
+  --neutral-700: #52525b;
+  --neutral-800: #3f3f46;
+  --neutral-900: #27272a;
+  --neutral-1000: #18181b;
+  --neutral-1100: #18181b;
+  --neutral-1200: #101012; /* ink：正文/激活（12-01 中性化：原 #101012 带蓝青 H210 S14，与锌灰阶不同族） */
+  --neutral-black: #000000;
 
-    /* ==================== 画布 & 表面 ==================== */
-    --bg-canvas: var(--neutral-white);       /* 概念稿 .main #ffffff（白画布） */
-    --bg-surface-1: var(--neutral-white);    /* 卡片/内容面 */
-    --bg-surface-2: var(--neutral-100);      /* 侧栏面 #fafafa */
-    --bg-surface-3: var(--neutral-200);      /* 轨道/托盘面 #f4f4f5 */
+  /* ==================== 画布 & 表面 ==================== */
+  --bg-canvas: var(--neutral-white); /* 概念稿 .main #ffffff（白画布） */
+  --bg-surface-1: var(--neutral-white); /* 卡片/内容面 */
+  --bg-surface-2: var(--neutral-100); /* 侧栏面 #fafafa */
+  --bg-surface-3: var(--neutral-200); /* 轨道/托盘面 #f4f4f5 */
 
-    /* ==================== 层叠表面（不透明——propel 语义：layer-N 是弹层/卡片
+  /* ==================== 层叠表面（不透明——propel 语义：layer-N 是弹层/卡片
        的表面填充阶梯，不是水洗色；水洗在下方 layer-transparent-* 阶梯。
        2026-11-30 修正：旧值 rgba 黑导致全部弹层半透明） ==================== */
-    --bg-layer-1: var(--neutral-200);            /* 灰面：弹层（popup-surface bg-layer-1） */
-    --bg-layer-2: var(--neutral-white);          /* 白面：浮起卡片 */
-    --bg-layer-3: var(--neutral-300);            /* 更灰面：芯片/徽标底 */
-    --bg-layer-1-hover: rgb(0 0 0 / 4%);
-    --bg-layer-2-hover: rgb(0 0 0 / 8%);
-    --bg-layer-3-hover: rgb(0 0 0 / 12%);
-    --bg-layer-1-active: rgb(0 0 0 / 8%);
-    --bg-layer-2-active: rgb(0 0 0 / 12%);
-    --bg-layer-3-active: rgb(0 0 0 / 16%);
+  --bg-layer-1: var(--neutral-200); /* 灰面：弹层（popup-surface bg-layer-1） */
+  --bg-layer-2: var(--neutral-white); /* 白面：浮起卡片 */
+  --bg-layer-3: var(--neutral-300); /* 更灰面：芯片/徽标底 */
+  --bg-layer-1-hover: rgb(0 0 0 / 4%);
+  --bg-layer-2-hover: rgb(0 0 0 / 8%);
+  --bg-layer-3-hover: rgb(0 0 0 / 12%);
+  --bg-layer-1-active: rgb(0 0 0 / 8%);
+  --bg-layer-2-active: rgb(0 0 0 / 12%);
+  --bg-layer-3-active: rgb(0 0 0 / 16%);
 
-    /* ============ 激活/选中：无彩底，rgba 黑阶梯（激活靠图标反色表达） ============ */
-    --bg-layer-transparent: rgb(0 0 0 / 0%);
-    --bg-layer-transparent-hover: rgb(0 0 0 / 4%);
-    --bg-layer-transparent-active: rgb(0 0 0 / 8%);
-    --bg-layer-transparent-selected: rgb(0 0 0 / 8%);
+  /* ============ 激活/选中：无彩底，rgba 黑阶梯（激活靠图标反色表达） ============ */
+  --bg-layer-transparent: rgb(0 0 0 / 0%);
+  /* 12-03 组件级收口：水洗 hover/选中阶梯自 #main-sidebar 局部值提为全局
+       墨系 rgba(16,16,18) 5%/7%/7%（kanban-final 概念稿口径），全平台生效 */
+  --bg-layer-transparent-hover: rgba(16, 16, 18, 0.05);
+  --bg-layer-transparent-active: rgba(16, 16, 18, 0.07);
+  --bg-layer-transparent-selected: rgba(16, 16, 18, 0.07);
 
-    /* ==================== 文字（spec：正文 #1C1C1C / 辅助 40% 黑 / 弱辅助 20% 黑） ==================== */
-    --txt-primary: var(--neutral-1200);      /* ink #101012 */
-    --txt-secondary: var(--neutral-800);     /* ink-2 #3f3f46：行文字/说明 */
-    --txt-tertiary: var(--neutral-700);      /* ink-3 #52525b：弱级/分区标 */
-    --txt-placeholder: var(--neutral-600);   /* ink-4 #71717a */
-    --txt-disabled: var(--neutral-500);
+  /* ==================== 文字（spec：正文 #1C1C1C / 辅助 40% 黑 / 弱辅助 20% 黑） ==================== */
+  --txt-primary: var(--neutral-1200); /* ink #101012 */
+  --txt-secondary: var(--neutral-800); /* ink-2 #3f3f46：行文字/说明 */
+  --txt-tertiary: var(--neutral-700); /* ink-3 #52525b：弱级/分区标 */
+  --txt-placeholder: var(--neutral-600); /* ink-4 #71717a */
+  --txt-disabled: var(--neutral-500);
 
-    /* ==================== 边框 ==================== */
+  /* ==================== 边框 ==================== */
 
-    --border-subtle: #e9e9eb;                /* ctx 发丝线 */
-    --border-subtle-1: #e4e4e7;             /* rail/卡片线 */
-    --border-strong: #d4d4d8;               /* 控件边 */
-    --border-strong-1: #b9b9c1;
+  --border-subtle: #e9e9eb; /* ctx 发丝线 */
+  --border-subtle-1: #e4e4e7; /* rail/卡片线 */
+  --border-strong: #d4d4d8; /* 控件边 */
+  --border-strong-1: #b9b9c1;
 
-    /* ==================== 主色（黑 CTA）=================== */
-    --bg-accent-primary: #101012;                    /* ink CTA（.btn-new 渐变的暗端） */
-    --bg-accent-primary-hover: #0a0a0c;              /* .btn-new:hover → 纯黑 */
-    --bg-accent-primary-active: #27272a;
-    /* 品牌基色定案（12-01 修正，消除旧注释矛盾）：墨 = 人与交互
+  /* ==================== 主色（黑 CTA）=================== */
+  --bg-accent-primary: #101012; /* ink CTA（.btn-new 渐变的暗端） */
+  --bg-accent-primary-hover: #0a0a0c; /* .btn-new:hover → 纯黑 */
+  --bg-accent-primary-active: #27272a;
+  /* 品牌基色定案（12-01 修正，消除旧注释矛盾）：墨 = 人与交互
        （CTA/链接/焦点/激活/选中全走墨系）；sage 只标记「智能体在场」
        ——agent 光环/执行徽章/执行中卡片左缘（预留），不作通用装饰。 */
-    --bg-accent-subtle: #eef0f2;                      /* 中性淡底 */
-    --bg-accent-subtle-hover: #e6e9ec;
-    /* 交互 accent 族（12-01 全量对齐）：propel 的 brand-default 是旧蓝，
+  --bg-accent-subtle: #eef0f2; /* 中性淡底 */
+  --bg-accent-subtle-hover: #e6e9ec;
+  /* 交互 accent 族（12-01 全量对齐）：propel 的 brand-default 是旧蓝，
      * focus 边/环此前仍吃蓝——统一墨系，与按钮墨 CTA 同源 */
-    --border-accent-strong: #101012;                 /* focus 边墨 */
-    --border-accent-subtle: #d4d4d8;                 /* 弱 accent 边中性 */
-    --ring-accent-strong: #101012;                   /* focus 环墨（去蓝圈） */
+  --border-accent-strong: #101012; /* focus 边墨 */
+  --border-accent-subtle: #d4d4d8; /* 弱 accent 边中性 */
+  --ring-accent-strong: #101012; /* focus 环墨（去蓝圈） */
 
-    /* 品牌语法（2026-11-30 定案）：黑白灰=人，sage 专标记智能体在场——
+  /* 品牌语法（2026-11-30 定案）：黑白灰=人，sage 专标记智能体在场——
        链接/交互强调走墨系；sage 只留在 agent 光环/执行徽章/卡片左缘 */
-    --txt-accent-primary: #101012;
-    --txt-accent-primary-hover: #000000;
-    --txt-on-color: oklch(1 0 0);
-    --text-on-color: #ffffff;               /* 12-01：ui-compat Button 的 text-on-color 工具类无 token 曾不生成→墨底黑字 */
+  --txt-accent-primary: #101012;
+  --txt-accent-primary-hover: #000000;
+  --txt-on-color: oklch(1 0 0);
+  --text-on-color: #ffffff; /* 12-01：ui-compat Button 的 text-on-color 工具类无 token 曾不生成→墨底黑字 */
 
-    --ring-color: rgb(19 22 25 / 22%);             /* 墨系焦点环 */
+  --ring-color: rgb(19 22 25 / 22%); /* 墨系焦点环 */
 
-    /* ============ 状态色系 → ByeWind 马卡龙 ============ */
-    /* 蓝（#A0BCE8 系） */
-    --blue-100: oklch(0.955 0.014 250);              /* #E6F1FD 淡蓝底 */
-    --blue-200: oklch(0.90 0.04 250);               /* #CBE0F7 */
-    --blue-700: oklch(0.50 0.11 250);               /* #3373C9 */
-    --blue-800: oklch(0.45 0.12 250);
-    --blue-900: oklch(0.40 0.12 250);
+  /* ============ 状态色系 → ByeWind 马卡龙 ============ */
+  /* 蓝（#A0BCE8 系） */
+  --blue-100: oklch(0.955 0.014 250); /* #E6F1FD 淡蓝底 */
+  --blue-200: oklch(0.9 0.04 250); /* #CBE0F7 */
+  --blue-700: oklch(0.5 0.11 250); /* #3373C9 */
+  --blue-800: oklch(0.45 0.12 250);
+  --blue-900: oklch(0.4 0.12 250);
 
-    /* 绿（#71DD8C 系） */
-    --green-100: oklch(0.955 0.045 150);             /* #E3F8E9 */
-    --green-200: oklch(0.92 0.07 150);              /* #C9F2D4 */
-    --green-300: oklch(0.88 0.10 150);
-    --green-700: oklch(0.55 0.13 152);              /* #2E9E52 */
-    --green-800: oklch(0.50 0.13 152);
-    --green-900: oklch(0.45 0.12 152);
+  /* 绿（#71DD8C 系） */
+  --green-100: oklch(0.955 0.045 150); /* #E3F8E9 */
+  --green-200: oklch(0.92 0.07 150); /* #C9F2D4 */
+  --green-300: oklch(0.88 0.1 150);
+  --green-700: oklch(0.55 0.13 152); /* #2E9E52 */
+  --green-800: oklch(0.5 0.13 152);
+  --green-900: oklch(0.45 0.12 152);
 
-    /* 橙/琥珀（暖点缀） */
-    --amber-100: oklch(0.965 0.03 80);               /* #FFF4E0 */
-    --amber-200: oklch(0.94 0.05 80);
-    --amber-600: oklch(0.65 0.13 70);
-    --amber-700: oklch(0.60 0.13 70);
-    --amber-800: oklch(0.55 0.12 70);
+  /* 橙/琥珀（暖点缀） */
+  --amber-100: oklch(0.965 0.03 80); /* #FFF4E0 */
+  --amber-200: oklch(0.94 0.05 80);
+  --amber-600: oklch(0.65 0.13 70);
+  --amber-700: oklch(0.6 0.13 70);
+  --amber-800: oklch(0.55 0.12 70);
 
-    /* 红（危险，收敛饱和度） */
-    --red-100: oklch(0.96 0.02 20);                  /* #FDE8E8 */
-    --red-200: oklch(0.93 0.03 20);
-    --red-400: oklch(0.65 0.17 22);
-    --red-700: oklch(0.55 0.18 22);
-    --red-800: oklch(0.50 0.18 22);
+  /* 红（危险，收敛饱和度） */
+  --red-100: oklch(0.96 0.02 20); /* #FDE8E8 */
+  --red-200: oklch(0.93 0.03 20);
+  --red-400: oklch(0.65 0.17 22);
+  --red-700: oklch(0.55 0.18 22);
+  --red-800: oklch(0.5 0.18 22);
 
-    /* 紫（#B899EB 系） */
-    --purple-100: oklch(0.955 0.025 300);            /* #EDEEFC 淡紫底 */
-    --purple-200: oklch(0.92 0.04 300);
-    --purple-700: oklch(0.55 0.10 300);
-    --purple-800: oklch(0.50 0.10 300);
+  /* 紫（#B899EB 系） */
+  --purple-100: oklch(0.955 0.025 300); /* #EDEEFC 淡紫底 */
+  --purple-200: oklch(0.92 0.04 300);
+  --purple-700: oklch(0.55 0.1 300);
+  --purple-800: oklch(0.5 0.1 300);
 
-    /* 青（#33D1FF / #6BE6D3 系） */
-    --cyan-100: oklch(0.96 0.03 215);                /* 淡青底 */
-    --cyan-200: oklch(0.93 0.05 215);
-    --cyan-700: oklch(0.60 0.11 215);
-    --cyan-800: oklch(0.55 0.11 215);
+  /* 青（#33D1FF / #6BE6D3 系） */
+  --cyan-100: oklch(0.96 0.03 215); /* 淡青底 */
+  --cyan-200: oklch(0.93 0.05 215);
+  --cyan-700: oklch(0.6 0.11 215);
+  --cyan-800: oklch(0.55 0.11 215);
 
-    /* ==================== 阴影（11-22 深度系统重建：多层软景深） ====================
+  /* ==================== 阴影（11-22 深度系统重建：多层软景深） ====================
      * 曾全部清零成平面 = 「糊/没质感」的直接原因。高级感来自景深层次：
      * 每档都是「贴地细影 + 扩散柔影」双层复合（参考 Kit 的 26px 大软影手法）。
      * raised：卡片的浮起层次（越高级越浮越高）
      * overlay：弹层/下拉的环境影 */
-    --shadow-raised-100: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 8px rgb(0 0 0 / 3%);
-    --shadow-raised-200: 0 1px 3px rgb(0 0 0 / 5%), 0 4px 14px rgb(0 0 0 / 5%);
-    --shadow-raised-300: 0 2px 4px rgb(0 0 0 / 6%), 0 8px 22px rgb(0 0 0 / 7%);
-    --shadow-overlay-100: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 6%);
-    --shadow-overlay-200: 0 0 0 0.5px rgb(0 0 0 / 10%), 0 8px 26px rgb(0 0 0 / 14%), 0 20px 48px rgb(0 0 0 / 8%);
+  --shadow-raised-100: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 8px rgb(0 0 0 / 3%);
+  --shadow-raised-200: 0 1px 3px rgb(0 0 0 / 5%), 0 4px 14px rgb(0 0 0 / 5%);
+  --shadow-raised-300: 0 2px 4px rgb(0 0 0 / 6%), 0 8px 22px rgb(0 0 0 / 7%);
+  --shadow-overlay-100: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 6%);
+  --shadow-overlay-200: 0 0 0 0.5px rgb(0 0 0 / 10%), 0 8px 26px rgb(0 0 0 / 14%), 0 20px 48px rgb(0 0 0 / 8%);
 
-    /* ==================== 字体栈（11-22 字体混排修复） =====================
+  /* ==================== 字体栈（11-22 字体混排修复） =====================
      * --font-body 上游定义为 "Inter Variable", ui-sans-serif, system-ui——
      * Inter 没有 CJK 字形，所有汉字静默回退系统字体（Mac 苹方/Win 雅黑），
      * 与 Inter 拉丁字形（几何、紧字距）同句混排 = 字形不协调（「糊」的
      * 元凶之一）。显式声明中文字体，保证跨平台一致且优先级可控。 */
-    /* 字体 A/B/C（2026-11-30）：当前=IBM Plex Sans；切 Geist/Inter 换首位即可 */
-    --font-body:
-      "IBM Plex Sans Variable", "IBM Plex Sans", "Geist Sans", "Inter Variable", "PingFang SC", "Hiragino Sans GB",
-      "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui,
-      sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-      "Noto Color Emoji";
+  /* 字体 A/B/C（2026-11-30）：当前=IBM Plex Sans；切 Geist/Inter 换首位即可 */
+  --font-body:
+    "IBM Plex Sans Variable", "IBM Plex Sans", "Geist Sans", "Inter Variable", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
 
-    /* ==================== 字重（spec 理论两档；密度型界面保留 medium） ==================== */
-    --font-weight-light: 400;
-    --font-weight-regular: 400;
-    --font-weight-medium: 450;   /* 全局半档（Plex 可变）：medium 500 观感偏重，2026-11-30 */
-    --font-weight-semibold: 600;
-    --font-weight-bold: 600;
-    --font-weight-heavy: 600;
+  /* ==================== 字重（spec 理论两档；密度型界面保留 medium） ==================== */
+  --font-weight-light: 400;
+  --font-weight-regular: 400;
+  --font-weight-medium: 450; /* 全局半档（Plex 可变）：medium 500 观感偏重，2026-11-30 */
+  --font-weight-semibold: 600;
+  --font-weight-bold: 600;
+  --font-weight-heavy: 600;
 
-    /* 正文行距：propel 全系 1.54 偏挤，全局 1.6（概念稿 body） */
-    --text-body-md-regular--line-height: 1.6;
-    --text-body-md-medium--line-height: 1.6;
-    --text-body-md-semibold--line-height: 1.6;
-    --text-body-md-bold--line-height: 1.6;
-    --text-body-sm-regular--line-height: 1.6;
-    --text-body-sm-medium--line-height: 1.6;
-    --text-body-sm-semibold--line-height: 1.6;
-    --text-body-sm-bold--line-height: 1.6;
+  /* 正文行距：propel 全系 1.54 偏挤，全局 1.6（概念稿 body） */
+  --text-body-md-regular--line-height: 1.6;
+  --text-body-md-medium--line-height: 1.6;
+  --text-body-md-semibold--line-height: 1.6;
+  --text-body-md-bold--line-height: 1.6;
+  --text-body-sm-regular--line-height: 1.6;
+  --text-body-sm-medium--line-height: 1.6;
+  --text-body-sm-semibold--line-height: 1.6;
+  --text-body-sm-bold--line-height: 1.6;
 
-    /* ============ 控件几何标尺（2026-11-30 二次定尺：密集精确风） ============
+  /* ============ 控件几何标尺（2026-11-30 二次定尺：密集精确风） ============
      * 一版 36/r10 偏 Notion 宽松感——同品类标杆（Linear/Height）CTA 28-32/r6-8。
      * 终尺：sm 24/r6 · md 28/r8（工具钮）· lg 32/r8（CTA，12.5px 文字）；
      * 内距 md 10 · lg 14；圆角比例 h:r≈3.5-4:1 = 精确感。xs 不动。 */
-    --control-height-md: 1.75rem;    /* 28px */
-    --control-height-lg: 2rem;       /* 32px */
-    --control-radius-sm: 0.375rem;   /* 6px */
-    --control-radius-md: 0.5rem;     /* 8px */
-    --control-radius-lg: 0.5rem;     /* 8px */
-    --control-padding-x-md: 0.625rem; /* 10px */
-    --control-padding-x-lg: 1rem;     /* 16px：配 12.5px 文字的呼吸比例 */
+  --control-height-md: 1.75rem; /* 28px */
+  --control-height-lg: 2rem; /* 32px */
+  --control-radius-sm: 0.375rem; /* 6px */
+  --control-radius-md: 0.5rem; /* 8px */
+  --control-radius-lg: 0.5rem; /* 8px */
+  --control-padding-x-md: 0.625rem; /* 10px */
+  --control-padding-x-lg: 1rem; /* 16px：配 12.5px 文字的呼吸比例 */
 
-    /* ============ 菜单行几何（ByeWind 严格规格） ============ */
-    --nav-item-h: 36px;
-    --nav-item-gap: 4px;
-    --nav-item-r: 12px;
+  /* ============ 菜单行几何（ByeWind 严格规格） ============ */
+  --nav-item-h: 36px;
+  --nav-item-gap: 4px;
+  --nav-item-r: 12px;
 }
 
 /* 看板卡片左缘光条 = 语义通道，不是 hover 装饰（2026-12-01 修正）：
@@ -221,17 +222,31 @@ html[data-theme*="light"],
  * 双重编码；且青绿在品牌语法里专指「智能体在场」——卡片 hover 上青绿
  * 等于宣称这张卡有 agent，信号被稀释成普通装饰。
  * 光条只保留语义态：紧急红常显；智能体执行中（预留）走 sage。 */
-.kanban-card { position: relative; }
+.kanban-card {
+  position: relative;
+}
 .kanban-card::before {
-  content: ""; position: absolute; top: 9px; bottom: 9px; left: 3.5px;
-  width: 2.5px; border-radius: 99px; background: transparent;
-  transition: background .14s cubic-bezier(.16,1,.3,1);
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 3.5px;
+  width: 2.5px;
+  border-radius: 99px;
+  background: transparent;
+  transition: background 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* 概念稿卡片态（11-30 梳理定案）：左缘条=单一「注意级」通道——紧急红条常显；
  * 完成态不占条通道（状态由泳道列头表达），仅整卡 60% 变淡降低扫描优先级 */
-.kanban-card.is-urgent::before { background: #f19392; }
-.kanban-card.is-done { opacity: .6; }
-.kanban-card.is-done:hover { opacity: .85; }
+.kanban-card.is-urgent::before {
+  background: #f19392;
+}
+.kanban-card.is-done {
+  opacity: 0.6;
+}
+.kanban-card.is-done:hover {
+  opacity: 0.85;
+}
 
 /* ==================== 品牌信号系统：sage 青绿 = 智能体在场（12-01 收口）====================
  * 语义唯一：黑白灰是「人」的世界，sage 只标记「机」的在场。此前把选中环与
@@ -317,8 +332,8 @@ html:not([data-theme]) [role="dialog"] .rounded-lg {
 }
 html[data-theme*="light"] [role="dialog"],
 html:not([data-theme]) [role="dialog"] {
-  --control-radius-lg: 0.375rem;   /* 8 → 6px */
-  --control-radius-2xl: 0.375rem;  /* 8 → 6px：弹窗标题输入（2xl 档）并轨 */
+  --control-radius-lg: 0.375rem; /* 8 → 6px */
+  --control-radius-2xl: 0.375rem; /* 8 → 6px：弹窗标题输入（2xl 档）并轨 */
 }
 
 /* ==================== 表单/弹窗控件全样式对齐（12-01，token 化迁移）====================
@@ -330,13 +345,13 @@ html[data-theme*="light"] [role="dialog"],
 html[data-theme*="light"] form,
 html:not([data-theme]) [role="dialog"],
 html:not([data-theme]) form {
-  --border-subtle: #D2D6DB;       /* 参照控件边 */
+  --border-subtle: #d2d6db; /* 参照控件边 */
   /* hover/active 面：老设计是 rgba 黑 8% 暖灰水洗；对齐参照系 = 冷调淡面 + 边加深 */
-  --bg-layer-2-hover: #F7F8FA;    /* hover 淡冷面 */
-  --bg-layer-2-active: #EEF1F4;   /* active/pressed 再深一档冷面 */
-  --border-subtle-1: #D2D6DB;     /* 同上（本主题双 token 均命中） */
-  --border-strong: #B9C0CB;       /* hover 加深一档 */
-  --txt-placeholder: #9DA4AE;     /* 参照占位灰 */
+  --bg-layer-2-hover: #f7f8fa; /* hover 淡冷面 */
+  --bg-layer-2-active: #eef1f4; /* active/pressed 再深一档冷面 */
+  --border-subtle-1: #d2d6db; /* 同上（本主题双 token 均命中） */
+  --border-strong: #b9c0cb; /* hover 加深一档 */
+  --txt-placeholder: #9da4ae; /* 参照占位灰 */
 }
 /* 排印（propel 无字重/字号 token 等价物，保留最小毯式）：值与描边钮 14/500 */
 html[data-theme*="light"] [role="dialog"] [class*="border-sm"],
@@ -344,7 +359,7 @@ html[data-theme*="light"] form [class*="border-sm"],
 html:not([data-theme]) [role="dialog"] [class*="border-sm"],
 html:not([data-theme]) form [class*="border-sm"] {
   font-size: 14px;
-  font-weight: 500;               /* 参照 renderText 14/500 */
+  font-weight: 500; /* 参照 renderText 14/500 */
 }
 /* 输入框内层值文字（2xl 档耦合 text-body-md=16px）：并轨 14——参照 40 高 + 14 字 */
 html[data-theme*="light"] [role="dialog"] input,
@@ -364,7 +379,9 @@ html:not([data-theme]) [role="dialog"] button[class*="border-subtle"] {
 /* 下拉面板圆角并轨（12-01）：blocks Select 面板自带 rounded-lg(8px)——
  * 全局控件 r6 口径统一，弹层面板同规格（白底+发丝边+环境影已是标准 chrome）。 */
 html[data-theme*="light"] [role="listbox"],
-html:not([data-theme]) [role="listbox"] { border-radius: inherit; }
+html:not([data-theme]) [role="listbox"] {
+  border-radius: inherit;
+}
 html[data-theme*="light"] .shadow-overlay-200.rounded-lg,
 html:not([data-theme]) .shadow-overlay-200.rounded-lg {
   border-radius: 6px;
@@ -375,15 +392,25 @@ html:not([data-theme]) .shadow-overlay-200.rounded-lg {
  * （「线框脏」根源回归）。npm 不可改源，按工具类定向降噪为 ByeWind 次按钮形态：
  * 白表面 + 发丝描边 + 无常驻影；tertiary 的 12% 灰底转透明（hover 才有面）。 */
 html[data-theme*="light"] button.shadow-raised-100,
-html:not([data-theme]) button.shadow-raised-100 { box-shadow: none; }
+html:not([data-theme]) button.shadow-raised-100 {
+  box-shadow: none;
+}
 html[data-theme*="light"] button.border-strong,
-html:not([data-theme]) button.border-strong { border-color: rgba(0, 0, 0, 0.12); }
+html:not([data-theme]) button.border-strong {
+  border-color: rgba(0, 0, 0, 0.12);
+}
 html[data-theme*="light"] button.bg-layer-2.border-strong,
-html:not([data-theme]) button.bg-layer-2.border-strong { background-color: #ffffff; }
+html:not([data-theme]) button.bg-layer-2.border-strong {
+  background-color: #ffffff;
+}
 html[data-theme*="light"] button.bg-layer-2.border-strong:hover,
-html:not([data-theme]) button.bg-layer-2.border-strong:hover { background-color: rgba(0, 0, 0, 0.04); }
+html:not([data-theme]) button.bg-layer-2.border-strong:hover {
+  background-color: rgba(0, 0, 0, 0.04);
+}
 html[data-theme*="light"] button.bg-layer-3,
-html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
+html:not([data-theme]) button.bg-layer-3 {
+  background-color: transparent;
+}
 
 /* ==================== 看板卡内属性精修（11-30，概念稿 .c-meta 对齐）====================
  * 上游属性行触发器是 propel DEFAULT pill（灰底+描边盒=「线框按钮」感）。
@@ -398,7 +425,7 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
   font-size: 12px;
   line-height: 16px;
   box-shadow: none;
-  transition: background-color .12s cubic-bezier(.16,1,.3,1);
+  transition: background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .kanban-card-props button:hover {
   background: rgba(0, 0, 0, 0.05);
@@ -425,7 +452,9 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
  * 识别行 → 标题 → 元信息行，段间距 7/11px（非统一 gap 的机械节奏）；
  * 识别行 = 档案编号感（11px/500/宽字距/40% 黑）；元信息图标 11px 退到 75%；
  * 头像组推到行尾（视线终点落在人）。 */
-.kanban-card-top { margin-bottom: 7px; }
+.kanban-card-top {
+  margin-bottom: 7px;
+}
 .kanban-card-top span {
   /* 概念稿 .c-id：实色锌灰 ink-4 #71717a（rgba 黑在白底≈#999 发飘，不对稿） */
   font-size: 11px;
@@ -433,7 +462,9 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
   letter-spacing: 0.045em;
   color: #71717a;
 }
-.kanban-card-props { margin-top: 11px; }
+.kanban-card-props {
+  margin-top: 11px;
+}
 .kanban-card-props svg {
   width: 11px;
   height: 11px;
@@ -442,32 +473,65 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
 /* 到期等着色图标的透明度语义优先于全局 75% */
 .kanban-card-props [class*="text-amber"] svg,
 .kanban-card-props [class*="text-red"] svg,
-.kanban-card-props [class*="text-danger"] svg { opacity: 1; }
+.kanban-card-props [class*="text-danger"] svg {
+  opacity: 1;
+}
 
 /* ==================== 元信息三行分区排版（11-30 定稿二）====================
  * 第一行：执行属性（状态→优先级）+ 计量；
  * 第二行：时间（语义日期，独立成行——卡宽有限，挤排反而糊）；
  * 末行：标签居左 · 负责人居右。::before/::after 作分行锚（零高度不占空间）。
  * 组内 gap 4px 成簇，组间 10px 分区。语义日期文案见 semantic-date.tsx。 */
-.kanban-card .kanban-card-props { row-gap: 4px; column-gap: 4px; }
-.kanban-card-props [data-prop-group="state"]   { order: 0; margin-left: 0; }
-.kanban-card-props [data-prop-group="priority"]{ order: 1; margin-left: 4px; }
-.kanban-card-props [data-prop-group="meta"]    { order: 2; margin-left: 10px; }
+.kanban-card .kanban-card-props {
+  row-gap: 4px;
+  column-gap: 4px;
+}
+.kanban-card-props [data-prop-group="state"] {
+  order: 0;
+  margin-left: 0;
+}
+.kanban-card-props [data-prop-group="priority"] {
+  order: 1;
+  margin-left: 4px;
+}
+.kanban-card-props [data-prop-group="meta"] {
+  order: 2;
+  margin-left: 10px;
+}
 /* 同组相邻（计量区多 chip）不重复加组间距 */
-.kanban-card-props [data-prop-group="meta"] + [data-prop-group="meta"] { margin-left: 0; }
+.kanban-card-props [data-prop-group="meta"] + [data-prop-group="meta"] {
+  margin-left: 0;
+}
 /* 分行锚 ①：第一行到此为止 */
 .kanban-card .kanban-card-props::before {
-  content: ""; order: 3; flex-basis: 100%; height: 0; margin: 0;
+  content: "";
+  order: 3;
+  flex-basis: 100%;
+  height: 0;
+  margin: 0;
 }
 /* 第二行：时间独立成行 */
-.kanban-card-props [data-prop-group="time"]    { order: 4; margin-left: 0; }
+.kanban-card-props [data-prop-group="time"] {
+  order: 4;
+  margin-left: 0;
+}
 /* 分行锚 ②：时间行到此为止 */
 .kanban-card .kanban-card-props::after {
-  content: ""; order: 5; flex-basis: 100%; height: 0; margin: 0;
+  content: "";
+  order: 5;
+  flex-basis: 100%;
+  height: 0;
+  margin: 0;
 }
 /* 末行：标签居左，负责人推到行尾 */
-.kanban-card-props [data-prop-group="taxonomy"]{ order: 6; margin-left: 0; }
-.kanban-card-props [data-prop-group="people"]  { order: 7; margin-left: auto; }
+.kanban-card-props [data-prop-group="taxonomy"] {
+  order: 6;
+  margin-left: 0;
+}
+.kanban-card-props [data-prop-group="people"] {
+  order: 7;
+  margin-left: auto;
+}
 
 /* ==================== 列表行精修（11-30 二次校准）====================
  * 与看板卡同一套设计语言：标题 13px/500、属性静默读态（去线框）、
@@ -497,95 +561,101 @@ html:not([data-theme]) button.bg-layer-3 { background-color: transparent; }
   font-size: 12px;
   line-height: 16px;
   box-shadow: none;
-  transition: background-color .12s cubic-bezier(.16,1,.3,1);
+  transition: background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.list-row-props button:hover { background: rgba(0, 0, 0, 0.05); }
-.list-row-props svg { opacity: 0.75; }
+.list-row-props button:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.list-row-props svg {
+  opacity: 0.75;
+}
 .list-row-props [class*="text-amber"] svg,
 .list-row-props [class*="text-red"] svg,
-.list-row-props [class*="text-danger"] svg { opacity: 1; }
-
-/* ==================== 第二栏菜单（概念稿对齐，2026-11-30 二次校准） ====================
- * 11-29 版教训：对 aside 内全部 a/button 叠加 hover 背底 + padding，与 propel
- * ListItem 行容器自身的 hover/选中背底双层叠压（内层 inset、圆角不一致），且
- * padding 打进行内图标钮。基线迁移后侧栏各区块均为 propel ListItem，行背底
- * 只应由行容器一层承担——本块只调 token 与几何，不再给内层 a/button 上背底。
- * 目标（kanban-final ctx 栏）：13px 字号、9px 圆角、hover rgba(19,22,25,.05)。 */
-#main-sidebar {
-  /* hover/选中面收敛为概念稿值（作用于行容器的 token 类） */
-  --bg-layer-transparent-hover: rgba(16, 16, 18, 0.05);
-  --bg-layer-transparent-active: rgba(16, 16, 18, 0.07);
-  --bg-layer-transparent-selected: rgba(16, 16, 18, 0.07);
+.list-row-props [class*="text-danger"] svg {
+  opacity: 1;
 }
-#main-sidebar a,
-#main-sidebar [role="menuitem"] {
+
+/* ==================== propel 列表行系统（概念稿对齐；12-03 组件级全平台化） ====================
+ * 历史：11-30~12-01 九轮校准曾全部挂 #main-sidebar / [data-extended-sidebar]
+ * 容器选择器上，容器外的 ListItem 渲染面（扩展项目侧栏曾整栏吃不到）→
+ * 同屏两套规格。按「样式升级 = 组件库级、全平台统一」定案：
+ * 规则只作用于 propel 行组件类（.group/list-item 族）与行内结构本身，
+ * 不再限定容器；容器仅保留纯表面差异（底色/分区标）。
+ * 11-29 版教训仍有效：行背底只由行容器一层承担，不给内层 a/button 上背底。
+ * 终值（12-01 第六~九轮收口）：13/500 #27272A（hover #18181B）、行 36px
+ * （第七轮节奏系统，节拍 38）、r9、图标 15px/1.8 描边 ink-4（hover ink-3）、
+ * hover 底 5% 走全局 token（见上方 --bg-layer-transparent-*）。 */
+a,
+[role="menuitem"] {
   text-decoration: none;
 }
 /* 轨道图标笔画 1.9（概念稿 .rail-btn svg；轨道容器类为 z-[26]） */
 .z-\[26\] svg {
   stroke-width: 1.9;
 }
-#main-sidebar aside {
-  font-size: 13px;
-}
-/* 行文字/色全部由 token 层（--txt-secondary=ink-2 等）承担，此处只剩几何。
-   hover 文字提到 ink 是概念稿行为，propel 不带，补一条。 */
-#main-sidebar aside .group\/list-item:hover,
-#main-sidebar .group\/project-item:hover {
-  color: var(--txt-primary);
-}
-#main-sidebar aside .group\/list-item,
-#main-sidebar .group\/project-item {
+/* 行文字/几何：全平台 propel 行一套（hover 文字提墨是概念稿行为，propel 不带） */
+.group\/list-item,
+.group\/project-item,
+.group\/draggable-row {
   font-size: 13px;
   letter-spacing: -0.005em;
-  /* 概念稿 ctx-item 字重 400（regular）——propel 行 medium 500 是「厚重」主因；
-     项目/团队名称保留 500（.proj .n），由下方规则单独提回 */
-  font-weight: 400;
-}
-/* 图标系统唯一规格（2026-11-30 收敛）：侧栏内所有图标（行内/箭头/加号/更多/
-   拖拽柄）统一 Lucide 线稿 —— 14px、1.8 描边、ink-4；行 hover 整体提亮 ink-3。
-   此前 propel/lucide/compat 三家混用、大小色号各异 = 「凌乱」主因。 */
-#main-sidebar aside svg {
-  stroke-width: 1.8;
-  width: 14px;
-  height: 14px;
-  color: #71717a;
-}
-#main-sidebar aside .group\/list-item:hover svg,
-#main-sidebar aside .group\/draggable-row:hover svg {
-  color: #52525b;
-}
-/* 行圆角统一 9px（propel 行 rounded-lg=8px、fork 拖拽行 rounded-md=6px） */
-#main-sidebar .group\/list-item,
-#main-sidebar .group\/draggable-row {
+  font-weight: 500;
+  color: #27272a;
+  /* 行圆角统一 9px（propel 行 rounded-lg=8px、fork 拖拽行 rounded-md=6px） */
   border-radius: 9px;
+  transition:
+    background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
-/* 行高压到概念稿 34px（.ctx-item 6.5×2+21），覆盖 propel h-8=32 */
-#main-sidebar aside .group\/list-item {
+/* 行高 36px（第七轮节奏系统，节拍 38），覆盖 propel h-8=32；
+   行首竖线：左内距 10px（第三轮对位定案） */
+.group\/list-item,
+.group\/draggable-row {
   height: auto;
-  min-height: 34px;
+  min-height: 36px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.group\/list-item:hover,
+.group\/draggable-row:hover {
+  color: #18181b;
+}
+.group\/list-item span,
+.group\/draggable-row p {
+  font-size: 13px;
+  font-weight: 500;
+  color: inherit;
+  letter-spacing: -0.005em;
+}
+/* 图标系统唯一规格（全平台行内图标统一 Lucide 线稿）：
+   15px（第六轮：行读起来更「实」）、1.8 描边、ink-4；行 hover 整体提亮 ink-3。
+   此前 propel/lucide/compat 三家混用、大小色号各异 = 「凌乱」主因。 */
+.group\/list-item svg,
+.group\/draggable-row svg,
+.group\/project-item svg {
+  stroke-width: 1.8;
+  width: 15px;
+  height: 15px;
+  color: #71717a;
+  transition: color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.group\/list-item:hover svg,
+.group\/draggable-row:hover svg {
+  color: #52525b;
 }
 /* 点击命中区 = 整行（2026-11-30）：行容器承担 hover 背底，但链接只包内容——
    行上下沿/左右 gutter 曾出现「亮了点不到」。链接垂直拉伸铺满行高，并吃掉
    行的水平内边距（负 margin + 等量 padding，视觉不变、命中区扩大）。 */
-#main-sidebar aside .group\/list-item > a,
-#main-sidebar .group\/draggable-row > a {
+.group\/list-item > a,
+.group\/draggable-row > a {
   align-self: stretch;
   min-height: 100%;
-}
-#main-sidebar .group\/draggable-row > a {
   margin-left: -10px;
   padding-left: 10px;
 }
-#main-sidebar aside .group\/list-item > a {
-  margin-left: -8px;
-  padding-left: 8px;
-}
-/* 分区标 */
-#main-sidebar .text-body-xs-semibold {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: .02em;
+/* 容器底字（侧栏 chrome 兜底，行字号已由上行系统自带） */
+#main-sidebar aside {
+  font-size: 13px;
 }
 
 /* ==================== 基础排版（概念稿 body 工艺） ====================
@@ -615,15 +685,22 @@ html:not([data-theme]) {
   }
 
   /* 滚动条：细、半透明、悬停加深——不与内容抢注意力 */
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
   ::-webkit-scrollbar-thumb {
     background: rgb(0 0 0 / 14%);
     border-radius: 9999px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: rgb(0 0 0 / 24%); }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(0 0 0 / 24%);
+  }
   scrollbar-width: thin;
   scrollbar-color: rgb(0 0 0 / 18%) transparent;
 
@@ -634,7 +711,10 @@ html:not([data-theme]) {
   }
 
   /* 标题排印：18px+ 微收紧 + 平衡换行 */
-  h1, h2, h3, h4 {
+  h1,
+  h2,
+  h3,
+  h4 {
     letter-spacing: -0.014em;
     text-wrap: balance;
   }
@@ -659,16 +739,24 @@ html:not([data-theme]) {
  * 内层 <span>（button 本体透明）——按 chrome 类名（bg-layer-2）命中任意元素，
  * 而不是按标签；主钮（accent-primary）除外。布局分段 tablist 的灰托盘一并拆掉。 */
 [data-app-header] [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]),
-[data-board-toolbar] [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]):not(.rich-filter-pill):not([role="tablist"]):not([role="tab"]) {
+[data-board-toolbar]
+  [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]):not(.rich-filter-pill):not(
+    [role="tablist"]
+  ):not([role="tab"]) {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
   color: #52525b;
   border-radius: 6px; /* 2026-12-01：全局控件 r6 统一（button.css 参照口径，覆盖概念稿 .tool r8） */
-  transition: background-color .12s cubic-bezier(.16,1,.3,1), color .12s cubic-bezier(.16,1,.3,1);
+  transition:
+    background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-app-header] [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]):hover,
-[data-board-toolbar] [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]):not(.rich-filter-pill):not([role="tablist"]):not([role="tab"]):hover {
+[data-board-toolbar]
+  [class*="bg-layer-2"]:not([class*="accent-primary"]):not([class*="accent-subtle"]):not(.rich-filter-pill):not(
+    [role="tablist"]
+  ):not([role="tab"]):hover {
   background-color: rgba(16, 16, 18, 0.05);
   color: #3f3f46;
 }
@@ -705,7 +793,7 @@ button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled) {
   box-shadow: none;
   letter-spacing: 0.01em;
   font-weight: 500;
-  transition: background .15s ease;
+  transition: background 0.15s ease;
 }
 /* hover 保持「渐变→渐变」（可插值）：纯色简写会把 background-image 清零，
    渐变↔纯色不可过渡，进出 hover 各闪一帧（2026-12-01 闪烁修复） */
@@ -736,15 +824,22 @@ html:not([data-theme]) {
   }
 
   /* 滚动条：细、半透明、悬停加深——不与内容抢注意力 */
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
   ::-webkit-scrollbar-thumb {
     background: rgb(0 0 0 / 14%);
     border-radius: 9999px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: rgb(0 0 0 / 24%); }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(0 0 0 / 24%);
+  }
   scrollbar-width: thin;
   scrollbar-color: rgb(0 0 0 / 18%) transparent;
 
@@ -755,7 +850,10 @@ html:not([data-theme]) {
   }
 
   /* 标题排印：18px+ 微收紧 + 平衡换行 */
-  h1, h2, h3, h4 {
+  h1,
+  h2,
+  h3,
+  h4 {
     letter-spacing: -0.014em;
     text-wrap: balance;
   }
@@ -789,7 +887,9 @@ html:not([data-theme]) {
   box-shadow: none;
   color: #52525b;
   border-radius: 6px;
-  transition: background-color .12s cubic-bezier(.16,1,.3,1), color .12s cubic-bezier(.16,1,.3,1);
+  transition:
+    background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-app-header] button:not([class*="accent-primary"]):hover,
 [data-app-header] a[class*="cursor-pointer"]:not([class*="accent-primary"]):hover,
@@ -812,7 +912,7 @@ button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled) {
   box-shadow: none;
   letter-spacing: 0.01em;
   font-weight: 500;
-  transition: background .15s ease;
+  transition: background 0.15s ease;
 }
 /* hover 保持「渐变→渐变」（可插值）：纯色简写会把 background-image 清零，
    渐变↔纯色不可过渡，进出 hover 各闪一帧（2026-12-01 闪烁修复） */
@@ -843,15 +943,22 @@ html:not([data-theme]) {
   }
 
   /* 滚动条：细、半透明、悬停加深——不与内容抢注意力 */
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
   ::-webkit-scrollbar-thumb {
     background: rgb(0 0 0 / 14%);
     border-radius: 9999px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: rgb(0 0 0 / 24%); }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(0 0 0 / 24%);
+  }
   scrollbar-width: thin;
   scrollbar-color: rgb(0 0 0 / 18%) transparent;
 
@@ -862,7 +969,10 @@ html:not([data-theme]) {
   }
 
   /* 标题排印：18px+ 微收紧 + 平衡换行 */
-  h1, h2, h3, h4 {
+  h1,
+  h2,
+  h3,
+  h4 {
     letter-spacing: -0.014em;
     text-wrap: balance;
   }
@@ -874,7 +984,10 @@ html:not([data-theme]) {
  * secondary = border+bg-layer-2，primary = bg-accent-primary。 */
 [data-app-header] button,
 [data-app-header] a[class*="cursor-pointer"] {
-  transition: background-color .12s cubic-bezier(.16,1,.3,1), color .12s cubic-bezier(.16,1,.3,1), border-color .12s cubic-bezier(.16,1,.3,1);
+  transition:
+    background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-app-header] button.bg-layer-2.border,
 [data-app-header] a.bg-layer-2.border {
@@ -911,7 +1024,6 @@ html:not([data-theme]) {
   color: #101012;
 }
 
-
 /* ==================== 工作项列表行材质（2026-11-30 商用精修） ====================
  * 40px 行 + 8px 上下呼吸保留；补：hover 4% 水洗（120ms 缓动）、行间发丝线
  * （比面板线更浅一档，密而不挤）、ID 列 ink-4 等宽弱化。 */
@@ -929,7 +1041,7 @@ html:not([data-theme]) {
   inset: 3px 6px;
   border-radius: 6px;
   background: transparent;
-  transition: background-color .13s cubic-bezier(.16,1,.3,1);
+  transition: background-color 0.13s cubic-bezier(0.16, 1, 0.3, 1);
   z-index: -1;
 }
 .data-issue-row:hover::before {
@@ -945,23 +1057,25 @@ html:not([data-theme]) {
 }
 
 /* ── 菜单（侧栏）细节 ───────────────────────────────────────────
- * 行 hover/选中统一 120ms 缓动；项目白卡加一层贴地淡影（浮起而不重）。 */
-#main-sidebar aside .group\/list-item,
-#main-sidebar .group\/draggable-row,
-#main-sidebar .group\/project-item {
-  transition: background-color .12s cubic-bezier(.16,1,.3,1), color .12s cubic-bezier(.16,1,.3,1);
-}
-#main-sidebar .group\/draggable-row.bg-white,
-#main-sidebar .group\/list-item:has([aria-current="page"]) {
-  box-shadow: 0 0 0 1px #e4e4e7, 0 1px 2px rgba(16, 24, 40, 0.05);
+ * 行 hover/选中 120ms 缓动已并入全局行系统块（12-03）；
+ * 此处只留选中态描边：项目白卡加一层贴地淡影（浮起而不重）。 */
+/* 选中行描边由全局墨锚块承担（12-03）；此处只留项目白卡贴地淡影 */
+#main-sidebar .group\/draggable-row.bg-white {
+  box-shadow:
+    0 0 0 1px #e4e4e7,
+    0 1px 2px rgba(16, 24, 40, 0.05);
 }
 
 /* ==================== 骨架微光（shimmer，2026-11-30 质感升级） ==================== */
 @keyframes shimmer {
-  100% { transform: translateX(100%); }
+  100% {
+    transform: translateX(100%);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  [class*="animate-\[shimmer"] { animation: none !important; }
+  [class*="animate-\[shimmer"] {
+    animation: none !important;
+  }
 }
 
 /* 列表行右列元数据（Linear 式）：全部 ink-4、12px——标题独大，元数据退后 */
@@ -1032,7 +1146,9 @@ html:not([data-theme]) {
  * 项目名 = 前级 13px/ink-4；当前页 = 13.5px/450 墨（标题待遇）；
  * 项目切换器去掉按钮盒（裸 ▾）；分隔符收紧。 */
 nav ol li a span,
-nav ol li button span { font-size: 13px; }
+nav ol li button span {
+  font-size: 13px;
+}
 [data-app-header] nav button[class*="group/breadcrumb-switcher"] {
   background: transparent;
   border: none;
@@ -1081,7 +1197,7 @@ nav ol li button span { font-size: 13px; }
   border: 1px solid rgba(16, 16, 18, 0.08);
   border-radius: 6px;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
-  transition: border-color .13s cubic-bezier(.16,1,.3,1);
+  transition: border-color 0.13s cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-board-toolbar] .rich-filter-pill:hover {
   border-color: rgba(16, 16, 18, 0.16);
@@ -1143,7 +1259,6 @@ nav ol li button span { font-size: 13px; }
   color: #27272a;
   font-weight: 500;
 }
-
 
 /* ==================== 页头空行收起（2026-12-01 单一命令行定案） ====================
  * header prop 是 React 元素恒 truthy，AppHeader 层判空不可行——退到渲染
@@ -1231,16 +1346,7 @@ nav ol li button span { font-size: 13px; }
 #main-sidebar .sb-section-header:hover {
   background: transparent;
 }
-#main-sidebar .sb-section-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: #a1a1aa;
-  transition: color .12s cubic-bezier(.16,1,.3,1);
-}
-#main-sidebar .sb-section-header:hover .sb-section-label {
-  color: #71717a;
-}
+/* 分区标字号/字重/色已上移全局 .sb-section-label 块（12-03），此处不再重复 */
 /* 分区标与下方列表的贴合：组内 6px（取代原 12px 均等间距） */
 #main-sidebar .sb-section-header + div {
   margin-top: 2px;
@@ -1251,25 +1357,19 @@ nav ol li button span { font-size: 13px; }
   background: #ffffff;
   border: 1px solid rgba(16, 16, 18, 0.08);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-  transition: border-color .13s cubic-bezier(.16,1,.3,1), box-shadow .13s cubic-bezier(.16,1,.3,1);
+  transition:
+    border-color 0.13s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.13s cubic-bezier(0.16, 1, 0.3, 1);
 }
 #main-sidebar .sb-quick-action:hover {
   background: #ffffff;
   border-color: rgba(16, 16, 18, 0.16);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 2px 8px rgba(16, 24, 40, 0.05);
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 2px 8px rgba(16, 24, 40, 0.05);
 }
 #main-sidebar .sb-quick-action svg {
   color: #52525b;
-}
-
-/* 项目/团队行箭头：常态 35% 存在感，hover/展开态 100%（减行内噪音） */
-#main-sidebar .sb-row-chevron {
-  opacity: 0.35;
-  transition: opacity .12s cubic-bezier(.16,1,.3,1);
-}
-#main-sidebar .group\/draggable-row:hover .sb-row-chevron,
-#main-sidebar .sb-row-chevron:has(svg.rotate-90) {
-  opacity: 1;
 }
 
 /* 项目/团队色块：加 0.5px 内描边（chip 感，饱和色不再像纯色按钮） */
@@ -1313,27 +1413,8 @@ nav ol li button span { font-size: 13px; }
   gap: 2px;
 }
 
-/* 3) 激活态：字重 500 + 图标墨色 + 120ms 过渡 */
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) {
-  font-weight: 500;
-}
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) svg {
-  color: #18181b;
-}
-#main-sidebar .group\/list-item,
-#main-sidebar .group\/draggable-row,
-#main-sidebar .group\/list-item svg,
-#main-sidebar .group\/draggable-row svg {
-  transition:
-    background-color .12s cubic-bezier(.16,1,.3,1),
-    color .12s cubic-bezier(.16,1,.3,1);
-}
-
-/* 4) 行内字色悬停：项目/团队行文字（text-secondary 在 <p> 上）提墨 */
-#main-sidebar .group\/draggable-row:hover p {
-  color: #27272a;
-}
-/* 激活项目行同理 */
+/* 3) 激活态基础（字重/图标墨）：已并入全局行系统墨锚块（12-03） */
+/* 4) 行内字色悬停/行过渡：已并入全局行系统块（12-03），此处只留激活项目行 */
 #main-sidebar .group\/draggable-row[data-active="true"] p {
   color: #18181b;
   font-weight: 500;
@@ -1343,15 +1424,7 @@ nav ol li button span { font-size: 13px; }
  * 实测病灶（页坐标）：行首元素横向抖动——导航图标 78 / 项目色块 80 /
  * 新工作项图标 81 / 分区标 78；项目名 14px/400 而导航 13px/500。
  * 修法：统一行首竖线 + 统一字阶。 */
-/* 行首竖线：左内距 10px（导航行原 8px） */
-#main-sidebar aside .group\/list-item {
-  padding-left: 10px;
-  padding-right: 10px;
-}
-#main-sidebar aside .group\/list-item > a {
-  margin-left: -10px;
-  padding-left: 10px;
-}
+/* 行首竖线（行内距 10px + 链接负 margin 命中区）：已并入全局行系统块（12-03） */
 /* 分区标同竖线：两处分区标（「工作区」Collapsible 触发器 /「项目」分区头）
    各自由不同容器承载，统一左内距 10px + 触发器根节点同值 */
 #main-sidebar .sb-section-header {
@@ -1367,12 +1440,7 @@ nav ol li button span { font-size: 13px; }
 #main-sidebar .sb-quick-action {
   padding-left: 9px;
 }
-/* 字阶统一：项目/团队名 13px/500（原 text-13 实际渲染 14px/400，与导航 13/500 打架） */
-#main-sidebar .group\/draggable-row p {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -0.005em;
-}
+/* 字阶统一（项目/团队名 13px/500）：已并入全局行系统块（12-03） */
 
 /* ==================== 侧栏质感精修 · 收尾（2026-12-01） ====================
  * 1) 项目色块：teamInk 饱和色直接排一串仍偏「糖果」，降饱和 12%，
@@ -1380,14 +1448,16 @@ nav ol li button span { font-size: 13px; }
  * 2) 分区标箭头：与行箭头同一降噪逻辑（常态 40%，分区悬停 100%）。 */
 #main-sidebar .group\/draggable-row > a > span:first-child {
   filter: saturate(0.88);
-  transition: filter .13s cubic-bezier(.16,1,.3,1), box-shadow .13s cubic-bezier(.16,1,.3,1);
+  transition:
+    filter 0.13s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.13s cubic-bezier(0.16, 1, 0.3, 1);
 }
 #main-sidebar .group\/draggable-row:hover > a > span:first-child {
   filter: saturate(1);
 }
 #main-sidebar .sb-section-header svg {
   opacity: 0.4;
-  transition: opacity .12s cubic-bezier(.16,1,.3,1);
+  transition: opacity 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 #main-sidebar .sb-section-header:hover svg {
   opacity: 1;
@@ -1431,7 +1501,9 @@ nav ol li button span { font-size: 13px; }
  * 1) 激活行 = 墨底白字白图标 + 内高光 + 贴地影（整栏唯一墨锚）；
  * 2) 行首图标 14 → 15px（参考同比例，行读起来更「实」）；
  * 3) 分组间距 20 → 24px（留白换呼吸）。 */
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) {
+/* 12-03 组件级全平台化：墨锚从 #main-sidebar 提为全局——任何 propel 行的
+   aria-current="page"（主侧栏/扩展侧栏/其他导航面）同一激活语法 */
+.group\/list-item:has([aria-current="page"]) {
   /* 微渐变 + 内高光：近黑平涂在浅底上会「薄」，顶部 1 档提亮给厚度 */
   background: linear-gradient(180deg, #17171a, #101012);
   color: #ffffff;
@@ -1441,14 +1513,14 @@ nav ol li button span { font-size: 13px; }
     0 1px 2px rgba(16, 24, 40, 0.16),
     0 4px 12px rgba(16, 16, 18, 0.12);
 }
-#main-sidebar aside .group\/list-item:has([aria-current="page"]):hover {
+.group\/list-item:has([aria-current="page"]):hover {
   background: linear-gradient(180deg, #121214, #0a0a0c);
 }
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) svg {
+.group\/list-item:has([aria-current="page"]) svg {
   color: #ffffff;
 }
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) a,
-#main-sidebar aside .group\/list-item:has([aria-current="page"]) span {
+.group\/list-item:has([aria-current="page"]) a,
+.group\/list-item:has([aria-current="page"]) span {
   color: #ffffff;
 }
 /* 行首图标 15px（行容器 34px 内仍居中） */
@@ -1474,13 +1546,7 @@ nav ol li button span { font-size: 13px; }
  *   行：高 36 + 间隙 2 = 节拍 38 ｜ 分区标：高 24
  * 分区标统一为「24px 静态标签行」——两处实现（工作区 Collapsible 触发器 /
  * 项目 SectionMenu 头）此前一个 32px 一个 31px，各自带不同上下留白。 */
-/* 行：36px 高（原 34），节拍 38 */
-#main-sidebar aside .group\/list-item {
-  min-height: 36px;
-}
-#main-sidebar .group\/draggable-row {
-  min-height: 36px;
-}
+/* 行高 36px（原 34，节拍 38）：已并入全局行系统块（12-03） */
 /* 分区标：24px 高 + 8px 下距，零上下内距 */
 #main-sidebar .sb-section-header {
   height: 24px;
@@ -1509,36 +1575,31 @@ nav ol li button span { font-size: 13px; }
   margin-bottom: 4px;
 }
 
-/* ==================== 侧栏文字体系（2026-12-01，第八轮） ====================
- * 实测病灶：同级文字三套规格——
- *   新工作项 13/450 · 导航项 13/400 · 项目名 13/500（层级倒置：次级导航最轻）；
- *   分区标 #A1A1AA 在 #FAFAFA 上对比度 ≈2.2:1，11px 小字远低于可读基线。
- * 定案三档（与全站 ink 阶一致）：
- *   行文字   13/500 #27272A（介于 ink-2 与墨之间：比原来的 #3F3F46 实，不抢栏标题）
+/* ==================== 侧栏文字体系（2026-12-01 第八轮；12-03 行规格已上移全局块） ====================
+ * 行文字/行 hover 三档已并入上方「propel 列表行系统」全局块；
+ * 此处只剩侧栏 chrome：分区标与动作卡。定案：
  *   分区标   11/600 #71717A（对比度 ≈4.6:1，可读；悬停提 #52525B）
  *   栏标题   12.5/600 #18181B
  *   图标     #71717A（与分区标同灰阶，文字比图标深一档 = 正确的主次） */
-#main-sidebar aside .group\/list-item,
-#main-sidebar aside .group\/list-item span,
-#main-sidebar .group\/draggable-row p,
+.sb-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  /* tracking .06em 是拉丁大写口径，中文下松散 → .04em（12-01 收口） */
+  letter-spacing: 0.04em;
+  color: #71717a;
+  transition: color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sb-section-header:hover .sb-section-label {
+  color: #52525b;
+}
 #main-sidebar .sb-quick-action {
   font-weight: 500;
   color: #27272a;
 }
-#main-sidebar aside .group\/list-item:hover,
-#main-sidebar .group\/draggable-row:hover p {
-  color: #18181b;
-}
-#main-sidebar .sb-section-label {
-  color: #71717a;
-}
-#main-sidebar .sb-section-header:hover .sb-section-label {
-  color: #52525b;
-}
 
 /* 细节一致性收口（2026-12-01）：
  * 1) 动作卡图标色与导航图标同灰阶（原 #52525B 偏重，与行图标 #71717A 打架）；
- * 2) 分区标箭头与行箭头同一降噪值（原 40% vs 35%）。 */
+ * 2) 分区标箭头降噪 45%（3x 下可见、仍属静默态；旧 .35/.40 两值已并）。 */
 #main-sidebar .sb-quick-action svg {
   color: #71717a;
 }
@@ -1546,51 +1607,12 @@ nav ol li button span { font-size: 13px; }
   color: #52525b;
 }
 #main-sidebar .sb-section-header svg {
-  opacity: 0.35;
-}
-
-/* ==================== 扩展侧栏同源（2026-12-01，第九轮·一致性） ====================
- * 「更多」展开的第三栏此前是另一套系统：白底（主栏 #FAFAFA）、14px/450
- * #3F3F46、行 32px、r8、图标与文字同色。与主栏并排时读作两个产品。
- * 收进同一套规格：同底色、行 36/r9、13/500 #27272A、图标 15/#71717A、
- * hover 5%、分组标。 */
-[data-extended-sidebar] {
-  background-color: #fafafa;
-}
-[data-extended-sidebar] .group\/list-item {
-  min-height: 36px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #27272a;
-  transition: background-color .12s cubic-bezier(.16,1,.3,1), color .12s cubic-bezier(.16,1,.3,1);
-}
-[data-extended-sidebar] .group\/list-item:hover {
-  background-color: rgba(16, 16, 18, 0.05);
-  color: #18181b;
-}
-[data-extended-sidebar] .group\/list-item span {
-  font-size: 13px;
-  font-weight: 500;
-  color: inherit;
-}
-[data-extended-sidebar] .group\/list-item svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.8;
-  color: #71717a;
-}
-[data-extended-sidebar] .group\/list-item:hover svg {
-  color: #52525b;
-}
-
-/* 对照度与可读性收口（2026-12-01）：
- * 1) 行箭头 35% 过淡（3x 下几乎不可见）→ 45%，仍属静默态；
- * 2) 分区标 tracking .06em 是给拉丁大写设计的，中文下字间松散 → .04em。 */
-#main-sidebar .sb-row-chevron,
-#main-sidebar .sb-section-header svg {
   opacity: 0.45;
 }
-#main-sidebar .sb-section-label {
-  letter-spacing: 0.04em;
+
+/* ==================== 扩展侧栏同源（2026-12-01 第九轮；12-03 并入全局行系统） ====================
+ * 「更多」展开的扩展栏行规格（行高/字/图标/hover）已由上方「propel 列表行
+ * 系统」全局块统一承担，不再单列一套；此处只保留纯容器表面差异。 */
+[data-extended-sidebar] {
+  background-color: #fafafa;
 }

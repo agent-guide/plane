@@ -208,7 +208,7 @@ export function SidebarDraggableRow({
       <div
         className={cn(
           /* 几何统一规格：34px 节奏、r9、10px 内距（项目/团队行共用） */
-          "group/draggable-row relative flex w-full min-h-[34px] items-center rounded-[9px] px-[10px] text-primary hover:bg-layer-transparent-hover",
+          "group/draggable-row relative flex min-h-[34px] w-full items-center rounded-[9px] px-[10px] text-primary hover:bg-layer-transparent-hover",
           highlight && (highlightClassName ?? "bg-layer-transparent-active")
         )}
       >
@@ -237,7 +237,9 @@ export function SidebarDraggableRow({
               size="sm"
               icon={<ChevronRight />}
               onClick={() => setOpen(!isOpen)}
-              className="sb-row-chevron text-placeholder"
+              /* 组件级箭头行为（12-03 收敛）：静默态半透明、行 hover/展开态全显、
+                  120ms 同款缓动——不再依赖 theme 层容器作用域，任何容器渲染本组件都一致 */
+              className="sb-row-chevron text-placeholder opacity-45 transition-opacity duration-[120ms] ease-[cubic-bezier(.16,1,.3,1)] group-hover/draggable-row:opacity-100 has-[svg.rotate-90]:opacity-100"
               iconClassName={cn("transition-transform", { "rotate-90": isOpen })}
               aria-label={t(isOpen ? "agent_teams_sidebar_collapse" : "agent_teams_sidebar_expand")}
             />

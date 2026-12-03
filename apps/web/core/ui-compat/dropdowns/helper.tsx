@@ -61,11 +61,8 @@ export interface ICustomMenuDropdownProps extends IDropdownProps {
   ariaLabel?: string;
 }
 
-export interface ICustomSelectProps extends IDropdownProps {
-  children: React.ReactNode;
-  value: any;
-  onChange: any;
-}
+/* 2026-12-03：CustomSelect（ICustomSelectProps/ICustomSelectItemProps）已删——
+   最后消费方 team-manage-modals 迁 propel ComboboxField，组件统一收口。 */
 
 interface CustomSearchSelectProps {
   footerOption?: React.ReactNode;
@@ -93,12 +90,6 @@ export interface ICustomMenuItemProps {
   children: React.ReactNode;
   disabled?: boolean;
   onClick?: (args?: any) => void;
-  className?: string;
-}
-
-export interface ICustomSelectItemProps {
-  children: React.ReactNode;
-  value: any;
   className?: string;
 }
 

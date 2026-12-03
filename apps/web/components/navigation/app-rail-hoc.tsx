@@ -10,7 +10,6 @@ import { observer } from "mobx-react";
 import { useParams, usePathname } from "next/navigation";
 import { InboxOutline } from "@makeplane/propel/icons";
 import type { AppSidebarItemData } from "@/components/sidebar/sidebar-item";
-import { usePendingApprovals } from "@/services/agent-teams/runtime-swr";
 import { useWorkspaceNotifications } from "@/hooks/store/notifications/use-workspace-notifications";
 
 type WithDockItemsProps = {
@@ -22,10 +21,11 @@ export function withDockItems<P extends WithDockItemsProps>(WrappedComponent: Re
     const { workspaceSlug } = useParams();
     const pathname = usePathname();
     const ws = workspaceSlug?.toString();
-    const { count: pendingApprovals } = usePendingApprovals(workspaceSlug?.toString());
     const { unreadNotificationsCount } = useWorkspaceNotifications();
-    const hasAttention =
-      (pendingApprovals ?? 0) > 0 || (unreadNotificationsCount?.total_unread_notifications_count ?? 0) > 0;
+    /* 2026-12-03：审批待办不再点亮收件箱——待办唯一入口在个人工作台；
+     * 收件箱点回归纯「未读通知」语义（旧顶栏 top-navigation-root 已删，
+     * 轨道是唯一收件箱入口）。 */
+    const hasAttention = (unreadNotificationsCount?.total_unread_notifications_count ?? 0) > 0;
 
     /* 轨道导航组：全部 propel 图标；激活判定按当前路径 */
     const dockItems: (AppSidebarItemData & { shouldRender: boolean })[] = [

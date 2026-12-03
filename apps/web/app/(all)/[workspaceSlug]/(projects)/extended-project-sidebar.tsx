@@ -95,6 +95,7 @@ export const ExtendedProjectSidebar = observer(function ExtendedProjectSidebar()
         title: t("link_copied"),
         message: t("project_link_copied_to_clipboard"),
       });
+      return null;
     });
   };
   return (
@@ -116,7 +117,7 @@ export const ExtendedProjectSidebar = observer(function ExtendedProjectSidebar()
       >
         <div className="sticky top-4 flex w-full flex-col gap-1 px-4">
           <div className="flex items-center justify-between">
-            <span className="py-1.5 text-body-xs-semibold text-tertiary">{t("projects")}</span>
+            <span className="sb-section-label py-1.5">{t("projects")}</span>
             {isAuthorizedUser && (
               <Tooltip label={t("create_project")}>
                 <button
@@ -140,6 +141,9 @@ export const ExtendedProjectSidebar = observer(function ExtendedProjectSidebar()
                 type="text"
                 placeholder={t("search")}
                 value={searchQuery}
+                /* 面板即搜即用：打开即聚焦是本面板的核心交互（遮罩弹出、无其他
+                   可聚焦入口），a11y 例外在此显式豁免 */
+                // eslint-disable-next-line jsx-a11y/no-autofocus
                 autoFocus
                 onChange={(e) => setSearchQuery(e.target.value)}
               />

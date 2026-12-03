@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
-import { CustomSelect } from "@/core/ui-compat";
+import { ComboboxField } from "@makeplane/propel/components/combobox-field";
 // services
 // 数据源切换（阶段 2′）：加成员候选改走编排域（agent=agwmngr 目录代理、
 // human=Plane 工作区成员），不再依赖 experts-backend 专家/租户目录
@@ -116,6 +116,9 @@ export function AddMemberModal({
     if (!isOpen) return;
     let ignore = false;
     setSelected("");
+    // 切页签/重开即清空候选：加载失败（如 agwmngr 503）时残留上一页签的
+    // 数据会把人类成员漏进「数字员工」下拉（2026-12-03 修复）
+    setCandidates([]);
     // 后端 role 必填：按类型预填常规默认值，可改（描述性字段，暂无派发
     // 语义耦合——admin 表单同款自由文本）。
     setRole(kind === "agent" ? "worker" : "approver");
@@ -211,48 +214,27 @@ export function AddMemberModal({
           </p>
         ) : null}
         <span className="flex flex-col gap-1.5">
-          <span className="text-caption-sm-medium text-secondary">{t("agent_teams_member_pick_label")}</span>
+          {/* 12-03 迁 propel ComboboxField（标准组件库）：弹层宽度默认跟随
+              触发器（anchor），超长姓名/邮箱由组件内截断承担，替换 ui-compat
+              手搓 CustomSelect 的局部补丁方案 */}
           {loading ? (
             <p className="m-0 py-3 text-center text-body-sm-regular text-tertiary">{t("agent_teams_inbox_loading")}</p>
           ) : (
-            <CustomSelect
-              value={selected}
-              onChange={(value: string) => setSelected(value)}
-              label={
-                <div className="flex h-full items-center gap-1">
-                  {selected ? (
-                    (candidates.find((candidate) => candidate.id === selected)?.name ?? selected)
-                  ) : (
-                    <span className="flex-grow truncate text-left text-placeholder">
-                      {t("agent_teams_member_pick_placeholder")}
-                    </span>
-                  )}
-                </div>
-              }
-              placement="bottom-start"
-              className="h-8"
-              buttonClassName="h-8"
-              noChevron
-            >
-              {candidates.length === 0 ? (
-                <CustomSelect.Option key="__empty" value="">
-                  <span className="text-caption-sm-regular text-tertiary">
-                    {kind === "agent" ? t("agent_teams_member_no_experts") : t("agent_teams_member_no_humans")}
-                  </span>
-                </CustomSelect.Option>
-              ) : (
-                candidates.map((candidate) => (
-                  <CustomSelect.Option key={candidate.id} value={candidate.id}>
-                    <div className="flex items-center gap-2">
-                      <span className="truncate">{candidate.name}</span>
-                      {candidate.hint ? (
-                        <span className="ml-auto truncate text-caption-sm-regular text-tertiary">{candidate.hint}</span>
-                      ) : null}
-                    </div>
-                  </CustomSelect.Option>
-                ))
-              )}
-            </CustomSelect>
+            <div className="w-full">
+              <ComboboxField
+                label={t("agent_teams_member_pick_label")}
+                placeholder={t("agent_teams_member_pick_placeholder")}
+                variant="secondary"
+                size="md"
+                items={candidates}
+                value={selected || null}
+                onValueChange={(value) => setSelected(value ?? "")}
+                getItemValue={(candidate) => candidate.id}
+                getItemLabel={(candidate) => candidate.name}
+                getItemProps={(candidate) => (candidate.hint ? { trailing: candidate.hint } : {})}
+                empty={kind === "agent" ? t("agent_teams_member_no_experts") : t("agent_teams_member_no_humans")}
+              />
+            </div>
           )}
         </span>
         <label className="flex flex-col gap-1.5">
