@@ -21,13 +21,14 @@
 /* 注意：token 覆盖必须「无层」（unlayered）——propel 的 :root token 是无层样式，
  * 放 @layer base 里会被整层压掉（2026-11-30 实测：oklch 值一直未生效的根因）。 */
 
-/* 字阶三档制（12-01 参照定案，button.css 口径）：caption 12 / 正文 14 / 标题 16。
- * propel 的 --text-13 中间档是上游密度遗产，参照系无此档——重映射为 14，全部
- * body-xs 消费者（列表行/菜单/中小按钮/pill）升到正文档。
+/* 字阶（12-04 回退定案）：--text-13 恢复上游默认 13px——12-01 曾按 button.css
+ * 参照三档制（12/14/16）重映射为 14，但概念稿标题体系（行/卡标题 13、列头 12）
+ * 一直围绕 13 设计，此后每处标题都要 CSS 硬编码 13px 打补丁、双重来源积累
+ * （看板卡 14 vs 列表行 13 走查实证）。回退后 body-xs 消费者（列表行/菜单/
+ * 中小按钮/pill）回落 13，与上游、概念稿、标题体系自然对齐。
  * :root:root 双特异性（0,2,0）同时压过 propel 的 :root（0,1,0）与
  * html[data-theme] 主题块（0,1,1），与加载顺序无关。 */
 :root:root {
-  --text-13: 0.875rem;
   --control-height-lg: 2.25rem; /* 12-01 两档制定案：交互件 36（按钮/菜单/导航）；输入件 40（2xl）另档 */
 }
 html[data-theme*="light"],
@@ -438,11 +439,9 @@ html:not([data-theme]) button.bg-layer-3 {
   color: rgba(0, 0, 0, 0.3);
   font-weight: 400;
 }
-/* 概念稿标题：13px/500 两行截断 */
+/* 概念稿标题：13px/500 两行截断（12-04 --text-13 回退 13px 后，text-13 类即权威，
+ * 无需 font-size 补丁） */
 .kanban-card-title {
-  /* 12-04 对齐：显式 13px——--text-13 已重映射为 14，列表标题 .list-issue-title
-     硬编码 13px，看板卡此前隐性吃到 14，同一规格两种字号（走查实证） */
-  font-size: 13px;
   line-height: 1.5;
   letter-spacing: -0.004em;
   display: -webkit-box;
@@ -550,7 +549,7 @@ html:not([data-theme]) button.bg-layer-3 {
   color: #71717a;
 }
 .list-issue-title {
-  font-size: 13px;
+  /* 字号由 JSX 的 text-13 承担（12-04 回退后即 13px），此处只管字重/行高 */
   font-weight: 500;
   line-height: 18px;
   letter-spacing: -0.004em;
@@ -791,7 +790,7 @@ html:not([data-theme]) {
 /* ============ 主钮工艺（12-01 对齐 image27 参照：几乎扁平） ============
  * 参照要点：微渐变（2-3% 明度差）保留；去内高光/双层浮影/hover 位移——
  * 「几乎扁平」，hover 只压深 150ms，不位移不缩放。全局命中 bg-accent-primary。 */
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled) {
+button.bg-accent-primary.text-inverse:not([aria-disabled="true"]):not(:disabled) {
   background: linear-gradient(180deg, #2a2a2e, #101012);
   box-shadow: none;
   letter-spacing: 0.01em;
@@ -800,11 +799,11 @@ button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled) {
 }
 /* hover 保持「渐变→渐变」（可插值）：纯色简写会把 background-image 清零，
    渐变↔纯色不可过渡，进出 hover 各闪一帧（2026-12-01 闪烁修复） */
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled):hover {
+button.bg-accent-primary.text-inverse:not([aria-disabled="true"]):not(:disabled):hover {
   background: linear-gradient(180deg, #202024, #0a0a0c);
   box-shadow: none;
 }
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled):active {
+button.bg-accent-primary.text-inverse:not([aria-disabled="true"]):not(:disabled):active {
   background: linear-gradient(180deg, #262629, #101012);
   box-shadow: none;
 }
@@ -907,26 +906,7 @@ html:not([data-theme]) {
   background-color: rgba(16, 16, 18, 0.06);
   color: #101012;
 }
-/* ============ 主钮工艺（12-01 对齐 image27 参照：几乎扁平） ============
- * 参照要点：微渐变（2-3% 明度差）保留；去内高光/双层浮影/hover 位移——
- * 「几乎扁平」，hover 只压深 150ms，不位移不缩放。全局命中 bg-accent-primary。 */
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled) {
-  background: linear-gradient(180deg, #2a2a2e, #101012);
-  box-shadow: none;
-  letter-spacing: 0.01em;
-  font-weight: 500;
-  transition: background 0.15s ease;
-}
-/* hover 保持「渐变→渐变」（可插值）：纯色简写会把 background-image 清零，
-   渐变↔纯色不可过渡，进出 hover 各闪一帧（2026-12-01 闪烁修复） */
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled):hover {
-  background: linear-gradient(180deg, #202024, #0a0a0c);
-  box-shadow: none;
-}
-button[class*="bg-accent-primary"]:not([aria-disabled="true"]):not(:disabled):active {
-  background: linear-gradient(180deg, #262629, #101012);
-  box-shadow: none;
-}
+/* 12-04：重复的主钮工艺块已并入上方唯一块（并行改动致重复） */
 
 /* ==================== 排印与细节（自 feature/ui-refresh 9b55715 移植，2026-11-30 找回） ====================
  * 这批细节在 token 重构时曾丢失，为「文字效果不一样」的另一半原因。 */
