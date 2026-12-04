@@ -362,10 +362,23 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     from .models import BusinessApproval
     if execution.business_status in TERMINAL_STATUSES:
         raise TeamDomainError(409, "EXECUTION_ALREADY_TERMINAL", "Execution already terminal")
-    execution.business_status = "cancelled"
-    execution.completed_at = dj_tz.now()
-    execution.transition_version += 1
-    execution.save(update_fields=["business_status", "completed_at", "transition_version", "updated_at"])
+    # 12-04 并发收口：取消与主转移同款乐观锁 CAS——此前是无条件 save()，
+    # 与引擎终态并发时会盲覆盖（completed 被改成 cancelled 的丢更新窗口）。
+    _now = dj_tz.now()
+    updated = WorkItemExecution.objects.filter(
+        id=execution.id,
+        transition_version=execution.transition_version,  # 版本双条件
+        business_status=execution.business_status,
+    ).update(
+        business_status="cancelled",
+        completed_at=_now,
+        transition_version=F("transition_version") + 1,
+        updated_at=_now,
+    )
+    if updated != 1:
+        raise TeamDomainError(409, "EXECUTION_CANCEL_CONFLICT",
+                              "Execution state changed concurrently during cancel")
+    execution.refresh_from_db()
     # 状态投影（2026-11-05 修）：取消也要打标——漏掉会让卡停在取消前的状态
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
     from .issue_state_sync import sync_issue_state
