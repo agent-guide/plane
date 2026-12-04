@@ -20,6 +20,7 @@ from typing import Any
 import time
 import urllib.error
 import urllib.request
+from plane.errors import RUNTIME_ERROR_CODES, CodedError  # noqa: E402
 
 # 本地出站（Plane 内部端点/agwmngr）绕过系统代理（macOS Clash 拦截 127.0.0.1）
 _local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -169,13 +170,13 @@ def airflow_client_from_env() -> AirflowClient:
         return _cached_airflow_client
     base = os.environ.get("ORCHESTRATION_AIRFLOW_BASE_URL", "")
     if not base:
-        raise RuntimeError("ORCHESTRATION_AIRFLOW_BASE_URL not configured")
+        raise CodedError("engine_unconfigured", "ORCHESTRATION_AIRFLOW_BASE_URL not configured")
     # 优先长期凭证（自动续签）；无凭证时回退静态 token（过渡配置）
     username = os.environ.get("ORCHESTRATION_AIRFLOW_USERNAME", "")
     password = os.environ.get("ORCHESTRATION_AIRFLOW_PASSWORD", "")
     token = os.environ.get("ORCHESTRATION_AIRFLOW_TOKEN", "")
     if not username and not token:
-        raise RuntimeError("ORCHESTRATION_AIRFLOW_USERNAME/PASSWORD or TOKEN not configured")
+        raise CodedError("engine_unconfigured", "ORCHESTRATION_AIRFLOW_USERNAME/PASSWORD or TOKEN not configured")
     _cached_airflow_client = AirflowClient(base, token, username=username, password=password)
     return _cached_airflow_client
 
@@ -211,7 +212,7 @@ def _open_internal(req, *, timeout: float = 30):
             detail = exc.read().decode(errors="replace")[:300]
         except OSError:
             detail = ""
-        raise RuntimeError(f"internal {req.full_url} rejected: HTTP {exc.code} {detail}") from exc
+        raise CodedError("internal_call_failed", f"internal {req.full_url} rejected: HTTP {exc.code} {detail}") from exc
 
 
 def _post_internal_event(event: dict) -> dict:
@@ -269,7 +270,7 @@ def _agwmngr_context(workspace_id: str | None = None) -> tuple[str, dict]:
     from .platform_connections import resolve_connection
     conn = resolve_connection(workspace_id)
     if conn is None:
-        raise RuntimeError("执行平台租户未配置（ORCHESTRATION_CONNECTIONS / AGWMNGR_* env）")
+        raise CodedError("connection_unconfigured", "执行平台租户未配置（ORCHESTRATION_CONNECTIONS / AGWMNGR_* env）")
     return (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}",
             {"Authorization": f"Bearer {conn.token}", "Content-Type": "application/json"})
 
@@ -292,14 +293,8 @@ def _agwmngr_base(workspace_id: str | None = None) -> str:
 _RUNTIME_CACHE: dict[tuple[str, str], str] = {}
 
 
-AGENT_ERROR_CODES = {
-    "rate_limit",
-    "timeout",
-    "empty_reply",
-    "not_deployed",
-    "configuration_error",
-    "agent_error",
-}
+# 运行时错误码唯一事实源 = plane/errors 注册表（文本反推已废除，A.6-5）
+AGENT_ERROR_CODES = RUNTIME_ERROR_CODES
 
 
 class AgentTurnError(RuntimeError):
@@ -397,7 +392,6 @@ def _normalize_agent_error(exc: BaseException) -> dict:
     """
     text = str(exc)
     if isinstance(exc, AgentTurnError):
-        _upstream_broke = False
         code = exc.code if exc.code in AGENT_ERROR_CODES else "agent_error"
         # detail 人话优先（D1 口径 11-16）：上游结构化错误的 message；
         # 非结构化/缺失时回退整句。曾误经 _error_detail（只认 message 键）
@@ -410,21 +404,6 @@ def _normalize_agent_error(exc: BaseException) -> dict:
         else:
             detail_text = text
         detail_text = (detail_text.strip() or text)[:800]
-        # 上游 429 被网关归一化成 turn_failed/agent_error，detail 仍带
-        # "429"/"rate_limit" 痕迹——兜底识别，让人话落到 rate_limit（11-18）。
-        if code == "agent_error":
-            lower_detail = detail_text.lower()
-            if "429" in lower_detail or ("rate" in lower_detail and "limit" in lower_detail):
-                code = "rate_limit"
-            # 上游断流/超时第三类（11-25 出口报关单-邮箱实证）：网关读流
-            # 「context deadline exceeded」/「Client.Timeout」/502 等特征
-            # → timeout 码 + 固定人话——用户可自行判断「稍后重试」而非
-            # 找管理员（此前落 agent_error + 空 detail，只剩笼统文案）
-            elif ("context deadline exceeded" in lower_detail
-                  or "client.timeout" in lower_detail
-                  or ("stream" in lower_detail and ("chunk" in lower_detail or "reset" in lower_detail))):
-                code = "timeout"
-                _upstream_broke = True
         # rate_limit 的 detail 提取具体人话 message（如「已达到 5 小时上限…
         # 重置」）；提取不到留空，前端回退 code 映射的通用文案。
         if code == "rate_limit":
@@ -436,46 +415,25 @@ def _normalize_agent_error(exc: BaseException) -> dict:
         # 保留它反让英文原始串漏到气泡（11-19 实证回退）。
         elif code == "agent_error":
             detail_text = _extract_node_error(detail_text) or ""
-        # 上游断流超时（11-25）：detail 换固定人话（原始文本是网关英文
-        # 技术串，透出即泄漏技术噪声），用户可据此自行判断稍后重试
-        if code == "timeout" and _upstream_broke:
-            detail_text = "模型服务响应中断（上游不稳定），稍后重试通常可恢复"
         return {"code": code, "detail": detail_text}
 
+    # 非 AgentTurnError：唯一认结构化——上游网关错误契约（JSON {error_type,
+    # message}，agwmngr ApiError.errorType 实证）。文本反推（"429" in lower
+    # 之类字符串匹配猜码）已于错误面设计 A.6-5 废除：上游归一化职责在网关侧，
+    # 网关漏归一是网关的 bug，在网关修，不在消费端猜。
     try:
         payload = json.loads(text)
     except (json.JSONDecodeError, TypeError, ValueError):
         payload = None
-
-    lower = text.lower()
-    upstream_type = ""
     if isinstance(payload, dict):
         upstream_type = str(payload.get("error_type", "")).lower()
+        if upstream_type in AGENT_ERROR_CODES:
+            if upstream_type == "rate_limit":
+                return {"code": "rate_limit",
+                        "detail": _extract_upstream_message(_error_detail(payload, text)) or ""}
+            return {"code": upstream_type, "detail": _error_detail(payload, text)}
 
-    if upstream_type in {"rate_limit", "rate_limited"}:
-        return {"code": "rate_limit", "detail": _extract_upstream_message(_error_detail(payload, text)) or ""}
-    if upstream_type == "timeout":
-        return {"code": "timeout", "detail": _error_detail(payload, text)}
-    if upstream_type == "empty_reply":
-        return {"code": "empty_reply", "detail": _error_detail(payload, text)}
-    if upstream_type == "not_deployed":
-        return {"code": "not_deployed", "detail": _error_detail(payload, text)}
-    if upstream_type == "configuration_error":
-        return {"code": "configuration_error", "detail": _error_detail(payload, text)}
-
-    # 兼容旧 raise RuntimeError/HTTP 文本链路，直到上游全面带结构化错误。
-    if "429" in lower or ("rate" in lower and ("limit" in lower or "quota" in lower)):
-        return {"code": "rate_limit", "detail": _extract_upstream_message(_error_detail(payload, text)) or ""}
-    if "idle timeout" in lower or "total timeout" in lower:
-        return {"code": "timeout", "detail": _error_detail(payload, text)}
-    if "empty" in lower and ("reply" in lower or "output" in lower or "stream" in lower):
-        return {"code": "empty_reply", "detail": _error_detail(payload, text)}
-    if "no deployment" in lower or "not deployed" in lower or "agent_not_found" in lower:
-        return {"code": "not_deployed", "detail": _error_detail(payload, text)}
-    if "node has no agent reference" in lower or "cannot resolve runtime type" in lower:
-        return {"code": "configuration_error", "detail": _error_detail(payload, text)}
-
-    return {"code": "agent_error", "detail": _error_detail(payload, text)}
+    return {"code": "agent_error", "detail": (text[:800] if payload is None else _error_detail(payload, text))}
 
 
 def _narrate_discipline() -> str:
@@ -616,7 +574,8 @@ def _resolve_runtime_type(call, agent_definition_id: str, deployment: dict) -> s
     runtime = snapshot.get("runtime") or {}
     runtime_type = str(runtime.get("type") or "").lower()
     if runtime_type not in ("builtin", "acp"):
-        raise RuntimeError(
+        raise AgentTurnError(
+            "configuration_error",
             f"cannot resolve runtime type for deployment {deployment.get('id')} "
             f"(release {release_id or 'N/A'}): {runtime_type or 'missing'}")
     _RUNTIME_CACHE[cache_key] = runtime_type
@@ -679,7 +638,7 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                 detail = exc.read().decode(errors="replace")[:300]
             except OSError:
                 detail = ""
-            raise RuntimeError(f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
+            raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
 
     # ① 解析部署：agent 定义 → active 部署里版本号最大的（appliedReleaseNumber）。
     deployments = call_checked("GET", "/deployments")
@@ -1153,7 +1112,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     definition = frozen_definition(execution)
     node = next((n for n in (definition.get("nodes") or []) if n.get("key") == node_key), None)
     if node is None or not node.get("expertId"):
-        raise RuntimeError(f"node {node_key} has no agent reference")
+        raise AgentTurnError("configuration_error", f"node {node_key} has no agent reference")
     # 执行输入注入（等价旧 _prompt）：任务标题/描述 + 前置节点输出
     from .execution_context import (
         build_node_prompt, build_condition_prompt, condition_branch_labels,
@@ -1296,7 +1255,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                 _internal_node_call("POST", f"/api/internal/workflow-runs/{execution.engine_run_ref or execution.id}"
                                     f"/nodes/{node_key}/fail/",
                                     {"result": {"error": f"condition reply matches no branch: {reply[:200]}"}})
-                raise RuntimeError(f"condition node {node_key} reply matches no branch")
+                raise AgentTurnError("branch_unmatched", f"condition node {node_key} reply matches no branch")
             result["chosenBranch"] = chosen
             choices = dict(NodeRuntimeRecord.objects.filter(
                 execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,

@@ -139,7 +139,7 @@ class BindingEndpointTests(TestCase):
         # 第二次绑定 → 409 IMMUTABLE（终身一次）
         r2 = self._put("default")
         self.assertEqual(r2.status_code, 409)
-        self.assertEqual(r2.json()["code"], "BINDING_IMMUTABLE")
+        self.assertEqual(r2.json()["code"], "binding_immutable")
 
     def test_unknown_key_rejected(self):
         self.assertEqual(self._put("nope").status_code, 400)
@@ -150,4 +150,4 @@ class BindingEndpointTests(TestCase):
         AgentTeam.objects.create(workspace=self.ws, name="t", created_by=self.user)
         r = self._put("alt")
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["code"], "BINDING_LOCKED_BY_TEAMS")
+        self.assertEqual(r.json()["code"], "binding_locked_by_teams")

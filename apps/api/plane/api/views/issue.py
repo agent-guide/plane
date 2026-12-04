@@ -42,6 +42,7 @@ from drf_spectacular.utils import (
 )
 
 # Module imports
+from plane.errors import error_payload
 from plane.api.serializers import (
     IssueAttachmentSerializer,
     IssueActivitySerializer,
@@ -851,11 +852,7 @@ class IssueDetailAPIEndpoint(BaseAPIView):
             if WorkItemExecution.objects.filter(
                     issue_id=issue.id).exclude(
                     business_status__in=list(TERMINAL_STATUSES)).exists():
-                return Response(
-                    {"error": "This work item is being executed by a team workflow; "
-                              "its state is maintained by the workflow. Cancel the execution first.",
-                     "code": "EXECUTION_STATE_LOCKED"},
-                    status=status.HTTP_409_CONFLICT)
+                return Response(error_payload("execution_state_locked"), status=409)
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
         serializer = IssueSerializer(
             issue,

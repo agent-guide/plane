@@ -19,30 +19,39 @@ NODE_KEY = "agent_1_0"
 
 
 class UpstreamTimeoutNormalizationTests(TestCase):
-    """上游断流/超时 → timeout 码 + 人话 detail。"""
+    """错误码契约（错误面设计 A.6-5，2026-12-04 文本反推废除后）：
 
-    def _turn_exc(self, message: str) -> AgentTurnError:
-        payload = {"error_type": "turn_failed", "message": message}
-        return AgentTurnError("turn_failed", f"agent turn error: {payload}", detail=payload)
+    - 结构化 error_type=timeout（网关归一化职责）→ timeout 码
+    - 上游 JSON 契约 {error_type} 直映射
+    - 纯文本异常（无结构化）→ agent_error 兜底——文本嗅探（"context deadline
+      exceeded" in lower 猜码）已废除，网关漏归一化在网关修，不在消费端猜
+    """
 
-    def test_stream_chunk_timeout_maps_to_timeout_with_human_detail(self):
-        exc = self._turn_exc(
-            "receive stream chunk: failed to receive stream chunk: "
-            "context deadline exceeded (Client.Timeout or context cancellation while reading body)")
-        normalized = _normalize_agent_error(exc)
-        self.assertEqual(normalized["code"], "timeout")
-        self.assertIn("模型服务响应中断", normalized["detail"])
-
-    def test_awaiting_headers_timeout_maps_to_timeout(self):
-        exc = self._turn_exc(
-            'Post "https://api.example.com/v1/chat/completions": '
-            "context deadline exceeded (Client.Timeout exceeded while awaiting headers)")
+    def test_structured_timeout_maps_to_timeout(self):
+        exc = AgentTurnError(
+            "timeout",
+            "agent turn error: context deadline exceeded while reading body")
         self.assertEqual(_normalize_agent_error(exc)["code"], "timeout")
 
-    def test_plain_turn_error_stays_agent_error(self):
-        exc = self._turn_exc("something unrelated went wrong")
-        normalized = _normalize_agent_error(exc)
-        self.assertEqual(normalized["code"], "agent_error")
+    def test_unstructured_code_falls_back_to_agent_error(self):
+        # 网关只给了笼统 turn_failed 码 + 超时样文本：不再嗅探文本改判 timeout
+        exc = AgentTurnError(
+            "turn_failed",
+            "agent turn error: context deadline exceeded (Client.Timeout)",
+            detail={"error_type": "turn_failed",
+                    "message": "context deadline exceeded (Client.Timeout)"})
+        self.assertEqual(_normalize_agent_error(exc)["code"], "agent_error")
+
+    def test_upstream_json_error_type_contract(self):
+        class _FakeExc(Exception):
+            def __str__(self):
+                return '{"error_type": "timeout", "message": "upstream timed out"}'
+        self.assertEqual(_normalize_agent_error(_FakeExc())["code"], "timeout")
+
+    def test_plain_text_exception_stays_agent_error(self):
+        self.assertEqual(
+            _normalize_agent_error(RuntimeError("no deployment for agent x"))["code"],
+            "agent_error")
 
 
 class RetryExhaustedMergeTests(StartExecutionTestBase):

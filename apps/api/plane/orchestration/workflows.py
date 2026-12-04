@@ -25,20 +25,20 @@ def _digest(definition: dict) -> str:
 
 def create_workflow(*, project, user_id, name: str, description: str = "", engine_kind: str = "airflow") -> WorkflowDefinition:
     if not (name or "").strip():
-        raise TeamDomainError(400, "WORKFLOW_NAME_REQUIRED", "Workflow name is required")
+        raise TeamDomainError("workflow_name_required", "Workflow name is required")
     try:
         return WorkflowDefinition.objects.create(
             project=project, created_by_id=user_id, name=name.strip(), description=description, engine_kind=engine_kind,
         )
     except Exception as e:
         if "uniq_workflow_name" in str(e):
-            raise TeamDomainError(409, "WORKFLOW_NAME_CONFLICT", "Workflow name already exists in this project")
+            raise TeamDomainError("workflow_name_conflict", "Workflow name already exists in this project")
         raise
 
 
 def update_draft(*, workflow: WorkflowDefinition, user_id, draft: dict) -> WorkflowDefinition:
     if not isinstance(draft, dict):
-        raise TeamDomainError(400, "WORKFLOW_DEFINITION_INVALID", "Draft must be a JSON object")
+        raise TeamDomainError("workflow_definition_invalid", "Draft must be a JSON object")
     workflow.draft = draft
     workflow.save(update_fields=["draft", "updated_at"])
     return workflow
@@ -52,7 +52,7 @@ def save_draft_version(*, workflow: WorkflowDefinition, user_id) -> WorkflowVers
     """
     from .graph_compiler import compile_graph
     if not workflow.draft:
-        raise TeamDomainError(400, "WORKFLOW_DRAFT_EMPTY", "Workflow draft is empty")
+        raise TeamDomainError("workflow_draft_empty", "Workflow draft is empty")
     definition = compile_graph(workflow.draft)
     digest = _digest(definition)
     latest = workflow.versions.order_by("-version").first()
@@ -77,19 +77,17 @@ def start_publish(*, workflow: WorkflowDefinition, user_id,
         status__in=[WorkflowVersion.Status.DRAFT, WorkflowVersion.Status.PUBLISHING, WorkflowVersion.Status.FAILED]
     ).order_by("-version").first()
     if draft_version is None:
-        raise TeamDomainError(409, "WORKFLOW_DRAFT_NOT_FOUND", "A draft version is required before publication")
+        raise TeamDomainError("workflow_draft_not_found", "A draft version is required before publication")
     # 成员收敛 §3.1（通用 Agent 取缔）：AI/条件节点的执行者必选——
     # 现状 worker 对空 expertId 直接报 no agent reference，发布期拦截属修复校验洞
     for node in ((draft_version.definition or {}).get("nodes") or []):
         if node.get("type") in ("ai", "condition") and not (node.get("expertId") or "").strip():
-            raise TeamDomainError(
-                400, "WORKFLOW_AGENT_REQUIRED",
-                f"Node '{node.get('name') or node.get('key')}' requires an assigned team agent")
+            raise TeamDomainError("workflow_agent_required", f"Node '{node.get('name') or node.get('key')}' requires an assigned team agent")
     if capability_validator is not None:
         try:
             capability_validator(draft_version.definition)
         except ValueError as exc:
-            raise TeamDomainError(400, "WORKFLOW_DEFINITION_INVALID", str(exc))
+            raise TeamDomainError("workflow_definition_invalid", str(exc))
     draft_version.status = WorkflowVersion.Status.PUBLISHING
     draft_version.save(update_fields=["status", "updated_at"])
     return draft_version
@@ -98,7 +96,7 @@ def start_publish(*, workflow: WorkflowDefinition, user_id,
 def finish_publish(*, version: WorkflowVersion, engine_deploy_ref: dict) -> WorkflowVersion:
     """worker 上传/轮询成功后回写：published + 引擎部署映射（只增不改）。"""
     if version.status != WorkflowVersion.Status.PUBLISHING:
-        raise TeamDomainError(409, "WORKFLOW_PUBLISH_STATE_CONFLICT", "Version is not publishing")
+        raise TeamDomainError("workflow_publish_state_conflict", "Version is not publishing")
     with transaction.atomic():
         version.status = WorkflowVersion.Status.PUBLISHED
         version.engine_deploy_ref = engine_deploy_ref
@@ -110,7 +108,7 @@ def finish_publish(*, version: WorkflowVersion, engine_deploy_ref: dict) -> Work
 
 def fail_publish(*, version: WorkflowVersion) -> WorkflowVersion:
     if version.status != WorkflowVersion.Status.PUBLISHING:
-        raise TeamDomainError(409, "WORKFLOW_PUBLISH_STATE_CONFLICT", "Version is not publishing")
+        raise TeamDomainError("workflow_publish_state_conflict", "Version is not publishing")
     version.status = WorkflowVersion.Status.FAILED
     version.save(update_fields=["status", "updated_at"])
     return version
@@ -120,4 +118,4 @@ def require_published_immutable(*, version: WorkflowVersion) -> None:
     """published 版本不可变守卫（绑定/执行引用前的防线）。"""
     if version.status == WorkflowVersion.Status.PUBLISHED and not version.engine_deploy_ref.get("mutable", False):
         return  # 已发布且不可变 → 合法（本守卫用于拦截写入路径，读路径直接过）
-    raise TeamDomainError(409, "WORKFLOW_VERSION_IMMUTABLE", "Published versions are immutable")
+    raise TeamDomainError("workflow_version_immutable", "Published versions are immutable")

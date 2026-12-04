@@ -19,6 +19,7 @@ import json
 import urllib.error
 import urllib.request
 
+from plane.errors import CodedError
 from .worker import (
     AgentTurnError, _agwmngr_base, _agwmngr_headers, _local_opener, _cancel_agent_turn,
     _resolve_runtime_type,
@@ -324,7 +325,7 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
                 detail = exc.read().decode(errors="replace")[:300]
             except OSError:
                 detail = ""
-            raise RuntimeError(f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
+            raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
 
     deployments = call_checked("GET", "/deployments")
     items = deployments.get("items") if isinstance(deployments, dict) else deployments

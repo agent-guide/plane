@@ -440,6 +440,9 @@ html:not([data-theme]) button.bg-layer-3 {
 }
 /* 概念稿标题：13px/500 两行截断 */
 .kanban-card-title {
+  /* 12-04 对齐：显式 13px——--text-13 已重映射为 14，列表标题 .list-issue-title
+     硬编码 13px，看板卡此前隐性吃到 14，同一规格两种字号（走查实证） */
+  font-size: 13px;
   line-height: 1.5;
   letter-spacing: -0.004em;
   display: -webkit-box;

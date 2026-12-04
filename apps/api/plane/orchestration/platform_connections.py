@@ -16,6 +16,7 @@
 import json
 import os
 import threading
+from plane.errors import CodedError
 from dataclasses import dataclass
 
 
@@ -128,7 +129,7 @@ def resolve_connection(workspace_id: str | None) -> PlatformConnection | None:
                 return conn
             # 绑定的 key 已从清单移除（运维删了连接）：显式报缺而非静默落默认，
             # 静默换租户正是本设计要防的事故
-            raise RuntimeError(
+            raise CodedError("connection_unconfigured", 
                 f"workspace {workspace_id} 绑定的执行平台连接 '{binding}' 已不在部署清单中"
                 "（ORCHESTRATION_CONNECTIONS）——请恢复该连接或联系管理员")
     return default_connection()

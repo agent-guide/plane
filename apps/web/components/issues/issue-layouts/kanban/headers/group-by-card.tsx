@@ -135,11 +135,12 @@ export const HeaderGroupByCard = observer(function HeaderGroupByCard(props: IHea
           {icon ? icon : <CircleOutline width={14} height={14} />}
         </div>
 
-        <div className="relative flex w-full flex-row items-baseline gap-1 overflow-hidden">
-          <div className="line-clamp-1 inline-block truncate overflow-hidden text-13 font-semibold tracking-[-0.008em] text-primary">
+        <div className="relative flex w-full min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+          {/* 列头 = 泳道锚（ui-overhaul-plan §5.2，12-04 拍板 600）：13/600 墨字 + 计数灰底胶囊 */}
+          <div className="line-clamp-1 inline-block truncate overflow-hidden text-[12px] font-semibold tracking-[0.002em] text-primary">
             {title}
           </div>
-          <div className="ml-1.5 flex-shrink-0 text-12 font-medium text-[#71717a]">
+          <div className="ml-0.5 flex-shrink-0 rounded-full bg-[var(--bg-surface-3)] px-1.5 py-px text-[11px] font-medium tabular-nums text-tertiary">
             {count || 0}
           </div>
         </div>

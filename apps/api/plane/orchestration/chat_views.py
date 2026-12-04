@@ -23,6 +23,7 @@ from django.utils import timezone as dj_tz
 from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
+from plane.errors import error_payload
 from .permissions import OrchestrationBaseView, WS_MEMBER, WS_ADMIN
 
 from .models import AgentConversation, AgentMessage, AgentTeam
@@ -30,7 +31,9 @@ from .services import TeamDomainError
 
 
 def _error_response(exc: TeamDomainError):
-    return Response({"error": exc.message, "code": exc.code}, status=exc.status)
+    """统一错误出口（与 orchestration.views 同款）：信封经 errors.error_payload。"""
+    from plane.errors import error_payload
+    return Response(error_payload(exc.code, exc.message), status=exc.status)
 
 
 def _unread_flag(c: AgentConversation) -> bool:
@@ -160,12 +163,11 @@ class ConversationsEndpoint(OrchestrationBaseView):
         team = AgentTeam.objects.filter(
             workspace__slug=slug, id=request.data.get("teamId")).first()
         if team is None:
-            return Response({"error": "team not found", "code": "TEAM_NOT_FOUND"}, status=404)
+            return Response(error_payload("team_not_found", "team not found"), status=404)
         member = team.members.filter(
             id=request.data.get("agentMemberId"), kind="agent", enabled=True).first()
         if member is None:
-            return Response({"error": "agent member not found or not enabled",
-                             "code": "MEMBER_NOT_FOUND"}, status=404)
+            return Response(error_payload("member_not_found", "agent member not found or not enabled"), status=404)
         # 单会话模型（Slack DM/微信同构，2026-11-17 定案）：同一（团队,成员,
         # 发起人）活跃会话唯一——重复发起幂等返回已有；删除会话后可再开新的
         existing = AgentConversation.objects.filter(
@@ -256,8 +258,7 @@ class ConversationMessagesEndpoint(OrchestrationBaseView):
         if client_message_id:
             existing = conv.messages.filter(client_message_id=client_message_id).first()
             if existing:
-                return Response({"error": "duplicate client_message_id", "code": "CLIENT_DUPLICATE"},
-                                status=409)
+                return Response(error_payload("client_duplicate"), status=409)
         user_msg = AgentMessage.objects.create(
             conversation=conv, role=AgentMessage.Role.USER, kind=AgentMessage.Kind.TEXT,
             content={"text": text}, attachments=attachment_ids,
@@ -458,8 +459,7 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
             return Response({"error": "confirm card not found"}, status=404)
         state = (m.content.get("confirm") or {}).get("state")
         if state in ("confirmed", "cancelled"):
-            return Response({"error": f"already {state}", "code": "CONFIRM_SETTLED"},
-                            status=409)
+            return Response(error_payload("confirm_settled", f"already {state}"), status=409)
         action = request.data.get("action")
         if action == "cancel":
             m.content = {**m.content, "confirm": {**m.content["confirm"], "state": "cancelled"}}
@@ -496,11 +496,9 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
         else:
             project = bound.first() if bound.count() == 1 else None
         if project is None and bound.count() > 1:
-            return Response({"error": "团队绑定多个项目，请指定 projectId",
-                             "code": "PROJECT_AMBIGUOUS"}, status=409)
+            return Response(error_payload("project_ambiguous", "团队绑定多个项目，请指定 projectId"), status=409)
         if project is None:
-            return Response({"error": "项目未绑定本团队或未配置流程",
-                             "code": "PROJECT_NOT_BOUND"}, status=409)
+            return Response(error_payload("project_not_bound", "项目未绑定本团队或未配置流程"), status=409)
 
         # 流程版本选择（11-23 单卡覆盖）：用户选的 workflowVersionId > agent
         # workflowHint 匹配该项目的已发布流程 > 绑定的默认版本
@@ -535,7 +533,7 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
                 project=project, status=ProjectTeamBinding.Status.ACTIVE,
                 workflow_version__isnull=False).first()
             if binding is None:
-                return Response({"error": "项目无活跃绑定", "code": "PROJECT_NOT_BOUND"}, status=409)
+                return Response(error_payload("project_not_bound", "项目无活跃绑定"), status=409)
             from . import execution as execution_svc
             try:
                 with suppress_auto_start(), transaction.atomic():
@@ -556,8 +554,11 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
                     code, detail = normalized.get("code"), normalized.get("detail")
                 else:
                     code, detail = getattr(exc, "code", None), str(normalized)
-                return Response({"error": f"按指定流程启动失败：{detail or exc}",
-                                 "code": code or "WORKFLOW_VERSION_INVALID"},
+                # 动态码也必须落在注册表内（错误面契约）；未知码回退 workflow_version_invalid
+                from plane.errors import REGISTRY
+                if code not in REGISTRY:
+                    code = "workflow_version_invalid"
+                return Response(error_payload(code, f"按指定流程启动失败：{detail or exc}"),
                                 status=getattr(exc, "status_code", None) or 400)
         else:
             issue = Issue.objects.create(

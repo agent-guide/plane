@@ -162,9 +162,10 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
         );
         await load();
       } catch (err) {
-        const errText = (err as Error).message ?? "";
+        // 错误面契约：按结构化 code 匹配（不再正则解析消息文本）
+        const code = (err as { code?: string }).code;
         setMessage(
-          /\[WORKFLOW_DRAFT_NOT_FOUND\]|\[WORKFLOW_DRAFT_EMPTY\]/.test(errText)
+          code === "workflow_draft_not_found" || code === "workflow_draft_empty"
             ? t("agent_teams_workflows_publish_no_draft")
             : t("agent_teams_workflows_publish_failed")
         );

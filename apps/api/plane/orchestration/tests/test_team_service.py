@@ -38,7 +38,7 @@ class PermissionMatrixTests(TeamServiceTestBase):
         team = services.create_team(workspace_id=self.workspace.id, user_id=self.admin.id, is_admin=True, name="管理员团队")
         with self.assertRaises(TeamDomainError) as ctx:
             services.update_team(team=team, user_id=self.member.id, is_admin=False, name="改名")
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_FORBIDDEN")
+        self.assertEqual(ctx.exception.code, "agent_team_forbidden")
         with self.assertRaises(TeamDomainError):
             services.add_member(team=team, user_id=self.member.id, is_admin=False, kind="human", role="dev", user_ref=self.member)
 
@@ -51,7 +51,7 @@ class PermissionMatrixTests(TeamServiceTestBase):
         team = services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="待归档")
         with self.assertRaises(TeamDomainError) as ctx:
             services.archive_team(team=team, is_admin=False)
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_ARCHIVE_FORBIDDEN")
+        self.assertEqual(ctx.exception.code, "agent_team_archive_forbidden")
         archived = services.archive_team(team=team, is_admin=True)
         self.assertEqual(archived.status, AgentTeam.Status.ARCHIVED)
 
@@ -63,7 +63,7 @@ class QuotaTests(TeamServiceTestBase):
             services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="t2")
             with self.assertRaises(TeamDomainError) as ctx:
                 services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="t3")
-            self.assertEqual(ctx.exception.code, "AGENT_TEAM_QUOTA_EXCEEDED")
+            self.assertEqual(ctx.exception.code, "agent_team_quota_exceeded")
 
     def test_quota_counts_non_archived_only(self):
         with self.settings(ORCHESTRATION_TEAM_QUOTA=1):
@@ -80,7 +80,7 @@ class QuotaTests(TeamServiceTestBase):
         services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="重名")
         with self.assertRaises(TeamDomainError) as ctx:
             services.create_team(workspace_id=self.workspace.id, user_id=self.admin.id, is_admin=True, name="重名")
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_NAME_CONFLICT")
+        self.assertEqual(ctx.exception.code, "agent_team_name_conflict")
 
 
 class LifecycleGuardTests(TeamServiceTestBase):
@@ -88,7 +88,7 @@ class LifecycleGuardTests(TeamServiceTestBase):
         team = services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="空团队")
         with self.assertRaises(TeamDomainError) as ctx:
             services.activate_team(team=team, user_id=self.member.id, is_admin=False)
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_EMPTY")
+        self.assertEqual(ctx.exception.code, "agent_team_empty")
 
     def test_archived_team_immutable(self):
         team = services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="已归档")
@@ -115,7 +115,7 @@ class MemberGuardTests(TeamServiceTestBase):
         only = team.members.get()
         with self.assertRaises(TeamDomainError) as ctx:
             services.update_member(team=team, member=only, user_id=self.member.id, is_admin=False, enabled=False)
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_EMPTY")
+        self.assertEqual(ctx.exception.code, "agent_team_empty")
 
     def test_last_enabled_member_cannot_be_removed(self):
         team = self._active_team_with_member()
@@ -133,7 +133,7 @@ class MemberGuardTests(TeamServiceTestBase):
         team = self._active_team_with_member()
         with self.assertRaises(TeamDomainError) as ctx:
             services.add_member(team=team, user_id=self.member.id, is_admin=False, kind="human", role="dev2", user_ref=self.other.id)
-        self.assertEqual(ctx.exception.code, "AGENT_TEAM_MEMBER_CONFLICT")
+        self.assertEqual(ctx.exception.code, "agent_team_member_conflict")
 
     def test_agent_member_requires_definition_ref(self):
         team = services.create_team(workspace_id=self.workspace.id, user_id=self.member.id, is_admin=False, name="agent 团队")

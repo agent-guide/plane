@@ -106,11 +106,12 @@ export function WorkflowSwitchModal({
       onSwitched();
       handleClose();
     } catch (err) {
-      const detail = (err as { response?: { data?: { code?: string; message?: string } } })?.response?.data;
-      if (detail?.code === "WORKFLOW_AGENT_NOT_IN_TEAM" || detail?.code === "WORKFLOW_APPROVER_NOT_IN_TEAM") {
-        setErrorKey("agent_teams_wf_roster_mismatch" + (detail.message ? "::detail::" + detail.message : ""));
+      const thrown = err as { code?: string; message?: string };
+      const code = thrown.code;
+      if (code === "workflow_agent_not_in_team" || code === "workflow_approver_not_in_team") {
+        setErrorKey("agent_teams_wf_roster_mismatch" + (thrown.message ? "::detail::" + thrown.message : ""));
       } else {
-        setErrorKey("agent_teams_wf_switch_failed" + (detail?.message ? "::detail::" + detail.message : ""));
+        setErrorKey("agent_teams_wf_switch_failed" + (thrown.message ? "::detail::" + thrown.message : ""));
       }
     } finally {
       setSubmitting(false);

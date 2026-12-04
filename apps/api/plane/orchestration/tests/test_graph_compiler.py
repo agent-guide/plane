@@ -85,53 +85,53 @@ class CompileErrorTests(SimpleTestCase):
         self.assertEqual(c.exception.code, code)
 
     def test_empty(self):
-        self._expect({"nodes": [], "edges": []}, "WORKFLOW_EMPTY")
+        self._expect({"nodes": [], "edges": []}, "workflow_empty")
 
     def test_cycle(self):
         self._expect({
             "nodes": [{"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
             "edges": [{"source": "a", "target": "b"}, {"source": "b", "target": "a"}],
-        }, "WORKFLOW_CYCLE")
+        }, "workflow_cycle")
 
     def test_self_loop(self):
         self._expect({
             "nodes": [{"id": "a", "type": "agent", "data": {}}],
             "edges": [{"source": "a", "target": "a"}],
-        }, "WORKFLOW_CYCLE")
+        }, "workflow_cycle")
 
     def test_unknown_node_type(self):
         self._expect({"nodes": [{"id": "a", "type": "wat", "data": {}}], "edges": []},
-                     "WORKFLOW_NODE_TYPE_UNKNOWN")
+                     "workflow_node_type_unknown")
 
     def test_condition_needs_two_labelled_branches(self):
         one_branch = {
             "nodes": [{"id": "c", "type": "condition", "data": {}}, {"id": "a", "type": "agent", "data": {}}],
             "edges": [{"source": "c", "target": "a", "label": "唯一"}],
         }
-        self._expect(one_branch, "WORKFLOW_GRAPH_INVALID")
+        self._expect(one_branch, "workflow_graph_invalid")
         unlabelled = {
             "nodes": [{"id": "c", "type": "condition", "data": {}},
                       {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
             "edges": [{"source": "c", "target": "a", "label": "x"}, {"source": "c", "target": "b"}],
         }
-        self._expect(unlabelled, "WORKFLOW_GRAPH_INVALID")
+        self._expect(unlabelled, "workflow_graph_invalid")
 
     def test_duplicate_branch_labels(self):
         self._expect({
             "nodes": [{"id": "c", "type": "condition", "data": {}},
                       {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
             "edges": [{"source": "c", "target": "a", "label": "同"}, {"source": "c", "target": "b", "label": "同"}],
-        }, "WORKFLOW_GRAPH_INVALID")
+        }, "workflow_graph_invalid")
 
     def test_bad_timeout_rejected(self):
         self._expect({"nodes": [{"id": "a", "type": "agent",
                                  "data": {"timeoutSeconds": 0}}], "edges": []},
-                     "WORKFLOW_NODE_INVALID")
+                     "workflow_node_invalid")
 
     def test_bad_free_text_rejected(self):
         self._expect({"nodes": [{"id": "h", "type": "human_confirm",
                                  "data": {"freeText": "yes"}}], "edges": []},
-                     "WORKFLOW_NODE_INVALID")
+                     "workflow_node_invalid")
 
 
 class ExecutionContextTests(SimpleTestCase):

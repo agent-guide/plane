@@ -75,7 +75,7 @@ class CancelExecutionTests(ApprovalRejectCancelsTestBase):
         ex.save(update_fields=["business_status"])
         with self.assertRaises(TeamDomainError) as c:
             cancel_execution(execution=ex)
-        self.assertEqual(c.exception.code, "EXECUTION_ALREADY_TERMINAL")
+        self.assertEqual(c.exception.code, "execution_already_terminal")
 
 
 class TimelineNodeNameSnapshotTests(ApprovalRejectCancelsTestBase):
@@ -123,7 +123,7 @@ class ExecutionStateLockTests(ApprovalRejectCancelsTestBase):
             f"/api/workspaces/arws-orch/projects/{self.project.id}/issues/{self.issue.id}/",
             {"state": str(state.id)}, content_type="application/json")
         self.assertEqual(r.status_code, 409, r.content)
-        self.assertEqual(r.json()["code"], "EXECUTION_STATE_LOCKED")
+        self.assertEqual(r.json()["code"], "execution_state_locked")
 
     def test_patch_state_allowed_after_terminal(self):
         from django.test import Client
@@ -170,4 +170,4 @@ class DraftConversionGateTests(ApprovalRejectCancelsTestBase):
             f"/api/workspaces/arws-orch/draft-to-issue/{draft.id}/",
             {}, content_type="application/json")
         self.assertEqual(r.status_code, 409, r.content)
-        self.assertEqual(r.json()["code"], "PROJECT_NOT_BOUND")
+        self.assertEqual(r.json()["code"], "project_not_bound")

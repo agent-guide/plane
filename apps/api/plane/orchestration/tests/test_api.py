@@ -67,7 +67,7 @@ class OrchestrationAPITest(TestCase):
         r = self.client.post(f"/api/workspaces/aws-orch/projects/{self.project.id}/workflows/",
                              {"name": "闸门前置探测"}, content_type="application/json")
         self.assertEqual(r.status_code, 409, r.content)
-        self.assertEqual(r.json()["code"], "PROJECT_NOT_BOUND")
+        self.assertEqual(r.json()["code"], "project_not_bound")
 
         r = self.client.post(f"/api/workspaces/aws-orch/projects/{self.project.id}/team-bindings/",
                              {"teamId": team_id}, content_type="application/json")

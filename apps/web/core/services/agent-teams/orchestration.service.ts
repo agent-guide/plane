@@ -23,14 +23,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     let detail: string = response.statusText;
+    let code: string | undefined;
+    let userAction: string | undefined;
+    let retryable: boolean | undefined;
+    let errorId: string | undefined;
     try {
       const body = await response.json();
       detail = body?.error ?? body?.detail ?? detail;
-      if (body?.code) detail = `${detail} [${body.code}]`;
+      code = body?.code;
+      userAction = body?.userAction;
+      retryable = body?.retryable;
+      errorId = body?.errorId;
     } catch {
       /* keep statusText */
     }
-    throw Object.assign(new Error(detail), { status: response.status });
+    // 错误面契约（error-surfacing-design §3.3）：code 作为结构化属性附带，
+    // 不再拼进 message 文本——消费者按 code 匹配，禁止正则解析消息字符串。
+    throw Object.assign(new Error(detail), {
+      status: response.status, code, userAction, retryable, errorId,
+    });
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -491,9 +502,15 @@ export type AgentErrorCode =
   | "empty_reply"
   | "not_deployed"
   | "configuration_error"
-  | "agent_error";
+  | "agent_error"
+  | "branch_unmatched"
+  | "engine_unconfigured"
+  | "connection_unconfigured";
 
-/** 稳定错误码 → 人话文案 key（会话气泡 + 运行时面板共用，D1 口径）。 */
+/** 稳定错误码 → 人话文案 key（会话气泡 + 运行时面板共用，D1 口径）。
+ * 码的唯一事实源是后端 plane/errors/registry.py（RUNTIME_ERROR_CODES）；
+ * 新增运行时码须同批：注册表 + 此处类型/映射 + 全部语言包 i18n 键
+ * （契约测试 test_error_registry.py 机器化把关）。 */
 export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   rate_limit: "agent_teams_error_rate_limit",
   timeout: "agent_teams_error_timeout",
@@ -501,6 +518,9 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   not_deployed: "agent_teams_error_not_deployed",
   configuration_error: "agent_teams_error_configuration_error",
   agent_error: "agent_teams_error_agent_error",
+  branch_unmatched: "agent_teams_error_branch_unmatched",
+  engine_unconfigured: "agent_teams_error_engine_unconfigured",
+  connection_unconfigured: "agent_teams_error_connection_unconfigured",
 };
 
 /** rate_limit / agent_error 的 detail 由后端提取成具体人话（如「限额…重置」、

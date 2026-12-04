@@ -173,9 +173,9 @@ export function AddMemberModal({
       onAdded();
       handleClose();
     } catch (error) {
-      // orchestration.service 错误形态：message 尾带 [CODE]
-      const message = (error as Error).message ?? "";
-      if (/\[AGENT_TEAM_MEMBER_CONFLICT\]/.test(message)) {
+      // 错误面契约：code 为结构化属性（不再从 message 文本正则解析）
+      const code = (error as { code?: string }).code;
+      if (code === "agent_team_member_conflict") {
         setErrorKey("agent_teams_member_conflict");
       } else if ((error as { status?: number }).status === 404) {
         setErrorKey("agent_teams_member_source_missing");

@@ -28,6 +28,7 @@ from .models import (
     AgentTeam, AgentTeamMember, BusinessApproval, ProjectTeamBinding,
     WorkItemExecution, WorkflowDefinition, WorkflowVersion,
 )
+from plane.errors import error_payload
 from .services import TeamDomainError
 
 User = get_user_model()
@@ -54,7 +55,10 @@ def _visible_project_ids(user, slug):
 
 
 def _error_response(exc: TeamDomainError):
-    return Response({"error": exc.message, "code": exc.code}, status=exc.status)
+    """统一错误出口（错误面设计）：信封经 errors.error_payload——码/动作/可重试
+    查注册表，error_id 供报障定位；手搓 dict 信封一律禁止。"""
+    from plane.errors import error_payload
+    return Response(error_payload(exc.code, exc.message), status=exc.status)
 
 
 def _team_json(team: AgentTeam, with_members: bool = False, user=None, is_admin: bool | None = None,
@@ -375,15 +379,11 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
             return Response({"error": "workspace not found"}, status=404)
         key = str(request.data.get("key") or "").strip()
         if not get_connection(key):
-            return Response({"error": "unknown connection key", "code": "UNKNOWN_CONNECTION"},
-                            status=400)
+            return Response(error_payload("unknown_connection"), status=400)
         if WorkspaceOrchestrationBinding.objects.filter(workspace=ws).exists():
-            return Response({"error": "绑定已存在且终身不可改", "code": "BINDING_IMMUTABLE"},
-                            status=409)
+            return Response(error_payload("binding_immutable"), status=409)
         if AgentTeam.objects.filter(workspace=ws).exists():
-            return Response(
-                {"error": "工作区已存在执行团队，绑定只能在创建工作区时选择",
-                 "code": "BINDING_LOCKED_BY_TEAMS"}, status=409)
+            return Response(error_payload("binding_locked_by_teams"), status=409)
         WorkspaceOrchestrationBinding.objects.create(
             workspace=ws, connection_key=key, created_by=request.user)
         return Response({"key": key}, status=201)
@@ -399,7 +399,7 @@ class TeamAgentCatalogEndpoint(OrchestrationBaseView):
         ws = Workspace.objects.filter(slug=slug).values_list("id", flat=True).first()
         catalog = list_catalog(str(ws) if ws else None)
         if catalog is None:
-            return Response({"error": "agent catalog unavailable", "code": "AGENT_CATALOG_UNAVAILABLE"}, status=503)
+            return Response(error_payload("agent_catalog_unavailable", "agent catalog unavailable"), status=503)
         return Response(catalog)
 
 
@@ -733,8 +733,7 @@ class ProjectWorkflowsEndpoint(OrchestrationBaseView):
         # 成员收敛 §3.2 建流程闸门：先绑团队才能编流程（成员选择以绑定团队为范围）
         if not ProjectTeamBinding.objects.filter(
                 project_id=project_id, status=ProjectTeamBinding.Status.ACTIVE).exists():
-            return Response({"error": "Project has no active team binding. Assign a team before creating workflows.",
-                             "code": "PROJECT_NOT_BOUND"}, status=409)
+            return Response(error_payload("project_not_bound", "Project has no active team binding. Assign a team before creating workflows."), status=409)
         try:
             wf = workflows.create_workflow(
                 project=project, user_id=request.user.id,
@@ -783,8 +782,7 @@ class ProjectWorkflowDetailEndpoint(OrchestrationBaseView):
         referenced = ProjectTeamBinding.objects.filter(
             workflow_version__workflow=wf, status=ProjectTeamBinding.Status.ACTIVE).exists()
         if referenced:
-            return Response({"error": "workflow is bound to a project team",
-                             "code": "WORKFLOW_IN_USE"}, status=409)
+            return Response(error_payload("workflow_in_use"), status=409)
         wf.delete()
         return Response(status=204)
 
@@ -854,13 +852,13 @@ class ProjectBindingsEndpoint(OrchestrationBaseView):
             return Response({"error": "not found"}, status=404)
         team = AgentTeam.objects.filter(workspace__slug=slug, id=request.data.get("teamId")).first()
         if not team:
-            return Response({"error": "team not found", "code": "AGENT_TEAM_NOT_FOUND"}, status=404)
+            return Response(error_payload("agent_team_not_found"), status=404)
         # 两步绑定（成员收敛 §3.1）：workflowVersionId 可省（先绑团队后挂版本）
         version = None
         if request.data.get("workflowVersionId"):
             version = WorkflowVersion.objects.filter(id=request.data.get("workflowVersionId")).first()
             if not version:
-                return Response({"error": "workflow version not found", "code": "WORKFLOW_VERSION_NOT_FOUND"}, status=404)
+                return Response(error_payload("workflow_version_not_found"), status=404)
         try:
             binding = services.bind_project(
                 project=project, team=team, user_id=request.user.id,
@@ -876,10 +874,10 @@ class ProjectBindingsEndpoint(OrchestrationBaseView):
             project__workspace__slug=slug, project_id=project_id,
             status=ProjectTeamBinding.Status.ACTIVE).first()
         if not binding:
-            return Response({"error": "no active binding", "code": "PROJECT_TEAM_BINDING_NOT_FOUND"}, status=404)
+            return Response(error_payload("project_team_binding_not_found"), status=404)
         version = WorkflowVersion.objects.filter(id=request.data.get("workflowVersionId")).first()
         if not version:
-            return Response({"error": "version not found", "code": "WORKFLOW_VERSION_NOT_FOUND"}, status=404)
+            return Response(error_payload("workflow_version_not_found"), status=404)
         try:
             services.upgrade_binding(binding=binding, user_id=request.user.id,
                                      is_admin=_is_workspace_admin(request.user, slug), workflow_version=version)
@@ -967,7 +965,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         if approval.assignee_id is None and not self._user_in_execution_team(request.user.id, approval):
             return Response({"error": "not found"}, status=404)
         if approval.result != BusinessApproval.Result.PENDING:
-            return Response({"error": "already answered", "code": "APPROVAL_ALREADY_SETTLED"}, status=409)
+            return Response(error_payload("approval_already_settled", "already answered"), status=409)
         decision = request.data.get("decision")
         if decision not in ("approved", "rejected"):
             return Response({"error": "decision must be approved/rejected"}, status=400)
@@ -1240,7 +1238,7 @@ class ConnectionsEndpoint(OrchestrationBaseView):
     def post(self, request, slug):
         from . import connections as conn_svc
         if not _is_workspace_admin(request.user, slug):
-            return Response({"error": "需要工作区管理员权限", "code": "CONNECTION_FORBIDDEN"}, status=403)
+            return Response(error_payload("connection_forbidden", "需要工作区管理员权限"), status=403)
         try:
             conn = conn_svc.create_connection(
                 workspace_slug=slug, user_id=request.user.id,
@@ -1264,7 +1262,7 @@ class ConnectionDetailEndpoint(OrchestrationBaseView):
     def patch(self, request, slug, conn_id):
         from . import connections as conn_svc
         if not _is_workspace_admin(request.user, slug):
-            return Response({"error": "需要工作区管理员权限", "code": "CONNECTION_FORBIDDEN"}, status=403)
+            return Response(error_payload("connection_forbidden", "需要工作区管理员权限"), status=403)
         conn = self._get(slug, conn_id)
         if not conn:
             return Response({"error": "连接不存在"}, status=404)
@@ -1279,7 +1277,7 @@ class ConnectionDetailEndpoint(OrchestrationBaseView):
     def delete(self, request, slug, conn_id):
         from . import connections as conn_svc
         if not _is_workspace_admin(request.user, slug):
-            return Response({"error": "需要工作区管理员权限", "code": "CONNECTION_FORBIDDEN"}, status=403)
+            return Response(error_payload("connection_forbidden", "需要工作区管理员权限"), status=403)
         conn = self._get(slug, conn_id)
         if not conn:
             return Response({"error": "连接不存在"}, status=404)
@@ -1298,7 +1296,7 @@ class ConnectionTestEndpoint(OrchestrationBaseView):
         from . import connections as conn_svc
         from .models import ExternalConnection
         if not _is_workspace_admin(request.user, slug):
-            return Response({"error": "需要工作区管理员权限", "code": "CONNECTION_FORBIDDEN"}, status=403)
+            return Response(error_payload("connection_forbidden", "需要工作区管理员权限"), status=403)
         conn = ExternalConnection.objects.filter(
             workspace__slug=slug, id=conn_id, deleted_at__isnull=True).first()
         if not conn:
@@ -1549,7 +1547,7 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
         if not execution:
             return Response({"error": "not found"}, status=404)
         if execution.business_status in TERMINAL_STATUSES:
-            return Response({"error": "already terminal", "code": "EXECUTION_ALREADY_TERMINAL"}, status=409)
+            return Response(error_payload("execution_already_terminal"), status=409)
         execution = execution_svc.cancel_execution(execution=execution)
         return Response({"executionId": execution.id, "businessStatus": execution.business_status})
 

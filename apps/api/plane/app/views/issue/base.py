@@ -32,6 +32,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.errors import error_payload
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers import (
     IssueCreateSerializer,
@@ -425,10 +426,7 @@ class IssueViewSet(BaseViewSet):
         if not ProjectTeamBinding.objects.filter(
                 project_id=project_id, status=ProjectTeamBinding.Status.ACTIVE,
                 workflow_version__isnull=False).exists():
-            return Response(
-                {"error": "Project has no active team binding. Assign a team before creating work items.",
-                 "code": "PROJECT_NOT_BOUND"},
-                status=status.HTTP_409_CONFLICT)
+            return Response(error_payload("project_not_bound"), status=409)
 
         serializer = IssueCreateSerializer(
             data=request.data,
@@ -709,11 +707,7 @@ class IssueViewSet(BaseViewSet):
             if WorkItemExecution.objects.filter(
                     issue_id=issue.id).exclude(
                     business_status__in=list(TERMINAL_STATUSES)).exists():
-                return Response(
-                    {"error": "This work item is being executed by a team workflow; "
-                              "its state is maintained by the workflow. Cancel the execution first.",
-                     "code": "EXECUTION_STATE_LOCKED"},
-                    status=status.HTTP_409_CONFLICT)
+                return Response(error_payload("execution_state_locked"), status=409)
 
         current_instance = json.dumps(IssueDetailSerializer(issue).data, cls=DjangoJSONEncoder)
 

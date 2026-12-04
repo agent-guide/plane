@@ -152,7 +152,7 @@ class MigrationSafetyTests(TransactionTestCase):
             idempotency_key="legacy:ok", command_type="engine.human_resume",
             payload={"executionId": "ex-any"}, payload_hash="x")
         with patch("plane.orchestration.execution.on_human_resume") as mock_resume:
-            mock_resume.side_effect = TeamDomainError(409, "EXECUTION_RESUME_CONFLICT", "not waiting")
+            mock_resume.side_effect = TeamDomainError("execution_resume_conflict", "not waiting")
             stats = drain_outbox_once()
         self.assertEqual(stats["succeeded"], 1)  # 409 = 已办过 → 幂等成功
         cmd = OrchestrationOutbox.objects.get(idempotency_key="legacy:ok")

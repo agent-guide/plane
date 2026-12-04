@@ -123,8 +123,10 @@ export const HeaderGroupByCard = observer(function HeaderGroupByCard(props: IHea
           className="relative flex w-full min-w-0 cursor-pointer flex-row items-center gap-1 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-strong"
           onClick={() => handleCollapsedGroups(groupID)}
         >
-          <span className="line-clamp-1 inline-block truncate text-body-sm-medium text-primary">{title}</span>
-          <span className="pl-2 text-body-xs-medium text-tertiary">{count || 0}</span>
+          {/* 分组行 = 分区标（ui-overhaul-plan §5.4）：11/600 分区标字阶 + 11px
+              等宽计数，替代旧 text-body-sm-medium（14px，与行正文同权，层级不退让） */}
+          <span className="sb-section-label line-clamp-1 inline-block truncate">{title}</span>
+          <span className="pl-2 text-[11px] font-medium tabular-nums text-tertiary">{count || 0}</span>
           <span className="px-2.5" />
         </button>
 

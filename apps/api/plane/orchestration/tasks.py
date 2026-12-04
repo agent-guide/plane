@@ -91,7 +91,10 @@ def engine_start_task(executionId: str, workflowVersionId: str) -> None:
                 business_status__in=("failed", "completed", "cancelled")).first()
             if execution is not None:
                 comment_failure(execution=execution, node_key="engine_start",
-                                result={"error": f"启动失败：{exc}"})
+                                result={"error": f"启动失败：{exc}",
+                                        "error_normalized": {
+                                            "code": getattr(exc, "code", None) or "agent_error",
+                                            "detail": str(exc)[:800]}})
                 on_engine_terminal(execution_id=executionId,
                                    event_id=f"engine-start-fail:{executionId}",
                                    engine_status="failed")

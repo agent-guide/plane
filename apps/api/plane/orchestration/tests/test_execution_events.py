@@ -127,7 +127,7 @@ class HumanInteractionTests(ExecutionTestBase):
         ex = self._running()
         with self.assertRaises(TeamDomainError) as c:
             on_human_resume(execution_id=ex.id, event_id="e")
-        self.assertEqual(c.exception.code, "EXECUTION_RESUME_CONFLICT")
+        self.assertEqual(c.exception.code, "execution_resume_conflict")
 
 
 class ConcurrencyTests(ExecutionTestBase):
@@ -137,7 +137,7 @@ class ConcurrencyTests(ExecutionTestBase):
         on_engine_started(execution_id=ex.id, event_id="winner", engine_run_ref="r")  # 版本 +1
         with self.assertRaises(TeamDomainError) as c:
             transition_execution(execution=ex, target="failed", event_id="loser")  # ex 持旧版本
-        self.assertEqual(c.exception.code, "EXECUTION_TRANSITION_CONFLICT")
+        self.assertEqual(c.exception.code, "execution_transition_conflict")
         ex.refresh_from_db()
         self.assertEqual(ex.last_event_id, "winner")  # 胜者未被覆盖
 

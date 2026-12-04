@@ -31,7 +31,7 @@ class DefinitionTests(WorkflowTestBase):
         create_workflow(project=self.project, user_id=self.owner.id, name="流程A")
         with self.assertRaises(TeamDomainError) as c:
             create_workflow(project=self.project, user_id=self.owner.id, name="流程A")
-        self.assertEqual(c.exception.code, "WORKFLOW_NAME_CONFLICT")
+        self.assertEqual(c.exception.code, "workflow_name_conflict")
 
     def test_draft_update(self):
         wf = create_workflow(project=self.project, user_id=self.owner.id, name="流程B")
@@ -55,7 +55,7 @@ class VersionTests(WorkflowTestBase):
         wf = create_workflow(project=self.project, user_id=self.owner.id, name="空草稿")
         with self.assertRaises(TeamDomainError) as c:
             save_draft_version(workflow=wf, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "WORKFLOW_DRAFT_EMPTY")
+        self.assertEqual(c.exception.code, "workflow_draft_empty")
 
 
 class PublishChainTests(WorkflowTestBase):
@@ -68,7 +68,7 @@ class PublishChainTests(WorkflowTestBase):
         wf = create_workflow(project=self.project, user_id=self.owner.id, name="无版本")
         with self.assertRaises(TeamDomainError) as c:
             start_publish(workflow=wf, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "WORKFLOW_DRAFT_NOT_FOUND")
+        self.assertEqual(c.exception.code, "workflow_draft_not_found")
 
     def test_publish_chain_publishing_to_published(self):
         v = self._draft_version()
@@ -85,7 +85,7 @@ class PublishChainTests(WorkflowTestBase):
         v = self._draft_version("能力不足")
         with self.assertRaises(TeamDomainError) as c:
             start_publish(workflow=v.workflow, user_id=self.owner.id, capability_validator=reject)
-        self.assertEqual(c.exception.code, "WORKFLOW_DEFINITION_INVALID")
+        self.assertEqual(c.exception.code, "workflow_definition_invalid")
         v.refresh_from_db()
         self.assertEqual(v.status, WorkflowVersion.Status.DRAFT)  # 校验失败不落 publishing
 
@@ -103,4 +103,4 @@ class PublishChainTests(WorkflowTestBase):
         v = self._draft_version("状态守卫")
         with self.assertRaises(TeamDomainError) as c:
             finish_publish(version=v, engine_deploy_ref={})
-        self.assertEqual(c.exception.code, "WORKFLOW_PUBLISH_STATE_CONFLICT")
+        self.assertEqual(c.exception.code, "workflow_publish_state_conflict")

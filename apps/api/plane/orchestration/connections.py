@@ -141,19 +141,19 @@ def _apply_test(conn: ExternalConnection) -> ExternalConnection:
 
 def create_connection(*, workspace_slug: str, user_id, name: str, type_: str, config: dict) -> ExternalConnection:
     if type_ not in ("zentao", "http_api"):
-        raise TeamDomainError(400, "CONNECTION_TYPE_INVALID", "不支持的连接类型")
+        raise TeamDomainError("connection_type_invalid", "不支持的连接类型")
     name = (name or "").strip()
     if not name:
-        raise TeamDomainError(400, "CONNECTION_NAME_REQUIRED", "请填写连接名称")
+        raise TeamDomainError("connection_name_required", "请填写连接名称")
     url = str(config.get("url", "")).strip()
     if not url:
-        raise TeamDomainError(400, "CONNECTION_URL_REQUIRED", "请填写系统地址")
+        raise TeamDomainError("connection_url_required", "请填写系统地址")
     try:
         ws = Workspace.objects.get(slug=workspace_slug)
     except Workspace.DoesNotExist:
-        raise TeamDomainError(404, "WORKSPACE_NOT_FOUND", "工作区不存在")
+        raise TeamDomainError("workspace_not_found", "工作区不存在")
     if ExternalConnection.objects.filter(workspace=ws, name=name, deleted_at__isnull=True).exists():
-        raise TeamDomainError(409, "CONNECTION_NAME_CONFLICT", "已有同名连接，请换一个名称")
+        raise TeamDomainError("connection_name_conflict", "已有同名连接，请换一个名称")
     from django.contrib.auth import get_user_model
     conn = ExternalConnection.objects.create(
         workspace=ws,
@@ -171,7 +171,7 @@ def update_connection(*, conn: ExternalConnection, name: str | None, config_patc
             if ExternalConnection.objects.filter(
                     workspace_id=conn.workspace_id, name=new_name, deleted_at__isnull=True
             ).exclude(id=conn.id).exists():
-                raise TeamDomainError(409, "CONNECTION_NAME_CONFLICT", "已有同名连接，请换一个名称")
+                raise TeamDomainError("connection_name_conflict", "已有同名连接，请换一个名称")
             conn.name = new_name
     current = _decrypt_config(conn)
     merged = {**current}
@@ -190,8 +190,7 @@ def delete_connection(*, conn: ExternalConnection) -> None:
     """软删 + 凭据即刻置空（§2 删除语义）；被流程引用则 409 带清单。"""
     refs = _referencing_workflows(conn)
     if refs:
-        raise TeamDomainError(409, "CONNECTION_IN_USE",
-                              f"无法删除——以下流程正在使用：{'、'.join(refs[:5])}")
+        raise TeamDomainError("connection_in_use", f"无法删除——以下流程正在使用：{'、'.join(refs[:5])}")
     conn.config = ""
     conn.deleted_at = timezone.now()
     conn.save(update_fields=["config", "deleted_at", "updated_at"])

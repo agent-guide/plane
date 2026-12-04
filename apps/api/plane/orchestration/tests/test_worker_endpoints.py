@@ -56,13 +56,13 @@ class StartExecutionChainTests(StartExecutionTestBase):
         start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
         with self.assertRaises(TeamDomainError) as c:
             start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "EXECUTION_CONFLICT")
+        self.assertEqual(c.exception.code, "execution_conflict")
 
     def test_rejected_when_team_inactive(self):
         services.archive_team(team=self.team, is_admin=True)
         with self.assertRaises(TeamDomainError) as c:
             start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "AGENT_TEAM_INACTIVE")
+        self.assertEqual(c.exception.code, "agent_team_inactive")
 
     def test_rejected_when_no_enabled_member(self):
         from plane.orchestration.models import AgentTeamMember
@@ -70,7 +70,7 @@ class StartExecutionChainTests(StartExecutionTestBase):
         AgentTeamMember.objects.filter(team=self.team).update(enabled=False)
         with self.assertRaises(TeamDomainError) as c:
             start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "AGENT_TEAM_EMPTY")
+        self.assertEqual(c.exception.code, "agent_team_empty")
 
 
 class EngineEventEndpointTests(StartExecutionTestBase):

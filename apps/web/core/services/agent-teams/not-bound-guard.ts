@@ -17,11 +17,12 @@ export function isProjectNotBoundError(error: unknown): boolean {
 /** 状态锁（#11）：执行期间的卡改状态被 409 拒（issueService.patchIssue 抛
  * 的已是 response.data 形态，兼容 axios 原始形态）。 */
 export function isExecutionStateLockedError(error: unknown): boolean {
-  const err = error as { response?: { data?: { code?: string } }; code?: string; message?: string };
+  const err = error as { response?: { data?: { code?: string } }; code?: string };
+  // 错误面契约：注册表码统一 lowercase（execution_state_locked）；
+  // 旧 SCREAMING 比对已随一次性切换移除——code 是唯一判据，不解析消息文本
   return (
-    err?.response?.data?.code === "EXECUTION_STATE_LOCKED" ||
-    err?.code === "EXECUTION_STATE_LOCKED" ||
-    String(err?.message ?? "").includes("EXECUTION_STATE_LOCKED")
+    err?.response?.data?.code === "execution_state_locked" ||
+    err?.code === "execution_state_locked"
   );
 }
 

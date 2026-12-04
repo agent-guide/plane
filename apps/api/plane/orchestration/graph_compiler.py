@@ -36,7 +36,7 @@ _UNSAFE_KEY_CHARS = re.compile(r"[^a-zA-Z0-9_-]+")
 def compile_graph(graph: dict) -> dict:
     """画布 graph 编译为校验过的 definition；非法输入抛 TeamDomainError(400)。"""
     if not isinstance(graph, dict):
-        raise TeamDomainError(400, "WORKFLOW_GRAPH_INVALID", "Workflow graph must be an object")
+        raise TeamDomainError("workflow_graph_invalid", "Workflow graph must be an object")
     nodes = graph.get("nodes") or []
     edges = graph.get("edges") or []
     node_ids = {n.get("id") for n in nodes}
@@ -44,7 +44,7 @@ def compile_graph(graph: dict) -> dict:
     edges = [e for e in edges if e.get("source") in node_ids and e.get("target") in node_ids]
 
     if not nodes:
-        raise TeamDomainError(400, "WORKFLOW_EMPTY", "A workflow needs at least one node")
+        raise TeamDomainError("workflow_empty", "A workflow needs at least one node")
 
     ordered = _topological_order(nodes, edges)
     keys = _node_keys(ordered)
@@ -64,10 +64,9 @@ def _topological_order(nodes: list, edges: list) -> list:
     for edge in edges:
         source, target = edge.get("source"), edge.get("target")
         if source == target:
-            raise TeamDomainError(400, "WORKFLOW_CYCLE", f"Workflow graph is not a DAG: self loop on node {source}")
+            raise TeamDomainError("workflow_cycle", f"Workflow graph is not a DAG: self loop on node {source}")
         if source not in successors or target not in indegree:
-            raise TeamDomainError(
-                400, "WORKFLOW_CYCLE", f"Workflow graph is not a DAG: edge {source}->{target} references an unknown node")
+            raise TeamDomainError("workflow_cycle", f"Workflow graph is not a DAG: edge {source}->{target} references an unknown node")
         successors[source].append(target)
         indegree[target] += 1
 
@@ -81,7 +80,7 @@ def _topological_order(nodes: list, edges: list) -> list:
             if indegree[successor] == 0:
                 ready.append(successor)
     if len(ordered) != len(indegree):
-        raise TeamDomainError(400, "WORKFLOW_CYCLE", "Workflow graph is not a DAG: graph contains a cycle")
+        raise TeamDomainError("workflow_cycle", "Workflow graph is not a DAG: graph contains a cycle")
     by_id = {n["id"]: n for n in nodes}
     return [by_id[node_id] for node_id in ordered]
 
@@ -98,8 +97,7 @@ def _node_keys(ordered: list) -> dict[str, str]:
 def _compile_node(node: dict, key: str, order: int) -> dict:
     node_type = _CANVAS_TO_DEFINITION.get(node.get("type"))
     if node_type is None:
-        raise TeamDomainError(
-            400, "WORKFLOW_NODE_TYPE_UNKNOWN", f"Unknown canvas node type '{node.get('type')}'")
+        raise TeamDomainError("workflow_node_type_unknown", f"Unknown canvas node type '{node.get('type')}'")
 
     data = node.get("data") or {}
     name = str(data.get("name") or "").strip() or key
@@ -132,15 +130,15 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             compiled["message"] = _text(data.get("message"))
             compiled["freeText"] = _optional_boolean(data.get("freeText"))
     except ValueError as exc:
-        raise TeamDomainError(400, "WORKFLOW_NODE_INVALID", str(exc))
+        raise TeamDomainError("workflow_node_invalid", str(exc))
 
     # 范围校验（对齐旧 pydantic gt=0 / ge=0）：越界值报可定位错误而非静默吞掉
     timeout = compiled.get("timeoutSeconds")
     if timeout is not None and timeout <= 0:
-        raise TeamDomainError(400, "WORKFLOW_NODE_INVALID", "timeoutSeconds must be > 0")
+        raise TeamDomainError("workflow_node_invalid", "timeoutSeconds must be > 0")
     retries = compiled.get("retries")
     if retries is not None and retries < 0:
-        raise TeamDomainError(400, "WORKFLOW_NODE_INVALID", "retries must be >= 0")
+        raise TeamDomainError("workflow_node_invalid", "retries must be >= 0")
 
     # None 值键剔除——保持与旧「未设置不入序列化」的规范形一致，等值定义哈希稳定
     return {k: v for k, v in compiled.items() if v is not None}
@@ -158,11 +156,11 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
             outgoing[edge["source"]].append(edge.get("label"))
     for key, labels in outgoing.items():
         if len(labels) < 2:
-            raise TeamDomainError(400, "WORKFLOW_GRAPH_INVALID", f"Condition node '{key}' requires at least two outgoing branches")
+            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' requires at least two outgoing branches")
         if any(not str(label or "").strip() for label in labels):
-            raise TeamDomainError(400, "WORKFLOW_GRAPH_INVALID", f"Condition node '{key}' has an unlabelled branch")
+            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has an unlabelled branch")
         if len({str(label).strip() for label in labels}) != len(labels):
-            raise TeamDomainError(400, "WORKFLOW_GRAPH_INVALID", f"Condition node '{key}' has duplicate branch labels")
+            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has duplicate branch labels")
 
 
 def _text(value) -> str | None:

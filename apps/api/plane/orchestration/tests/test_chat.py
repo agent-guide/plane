@@ -387,7 +387,7 @@ class ConfirmCardTests(ChatTestBase):
         card = self._seed_confirm_card(cid)
         r = self._confirm(cid, card.id, project_id=other.id)
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["code"], "PROJECT_NOT_BOUND")
+        self.assertEqual(r.json()["code"], "project_not_bound")
 
     def test_cancel_and_idempotency(self):
         cid = self._create_conversation()
@@ -398,7 +398,7 @@ class ConfirmCardTests(ChatTestBase):
         # 已决状态重复提交 → 409（幂等防线）
         r = self._confirm(cid, card.id)
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["code"], "CONFIRM_SETTLED")
+        self.assertEqual(r.json()["code"], "confirm_settled")
 
 
 class CheckpointAndReadTests(ChatTestBase):

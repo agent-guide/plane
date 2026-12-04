@@ -19,12 +19,11 @@ export function GroupHeader({ group, itemCount, onToggleGroup }: IGroupHeaderPro
         </span>
       ) : null}
       <span className="relative flex w-full min-w-0 flex-row items-center gap-1.5 overflow-hidden">
-        {/* 列头 = 泳道的锚（ui-overhaul-plan §5.2）：13/500 墨字 + 计数灰底胶囊，
-            替代旧 12px 次灰 + 裸数字（撑不起 tint 泳道） */}
-        <span className="line-clamp-1 inline-block truncate overflow-hidden text-[13px] font-medium text-primary">
+        {/* 列头 = 泳道的锚（ui-overhaul-plan §5.2，12-04 拍板 600）：13/600 墨字 + 计数灰底胶囊 */}
+        <span className="line-clamp-1 inline-block truncate overflow-hidden text-[12px] font-semibold text-primary">
           {group.name}
         </span>
-        <span className="bg-surface-3 flex-shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium text-tertiary tabular-nums">
+        <span className="flex-shrink-0 rounded-full bg-[var(--bg-surface-3)] px-1.5 py-px text-[11px] font-medium text-tertiary tabular-nums">
           {itemCount}
         </span>
       </span>

@@ -21,6 +21,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.errors import error_payload
 from plane.app.permissions import allow_permission, ROLE
 from plane.app.serializers import (
     IssueCreateSerializer,
@@ -279,10 +280,7 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
         if not ProjectTeamBinding.objects.filter(
                 project_id=draft_issue.project_id, status=ProjectTeamBinding.Status.ACTIVE,
                 workflow_version__isnull=False).exists():
-            return Response(
-                {"error": "Project has no active team binding. Assign a team before creating work items.",
-                 "code": "PROJECT_NOT_BOUND"},
-                status=status.HTTP_409_CONFLICT)
+            return Response(error_payload("project_not_bound"), status=409)
 
         serializer = IssueCreateSerializer(
             data=request.data,

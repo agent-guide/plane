@@ -53,7 +53,7 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
         updated_at=now,
     )
     if updated != 1:
-        raise TeamDomainError(409, "EXECUTION_TRANSITION_CONFLICT", "Execution state changed concurrently")
+        raise TeamDomainError("execution_transition_conflict", "Execution state changed concurrently")
     execution.refresh_from_db()
     # §6 投影（同库直写，失败不回滚——投影面非事实源）：
     # ① 状态打标；② 换牌（§7.3：agent handoff 上 bot、等待人工人上牌摘 bot）
@@ -78,7 +78,7 @@ def _load_active(execution_id: str) -> WorkItemExecution:
     try:
         return WorkItemExecution.objects.get(id=execution_id)
     except WorkItemExecution.DoesNotExist:
-        raise TeamDomainError(404, "EXECUTION_NOT_FOUND", "Execution not found")
+        raise TeamDomainError("execution_not_found", "Execution not found")
 
 
 # ---------------------------------------------------------------- 事件类型（规格第 4 节七调用点）
@@ -220,7 +220,7 @@ def on_human_resume(*, execution_id: str, event_id: str) -> WorkItemExecution:
     （引擎 sensor 轮询 observe 到 success 才放行后续节点）。"""
     ex = _load_active(execution_id)
     if ex.business_status != "waiting_human":
-        raise TeamDomainError(409, "EXECUTION_RESUME_CONFLICT", "Execution is not waiting for a human")
+        raise TeamDomainError("execution_resume_conflict", "Execution is not waiting for a human")
     resumed = transition_execution(execution=ex, target="running", event_id=event_id, member=None)
     from .node_runtime import NodeRuntimeRecord
     from .execution_context import frozen_definition
@@ -265,7 +265,7 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
     target_def = next((n for n in reversed(nodes)
                        if n.get("key") in ancestors and n.get("type") in ("ai", "condition")), None)
     if target_def is None:
-        raise TeamDomainError(409, "REDO_NO_UPSTREAM", "No upstream AI node to redo from")
+        raise TeamDomainError("redo_no_upstream", "No upstream AI node to redo from")
     target = target_def["key"]
     if not feedback.startswith(REDO_FEEDBACK_PREFIX):
         feedback = f"{REDO_FEEDBACK_PREFIX}{feedback}"
@@ -348,7 +348,7 @@ def on_ask_answered(*, execution_id: str, event_id: str) -> WorkItemExecution:
     agent.invoke（attempt+1，payload 带答复）驱动，不在此处。"""
     ex = _load_active(execution_id)
     if ex.business_status != "waiting_human":
-        raise TeamDomainError(409, "EXECUTION_RESUME_CONFLICT", "Execution is not waiting for a human")
+        raise TeamDomainError("execution_resume_conflict", "Execution is not waiting for a human")
     # member 不传：agent 求助答复后原 agent 继续执行，牌不换
     return transition_execution(execution=ex, target="running", event_id=event_id)
 
@@ -361,7 +361,7 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     """
     from .models import BusinessApproval
     if execution.business_status in TERMINAL_STATUSES:
-        raise TeamDomainError(409, "EXECUTION_ALREADY_TERMINAL", "Execution already terminal")
+        raise TeamDomainError("execution_already_terminal", "Execution already terminal")
     # 12-04 并发收口：取消与主转移同款乐观锁 CAS——此前是无条件 save()，
     # 与引擎终态并发时会盲覆盖（completed 被改成 cancelled 的丢更新窗口）。
     _now = dj_tz.now()
@@ -376,8 +376,7 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
         updated_at=_now,
     )
     if updated != 1:
-        raise TeamDomainError(409, "EXECUTION_CANCEL_CONFLICT",
-                              "Execution state changed concurrently during cancel")
+        raise TeamDomainError("execution_cancel_conflict", "Execution state changed concurrently during cancel")
     execution.refresh_from_db()
     # 状态投影（2026-11-05 修）：取消也要打标——漏掉会让卡停在取消前的状态
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
@@ -415,7 +414,7 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
     """
     target = ENGINE_TERMINAL_MAP.get(engine_status)
     if target is None:
-        raise TeamDomainError(400, "ENGINE_STATUS_UNKNOWN", f"Unknown engine terminal status: {engine_status}")
+        raise TeamDomainError("engine_status_unknown", f"Unknown engine terminal status: {engine_status}")
     ex = _load_active(execution_id)
     settled = transition_execution(execution=ex, target=target, event_id=event_id)
     # 终局统一收口在跑节点记录（running→cancelled）：Airflow sensor 不会立即
@@ -455,7 +454,7 @@ def on_reconcile_stale(*, execution_id: str, event_id: str) -> WorkItemExecution
     """调用点 6/7：陈旧排队对账 → queued→failed（fail-closed 可定位）。"""
     ex = _load_active(execution_id)
     if ex.business_status != "queued":
-        raise TeamDomainError(409, "EXECUTION_RECONCILE_SKIPPED", "Execution is not queued")
+        raise TeamDomainError("execution_reconcile_skipped", "Execution is not queued")
     return transition_execution(execution=ex, target="failed", event_id=event_id)
 
 
@@ -523,14 +522,14 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     if WorkItemExecution.objects.filter(
         issue=issue,
     ).exclude(business_status__in=list(TERMINAL_STATUSES)).exists():
-        raise TeamDomainError(409, "EXECUTION_CONFLICT", "Issue already has an active execution")
+        raise TeamDomainError("execution_conflict", "Issue already has an active execution")
     if binding.status != ProjectTeamBinding.Status.ACTIVE:
-        raise TeamDomainError(409, "PROJECT_TEAM_BINDING_NOT_FOUND", "No active binding")
+        raise TeamDomainError("project_team_binding_not_found", "No active binding")
     team = binding.team
     if team.status != "active":
-        raise TeamDomainError(409, "AGENT_TEAM_INACTIVE", "Team is not active")
+        raise TeamDomainError("agent_team_inactive", "Team is not active")
     if not team.members.filter(enabled=True).exists():
-        raise TeamDomainError(409, "AGENT_TEAM_EMPTY", "An active team requires at least one enabled member")
+        raise TeamDomainError("agent_team_empty", "An active team requires at least one enabled member")
     version = binding.workflow_version
     # 断点续跑的继承上下文：上一执行（时间最近）failed 终态时的成功节点与 frozen 版本
     _inherit = None
@@ -560,14 +559,13 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
             status=WorkflowVersion.Status.PUBLISHED,
         ).first()
         if override is None:
-            raise TeamDomainError(400, "WORKFLOW_VERSION_INVALID",
-                                  "Selected workflow version not found in project or not published")
+            raise TeamDomainError("workflow_version_invalid", "Selected workflow version not found in project or not published")
         version = override
     if version is None:
         # 两步绑定中间态：已绑团队未挂版本（建卡已被 PROJECT_NOT_BOUND 拦，此处 API 兜底）
-        raise TeamDomainError(409, "PROJECT_TEAM_BINDING_NOT_FOUND", "No active binding")
+        raise TeamDomainError("project_team_binding_not_found", "No active binding")
     if version.status != WorkflowVersion.Status.PUBLISHED:
-        raise TeamDomainError(409, "WORKFLOW_VERSION_NOT_PUBLISHED", "Workflow version is not published")
+        raise TeamDomainError("workflow_version_not_published", "Workflow version is not published")
     # 成员收敛 §3.2 fail-closed 兜底：名册在绑定后可能漂移（禁用/移除），启动按当前名册复核
     from .services import _validate_version_roster
     _validate_version_roster(version, team)
@@ -612,5 +610,5 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
             return execution
     except Exception as e:
         if "uniq_nonterminal_execution" in str(e):
-            raise TeamDomainError(409, "EXECUTION_CONFLICT", "Issue already has an active execution")
+            raise TeamDomainError("execution_conflict", "Issue already has an active execution")
         raise

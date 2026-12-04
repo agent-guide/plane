@@ -126,7 +126,7 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
       </div>
 
       <Tooltip label={issue.name} layout="stacked" disabled={isMobile}>
-        <div className="kanban-card-title w-full text-13 font-medium break-words text-primary">
+        <div className="kanban-card-title w-full font-medium break-words text-primary">
           <span>{issue.name}</span>
         </div>
       </Tooltip>

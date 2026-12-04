@@ -43,19 +43,19 @@ class ValidationChainTests(BindingTestBase):
         foreign = services.create_team(workspace_id=other_ws.id, user_id=self.owner.id, is_admin=True, name="外域团队")
         with self.assertRaises(TeamDomainError) as c:
             self._bind(team=foreign)
-        self.assertEqual(c.exception.code, "AGENT_TEAM_NOT_FOUND")
+        self.assertEqual(c.exception.code, "agent_team_not_found")
 
     def test_team_inactive(self):
         draft = services.create_team(workspace_id=self.ws.id, user_id=self.owner.id, is_admin=True, name="草稿团队")
         with self.assertRaises(TeamDomainError) as c:
             self._bind(team=draft)
-        self.assertEqual(c.exception.code, "AGENT_TEAM_INACTIVE")
+        self.assertEqual(c.exception.code, "agent_team_inactive")
 
     def test_conflict_second_active_binding(self):
         self._bind()
         with self.assertRaises(TeamDomainError) as c:
             self._bind()
-        self.assertEqual(c.exception.code, "PROJECT_TEAM_BINDING_CONFLICT")
+        self.assertEqual(c.exception.code, "project_team_binding_conflict")
 
     def test_version_of_other_project(self):
         other_project = Project.objects.create(name="op", identifier="OPORCH", workspace=self.ws, created_by=self.owner)
@@ -63,13 +63,13 @@ class ValidationChainTests(BindingTestBase):
         foreign_version = WorkflowVersion.objects.create(workflow=other_wf, version=1, status=WorkflowVersion.Status.PUBLISHED)
         with self.assertRaises(TeamDomainError) as c:
             self._bind(version=foreign_version)
-        self.assertEqual(c.exception.code, "WORKFLOW_VERSION_NOT_FOUND")
+        self.assertEqual(c.exception.code, "workflow_version_not_found")
 
     def test_version_not_published(self):
         draft_version = WorkflowVersion.objects.create(workflow=self.workflow, version=2, status=WorkflowVersion.Status.DRAFT)
         with self.assertRaises(TeamDomainError) as c:
             self._bind(version=draft_version)
-        self.assertEqual(c.exception.code, "WORKFLOW_VERSION_NOT_PUBLISHED")
+        self.assertEqual(c.exception.code, "workflow_version_not_published")
 
     def test_happy_path_binds_active(self):
         binding = self._bind()
@@ -107,7 +107,7 @@ class TwoStepBindingTests(BindingTestBase):
         r = client.post(f"/api/workspaces/{self.ws.slug}/projects/{self.project.id}/issues/",
                         {"title": "中间态建卡"}, content_type="application/json")
         self.assertEqual(r.status_code, 409, r.content)
-        self.assertEqual(r.json()["code"], "PROJECT_NOT_BOUND")
+        self.assertEqual(r.json()["code"], "project_not_bound")
         self.assertFalse(Issue.objects.filter(project=self.project).exists())
 
     def test_auto_start_skips_unattached_version(self):
@@ -148,7 +148,7 @@ class RosterValidationTests(BindingTestBase):
         binding = services.bind_project(project=self.project, team=self.team, user_id=self.owner.id, is_admin=True)
         with self.assertRaises(TeamDomainError) as c:
             services.upgrade_binding(binding=binding, user_id=self.owner.id, is_admin=True, workflow_version=self.version)
-        self.assertEqual(c.exception.code, "WORKFLOW_AGENT_NOT_IN_TEAM")
+        self.assertEqual(c.exception.code, "workflow_agent_not_in_team")
 
     def test_upgrade_passes_once_agent_in_roster(self):
         services.add_member(team=self.team, user_id=self.owner.id, is_admin=True,
@@ -167,7 +167,7 @@ class RosterValidationTests(BindingTestBase):
         issue = Issue.objects.create(project=self.project, name="漂移后建卡", created_by=self.owner)
         with self.assertRaises(TeamDomainError) as c:
             execution_svc.start_execution(issue=issue, binding=binding, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "WORKFLOW_AGENT_NOT_IN_TEAM")
+        self.assertEqual(c.exception.code, "workflow_agent_not_in_team")
 
     def test_publish_requires_agent_on_ai_node(self):
         """通用 Agent 取缔：AI 节点空 expertId 发布被拒。"""
@@ -180,7 +180,7 @@ class RosterValidationTests(BindingTestBase):
         workflows.save_draft_version(workflow=self.workflow, user_id=self.owner.id)
         with self.assertRaises(TeamDomainError) as c:
             workflows.start_publish(workflow=self.workflow, user_id=self.owner.id)
-        self.assertEqual(c.exception.code, "WORKFLOW_AGENT_REQUIRED")
+        self.assertEqual(c.exception.code, "workflow_agent_required")
 
 
 class UpgradeTests(BindingTestBase):
@@ -198,7 +198,7 @@ class UpgradeTests(BindingTestBase):
         binding = ProjectTeamBinding.objects.get(project=self.project)
         with self.assertRaises(TeamDomainError) as c:
             services.upgrade_binding(binding=binding, user_id=self.owner.id, is_admin=True, workflow_version=draft)
-        self.assertEqual(c.exception.code, "WORKFLOW_VERSION_NOT_PUBLISHED")
+        self.assertEqual(c.exception.code, "workflow_version_not_published")
 
     def test_member_can_bind_others_team(self):
         """绑定域权限（2026-11-03 定案）：普通成员可绑他人创建的 active 团队并挂载版本。"""
