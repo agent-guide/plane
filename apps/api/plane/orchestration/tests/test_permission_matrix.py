@@ -104,8 +104,8 @@ class PermissionMatrixTest(TestCase):
         self.assertEqual(self._c(self.member).get(url).status_code, 200)
         self.assertEqual(self._c(self.stranger).get(url).status_code, 403)
 
-    # ── 平台目录（仅登录，无工作区上下文）────────────────────────
-    def test_platform_catalog_authenticated_only(self):
-        url = "/api/orchestration/connections/"
-        self.assertEqual(self._c(self.stranger).get(url).status_code, 200, "登录即可读无秘密目录")
+    # ── 租户绑定（工作区成员门；12-04 定案后清单端点已随 env 机制退役）──
+    def test_workspace_binding_requires_membership(self):
+        url = "/api/workspaces/mxws-orch/orchestration/binding/"
+        self.assertEqual(self._c(self.stranger).get(url).status_code, 403, "非工作区成员拒绝")
         self.assertIn(Client().get(url).status_code, (401, 403), "未登录拒绝（401 认证层/403 授权层）")
