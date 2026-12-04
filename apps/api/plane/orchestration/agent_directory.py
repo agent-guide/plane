@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """agwmngr Agent 目录查询（跨服务引用取显示名，读时聚合方案）。
 
-- 凭证用 agwmngr 服务凭证（agwmngr_svc_*，env AGWMNGR_TENANT_TOKEN），
-  非登录 session token（7 天过期，不能做服务间凭证）
+- 凭证按工作区绑定解析（2026-12-04：租户ID+应用凭据随工作区走；
+  env AGWMNGR_TENANT_* 仅回填命令用，运行时不读）
 - 失败降级：任何异常返回空映射，调用方显示回退值（成员页暂显「—」），
   不影响页面其他数据——agwmngr 可用性不拖垮编排域读路径
 - 无缓存（当前读频个位数；将来升级 read-through 缓存只改本模块）
