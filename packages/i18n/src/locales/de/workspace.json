@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "Mandant",
-    "placeholder": "Mandant wählen",
-    "hint": "Umgebung, in der digitale Mitarbeiter und Workflows laufen. Nach Erstellung nicht änderbar.",
-    "bind_failed": "Plattform-Bindung fehlgeschlagen; Standard wird verwendet",
-    "required": "Bitte Mandant wählen"
+    "tenant_id": "Mandant-ID",
+    "tenant_id_placeholder": "z. B. orch-prod",
+    "credential": "Anwendungs-Credential",
+    "credential_placeholder": "Credential aus der Admin-Konsole einfügen",
+    "hint": "Der Mandant, in dem digitale Mitarbeiter und Workflows laufen. Nach Erstellung nicht änderbar.",
+    "required": "Mandant-ID und Credential sind erforderlich",
+    "bind_failed": "Mandant-Bindung fehlgeschlagen",
+    "label": "Mandant"
   }
 }

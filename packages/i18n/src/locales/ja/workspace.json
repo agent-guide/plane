@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "テナント",
-    "placeholder": "選択してください",
-    "hint": "デジタル従業員とワークフローが動作する環境。作成後は変更できません。",
-    "bind_failed": "プラットフォームのバインドに失敗しました。既定を使用します",
-    "required": "テナントを選択してください"
+    "tenant_id": "テナント ID",
+    "tenant_id_placeholder": "例: orch-prod",
+    "credential": "アプリケーション資格情報",
+    "credential_placeholder": "管理コンソール発行の資格情報を貼り付け",
+    "hint": "デジタル従業員とワークフローが動作するテナント。作成後は変更できません。資格情報はテナント→アプリで発行。",
+    "required": "テナント ID と資格情報を入力してください",
+    "bind_failed": "テナントのバインドに失敗しました",
+    "label": "テナント"
   }
 }

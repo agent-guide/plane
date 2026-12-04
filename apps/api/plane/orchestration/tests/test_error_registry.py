@@ -17,6 +17,7 @@ from unittest import TestCase
 
 from plane.errors import REGISTRY, RUNTIME_ERROR_CODES, error_payload
 from plane.orchestration.services import TeamDomainError
+from plane.orchestration.tests.test_worker_endpoints import StartExecutionTestBase
 
 API_ROOT = Path(__file__).resolve().parents[3]          # .../apps/api
 LOCALES_DIR = API_ROOT.parents[1] / "packages/i18n/src/locales"
@@ -112,6 +113,74 @@ class FrontendContractTests(TestCase):
         self.assertEqual(ts_codes, expected,
                          f"TS/注册表漂移: TS-only={ts_codes - expected}, "
                          f"registry-only={expected - ts_codes}")
+
+
+class EnvelopeIntegrationTests(TestCase):
+    """API 级信封契约（真实 HTTP 出口，非 error_payload 单元）：前端消费的
+    形状必须在端点上验证——code/userAction/retryable/errorId 齐全、errorId
+    每次响应唯一。"""
+
+    def _setup_conflict(self):
+        from django.contrib.auth import get_user_model
+        from django.test import Client
+        from plane.db.models.workspace import Workspace, WorkspaceMember
+        User = get_user_model()
+        client = Client()
+        owner = User.objects.create_user(email="env-o@test.io", username="env-o")
+        ws = Workspace.objects.create(name="envws", slug="env-orch", owner=owner)
+        WorkspaceMember.objects.create(workspace=ws, member=owner, role=20)
+        client.force_login(owner)
+        # 同名团队冲突（agent_team_name_conflict）作被测端点
+        for _ in range(2):
+            r = client.post("/api/workspaces/env-orch/agent-teams/",
+                            {"name": "同名团队"}, content_type="application/json")
+        return r
+
+    def test_http_endpoint_returns_full_envelope(self):
+        r = self._setup_conflict()
+        self.assertEqual(r.status_code, 409, r.content)
+        body = r.json()
+        self.assertEqual(body["code"], "agent_team_name_conflict")
+        self.assertEqual(body["userAction"], "self")
+        self.assertIs(body["retryable"], False)
+        self.assertRegex(body["errorId"], r"^[0-9a-f]{12}$")
+        self.assertTrue(body["error"])
+
+    def test_error_id_unique_per_response(self):
+        ids = set()
+        for _ in range(3):
+            body = self._setup_conflict().json()
+            ids.add(body["errorId"])
+        self.assertEqual(len(ids), 3)
+
+
+class ReconcileFallbackTests(StartExecutionTestBase):
+    """对账 frozen 版本回退分支：快照指向已删除版本 → 回退 binding 当前版本
+    （不能因快照悬空而 KeyError/查不到 DAG）。"""
+
+    def test_frozen_version_deleted_falls_back_to_binding(self):
+        from unittest import mock
+
+        from plane.orchestration.execution import start_execution
+        from plane.orchestration.models import WorkItemExecution
+        from plane.orchestration import worker, dag_publication
+
+        started = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
+        WorkItemExecution.objects.filter(id=started.id).update(
+            frozen_context=dict(started.frozen_context, workflowVersionId="00000000-dead-0000-0000-000000000000"),
+            engine_run_ref=started.id, business_status="running")
+
+        binding_dag = dag_publication.dag_id(
+            self.version.workflow_id, self.version.version)
+        fake_client = mock.Mock()
+        fake_client._request.return_value = {"state": "running"}
+        with mock.patch.object(worker, "airflow_client_from_env", return_value=fake_client), \
+             mock.patch.object(worker, "_post_internal_event") as post_event:
+            worker.reconcile_runs_once()
+        # 回退到 binding 当前版本的 dag（不抛、不 404 静默漏结算）
+        path = fake_client._request.call_args[0][1]
+        self.assertIn(binding_dag, path)
+        post_event.assert_not_called()  # run 仍 running → 不投终态
 
 
 class ScreamingResidueTests(TestCase):

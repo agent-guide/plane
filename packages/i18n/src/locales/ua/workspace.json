@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "Tenant",
-    "placeholder": "Select tenant",
-    "hint": "Where your digital workers and workflows run. This cannot be changed after creation.",
-    "bind_failed": "Failed to bind execution platform; the default platform will be used",
-    "required": "Please select a tenant"
+    "tenant_id": "Tenant ID",
+    "tenant_id_placeholder": "e.g. orch-prod",
+    "credential": "Application credential",
+    "credential_placeholder": "Paste the credential issued by the admin console",
+    "hint": "The tenant where digital workers and workflows run. Cannot be changed after creation. Credentials are issued under Tenant → Applications.",
+    "required": "Tenant ID and application credential are required",
+    "bind_failed": "Failed to bind tenant; check the credential and retry",
+    "label": "Tenant"
   }
 }

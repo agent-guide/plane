@@ -1,153 +1,139 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""执行平台连接注册表 + 工作区绑定测试（2026-12-02 多平台定案）。
+"""工作区租户绑定与凭据解析测试（2026-12-04 定案：创建时填写租户ID+应用凭据）。
 
-关键语义：绑定=员工住址（终身不可改）；清单 env 维护不入库；
-未配置清单时沿用 AGWMNGR_* 单连接（部署零改动）。
+关键语义：运行时只看绑定（无 fallback，缺绑定 fail-loud 指引回填命令）；
+tenant_id 终身不可改；凭据加密落库、可轮换（同租户豁免）。
 """
-import json
+import os
+import unittest.mock as mock
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from plane.orchestration import platform_connections as pc
 from plane.orchestration.models import WorkspaceOrchestrationBinding
-
-
-def _reset(monkeypatch_env):
-    pc.reset_cache()
-
-
-class RegistryTests(TestCase):
-    def test_legacy_env_synthesizes_single_default(self):
-        """未配清单：AGWMNGR_* 三件套合成 default（历史行为不变）。"""
-        import os
-        import unittest.mock as mock
-        env = {"AGWMNGR_BASE_URL": "http://x:3300", "AGWMNGR_TENANT_ID": "t1",
-               "AGWMNGR_TENANT_TOKEN": "k1", "ORCHESTRATION_CONNECTIONS": ""}
-        with mock.patch.dict(os.environ, env, clear=False):
-            pc.reset_cache()
-            conns = pc.list_connections()
-        self.assertEqual(len(conns), 1)
-        self.assertEqual(conns[0].key, "default")
-        self.assertTrue(conns[0].is_default)
-        self.assertEqual(conns[0].tenant_id, "t1")
-
-    def test_manifest_parses_and_first_is_default(self):
-        import os
-        import unittest.mock as mock
-        manifest = json.dumps([
-            {"key": "a", "label": "A", "baseUrl": "http://a:3300", "tenantId": "ta", "token": "ka"},
-            {"key": "b", "label": "B", "baseUrl": "http://b:3300", "tenantId": "tb", "token": "kb", "isDefault": True},
-            {"key": "bad"},  # 残条跳过
-        ])
-        with mock.patch.dict(os.environ, {"ORCHESTRATION_CONNECTIONS": manifest}, clear=False):
-            pc.reset_cache()
-            conns = pc.list_connections()
-        self.assertEqual([c.key for c in conns], ["a", "b"])
-        self.assertFalse(conns[0].is_default)
-        self.assertTrue(conns[1].is_default)  # 显式 default 优先于首条
-
-    def test_manifest_without_default_marks_first(self):
-        import os
-        import unittest.mock as mock
-        manifest = json.dumps([
-            {"key": "only", "baseUrl": "http://o:3300", "tenantId": "to", "token": "ko"},
-        ])
-        with mock.patch.dict(os.environ, {"ORCHESTRATION_CONNECTIONS": manifest}, clear=False):
-            pc.reset_cache()
-            self.assertTrue(pc.default_connection().is_default)
-
-    def test_public_list_hides_secrets(self):
-        import os
-        import unittest.mock as mock
-        manifest = json.dumps([{"key": "x", "baseUrl": "http://x:1", "tenantId": "t", "token": "SECRET"}])
-        with mock.patch.dict(os.environ, {"ORCHESTRATION_CONNECTIONS": manifest}, clear=False):
-            pc.reset_cache()
-            dumped = json.dumps(pc.public_connections())
-        self.assertNotIn("SECRET", dumped)
 
 
 class ResolutionTests(TestCase):
     def setUp(self):
         from django.contrib.auth import get_user_model
         from plane.db.models.workspace import Workspace
-        pc.reset_cache()
         self.user = get_user_model().objects.create_user(email="pc@test.io", username="pc")
         self.ws = Workspace.objects.create(name="pcws", slug="pcws-orch", owner=self.user)
-        import os
-        import unittest.mock as mock
-        manifest = json.dumps([
-            {"key": "default", "baseUrl": "http://d:3300", "tenantId": "td", "token": "kd", "isDefault": True},
-            {"key": "alt", "baseUrl": "http://a:3300", "tenantId": "ta", "token": "ka"},
-        ])
-        self._patch = mock.patch.dict(os.environ, {"ORCHESTRATION_CONNECTIONS": manifest}, clear=False)
-        self._patch.start()
-        pc.reset_cache()
 
     def tearDown(self):
-        self._patch.stop()
-        pc.reset_cache()
+        pc.invalidate_cache()
 
-    def test_unbound_workspace_resolves_default(self):
-        conn = pc.resolve_connection(str(self.ws.id))
-        self.assertEqual(conn.key, "default")
+    def _bind(self, tenant="orch-x", token="tok-1"):
+        binding = WorkspaceOrchestrationBinding(workspace=self.ws, tenant_id=tenant,
+                                                created_by=self.user)
+        pc.write_binding_token(binding, token)
+        binding.save()
+        pc.invalidate_cache()
+        return binding
 
-    def test_bound_workspace_resolves_its_key(self):
-        WorkspaceOrchestrationBinding.objects.create(
-            workspace=self.ws, connection_key="alt", created_by=self.user)
-        conn = pc.resolve_connection(str(self.ws.id))
-        self.assertEqual(conn.key, "alt")
+    def test_missing_binding_fails_loud_with_backfill_hint(self):
+        """缺绑定：显式报错并指引回填命令（不静默走 env）。"""
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                pc.resolve_connection(str(self.ws.id))
+        self.assertIn("backfill_workspace_bindings", str(ctx.exception))
 
-    def test_removed_key_raises_instead_of_silent_default(self):
-        """绑定的连接被运维从清单移除：显式报错——静默落默认=静默换租户。"""
-        WorkspaceOrchestrationBinding.objects.create(
-            workspace=self.ws, connection_key="gone", created_by=self.user)
-        with self.assertRaises(RuntimeError):
-            pc.resolve_connection(str(self.ws.id))
+    def test_bound_workspace_resolves_tenant_and_token(self):
+        self._bind(tenant="orch-prod", token="secret-token")
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            conn = pc.resolve_connection(str(self.ws.id))
+        self.assertEqual(conn.tenant_id, "orch-prod")
+        self.assertEqual(conn.token, "secret-token")
+        self.assertEqual(conn.base_url, "http://x:3300")
+
+    def test_token_not_stored_in_plaintext(self):
+        binding = self._bind(token="secret-token")
+        self.assertNotIn("secret-token", binding.token_encrypted)
+
+    def test_cache_invalidated_on_rotation(self):
+        self._bind(token="old")
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            self.assertEqual(pc.resolve_connection(str(self.ws.id)).token, "old")
+            binding = WorkspaceOrchestrationBinding.objects.get(workspace=self.ws)
+            pc.write_binding_token(binding, "new")
+            binding.save()
+            pc.invalidate_cache(str(self.ws.id))
+            self.assertEqual(pc.resolve_connection(str(self.ws.id)).token, "new")
 
 
 class BindingEndpointTests(TestCase):
     def setUp(self):
         from django.contrib.auth import get_user_model
         from plane.db.models.workspace import Workspace
-        pc.reset_cache()
-        import os
-        import unittest.mock as mock
-        manifest = json.dumps([
-            {"key": "default", "baseUrl": "http://d:3300", "tenantId": "td", "token": "kd", "isDefault": True},
-            {"key": "alt", "baseUrl": "http://a:3300", "tenantId": "ta", "token": "ka"},
-        ])
-        self._patch = mock.patch.dict(os.environ, {"ORCHESTRATION_CONNECTIONS": manifest}, clear=False)
-        self._patch.start()
-        pc.reset_cache()
         self.user = get_user_model().objects.create_user(email="be@test.io", username="be")
         self.ws = Workspace.objects.create(name="bews", slug="bews-orch", owner=self.user)
 
     def tearDown(self):
-        self._patch.stop()
-        pc.reset_cache()
+        pc.invalidate_cache()
 
-    def _put(self, key):
+    def _put(self, payload):
         from django.test import Client
         client = Client()
         client.force_login(self.user)
-        return client.put(f"/api/workspaces/bews-orch/orchestration/binding/",
-                          {"key": key}, content_type="application/json")
+        return client.put("/api/workspaces/bews-orch/orchestration/binding/",
+                          payload, content_type="application/json")
 
-    def test_bind_then_immutable(self):
-        self.assertEqual(self._put("alt").status_code, 201)
-        # 第二次绑定 → 409 IMMUTABLE（终身一次）
-        r2 = self._put("default")
-        self.assertEqual(r2.status_code, 409)
-        self.assertEqual(r2.json()["code"], "binding_immutable")
+    def test_create_then_rotate_same_tenant(self):
+        r1 = self._put({"tenantId": "orch-a", "token": "t1"})
+        self.assertEqual(r1.status_code, 201)
+        r2 = self._put({"tenantId": "orch-a", "token": "t2"})
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.json().get("rotated"))
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            conn = pc.resolve_connection(str(self.ws.id))
+        self.assertEqual(conn.token, "t2")
 
-    def test_unknown_key_rejected(self):
-        self.assertEqual(self._put("nope").status_code, 400)
+    def test_different_tenant_rejected(self):
+        self._put({"tenantId": "orch-a", "token": "t1"})
+        r = self._put({"tenantId": "orch-b", "token": "t1"})
+        self.assertEqual(r.status_code, 409)
 
-    def test_teams_lock_binding(self):
-        from plane.orchestration import services
+    def test_teams_lock_initial_binding(self):
         from plane.orchestration.models import AgentTeam
         AgentTeam.objects.create(workspace=self.ws, name="t", created_by=self.user)
-        r = self._put("alt")
+        r = self._put({"tenantId": "orch-a", "token": "t1"})
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["code"], "binding_locked_by_teams")
+
+    def test_missing_fields_rejected(self):
+        self.assertEqual(self._put({"tenantId": "", "token": ""}).status_code, 400)
+        self.assertEqual(self._put({"tenantId": "x"}).status_code, 400)
+
+    def test_get_never_returns_token(self):
+        self._put({"tenantId": "orch-a", "token": "secret-token"})
+        from django.test import Client
+        client = Client()
+        client.force_login(self.user)
+        body = client.get("/api/workspaces/bews-orch/orchestration/binding/").json()
+        self.assertEqual(body.get("tenantId"), "orch-a")
+        self.assertNotIn("token", body)
+        self.assertNotIn("secret-token", str(body))
+
+
+class BackfillCommandTests(TestCase):
+    def test_backfill_materializes_env_for_unbound(self):
+        from django.contrib.auth import get_user_model
+        from django.core.management import call_command
+        from django.db.models import Q
+        from plane.db.models.workspace import Workspace
+        user = get_user_model().objects.create_user(email="bf@test.io", username="bf")
+        ws = Workspace.objects.create(name="bfws", slug="bfws-orch", owner=user)
+        env = {"AGWMNGR_TENANT_ID": "orch-legacy", "AGWMNGR_TENANT_TOKEN": "legacy-token",
+               "AGWMNGR_BASE_URL": "http://x:3300"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            call_command("backfill_workspace_bindings", "--dry-run")
+            self.assertFalse(WorkspaceOrchestrationBinding.objects.filter(workspace=ws).exists())
+            before = WorkspaceOrchestrationBinding.objects.count()
+            call_command("backfill_workspace_bindings")
+            self.assertEqual(WorkspaceOrchestrationBinding.objects.count(), before + 1)
+            call_command("backfill_workspace_bindings")  # 幂等
+            self.assertEqual(WorkspaceOrchestrationBinding.objects.count(), before + 1)
+        binding = WorkspaceOrchestrationBinding.objects.get(workspace=ws)
+        self.assertEqual(binding.tenant_id, "orch-legacy")
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            self.assertEqual(pc.resolve_connection(str(ws.id)).token, "legacy-token")

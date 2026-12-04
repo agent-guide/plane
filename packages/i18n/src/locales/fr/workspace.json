@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "Locataire",
-    "placeholder": "Choisir le locataire",
-    "hint": "Environnement d'exécution des employés numériques et workflows. Non modifiable après création.",
-    "bind_failed": "Échec de la liaison ; plateforme par défaut utilisée",
-    "required": "Veuillez choisir un locataire"
+    "tenant_id": "ID du locataire",
+    "tenant_id_placeholder": "ex. orch-prod",
+    "credential": "Identifiant d'application",
+    "credential_placeholder": "Collez l'identifiant émis par la console d'administration",
+    "hint": "Le locataire où s'exécutent employés numériques et workflows. Non modifiable après création.",
+    "required": "L'ID du locataire et l'identifiant sont requis",
+    "bind_failed": "Échec de la liaison du locataire",
+    "label": "Locataire"
   }
 }

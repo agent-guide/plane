@@ -569,6 +569,21 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     # 成员收敛 §3.2 fail-closed 兜底：名册在绑定后可能漂移（禁用/移除），启动按当前名册复核
     from .services import _validate_version_roster
     _validate_version_roster(version, team)
+    # 部署预检（错误面设计 §4.2 fail-fast，12-03 事故入口修复）：名册 agent
+    # 必须已有网关 active 部署——当场拦（not_deployed，user_action=admin），
+    # 不再等执行 33 秒静默失败。网关不可达时 missing_deployments 返回 None
+    # 降级放行（预检不得成为启动新单点；运行期 not_deployed 兜底仍在）。
+    from .agent_directory import missing_deployments, resolve_agent_names
+    _ws_id = str(binding.project.workspace_id)
+    _agent_ids = list(team.members.filter(
+        kind="agent", enabled=True).values_list("agent_definition_id", flat=True))
+    _missing = missing_deployments(_agent_ids, _ws_id)
+    if _missing:
+        _names = resolve_agent_names(_missing, _ws_id)
+        raise TeamDomainError(
+            "not_deployed",
+            "agent(s) without active deployment: "
+            + ", ".join(sorted(_names.get(i, i) for i in _missing)))
 
     frozen = {
         "projectId": str(binding.project_id), "issueId": str(issue.id),

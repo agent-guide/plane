@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "租戶",
-    "placeholder": "選擇租戶",
-    "hint": "數位員工與流程運行的平台環境。建立後不可更改。",
-    "bind_failed": "執行平台綁定失敗，將使用預設平台",
-    "required": "請選擇租戶"
+    "tenant_id": "租戶 ID",
+    "tenant_id_placeholder": "如 orch-prod",
+    "credential": "應用憑證",
+    "credential_placeholder": "貼上管理端簽發的應用憑證",
+    "hint": "數位員工與流程運行的租戶環境，建立後不可更改。憑證在管理端「租戶 → 應用」中簽發。",
+    "required": "請填寫租戶 ID 與應用憑證",
+    "bind_failed": "租戶綁定失敗，請檢查憑證後重試",
+    "label": "租戶"
   }
 }

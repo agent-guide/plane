@@ -330,63 +330,75 @@ class TeamsEndpoint(OrchestrationBaseView):
             return Response({"error": "workspace not found"}, status=404)
 
 
-class PlatformConnectionsEndpoint(OrchestrationBaseView):
-    authenticated_only = True  # 全局目录（无秘密）
-    """执行平台连接清单（建工作区表单数据源，2026-12-02 多平台定案）。
-
-    全局端点（工作区创建发生在工作区存在之前）：只回 key/label/isDefault，
-    不含任何秘密。清单由部署级 env 维护（ORCHESTRATION_CONNECTIONS），
-    Plane 不提供增删改。
-    """
-
-    def get(self, request):
-        from .platform_connections import public_connections
-        return Response(public_connections())
-
-
 class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
-    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
-    """工作区 ↔ 执行平台连接绑定（创建工作区时写入，终身只读）。
+    workspace_roles = (WS_MEMBER, WS_ADMIN)
+    """工作区 ↔ 执行平台租户绑定（2026-12-04：创建时填写租户ID+应用凭据）。
 
-    - GET：{key,label,isDefault} 或 null（未绑定=用默认连接）；
-    - PUT {key}：仅当「无既有绑定 且 工作区尚无任何 agent 团队」时接受
-      （绑定语义=员工住址，团队/会话存在后换绑定=孤儿化引用）。
-      违反返回 409 并说明原因。
+    - GET：{tenantId, tokenExpiresAt, updatedAt} 或 null——凭据只写不回显
+      （agwmngr 应用凭据初始签发一次性显示的同款纪律）；
+    - PUT {tenantId, token, tokenExpiresAt?}：首次绑定仅当「无既有绑定 且
+      无任何 agent 团队」；既有绑定同 tenantId = 凭据轮换（换钥匙≠换房子，
+      豁免不可变）；不同 tenantId = 409 不可改。
     """
 
     def get(self, request, slug):
-        from plane.db.models.workspace import Workspace
-        ws = Workspace.objects.filter(slug=slug).first()
-        if ws is None:
-            return Response({"error": "workspace not found"}, status=404)
-        binding = getattr(ws, "orchestration_binding", None)
+        binding = getattr(request.workspace, "orchestration_binding", None) \
+            if hasattr(request, "workspace") else None
         if binding is None:
-            return Response(None)
-        from .platform_connections import get_connection, default_connection
-        conn = get_connection(binding.connection_key)
-        if conn is None:
-            # 清单里被移除：显式暴露而非静默换默认（静默换租户是本设计防的事故）
-            return Response({"key": binding.connection_key, "label": binding.connection_key,
-                             "isDefault": False, "missing": True})
-        return Response({"key": conn.key, "label": conn.label, "isDefault": conn.is_default})
+            from plane.db.models.workspace import Workspace
+            ws = Workspace.objects.filter(slug=slug).first()
+            if ws is None:
+                return Response({"error": "workspace not found"}, status=404)
+            binding = getattr(ws, "orchestration_binding", None)
+            if binding is None:
+                return Response(None)
+        return Response({
+            "tenantId": binding.tenant_id,
+            "tokenExpiresAt": binding.token_expires_at,
+            "updatedAt": binding.updated_at,
+        })
 
     def put(self, request, slug):
         from plane.db.models.workspace import Workspace
         from .models import AgentTeam, WorkspaceOrchestrationBinding
-        from .platform_connections import get_connection
+        from .platform_connections import invalidate_cache, write_binding_token
         ws = Workspace.objects.filter(slug=slug).first()
         if ws is None:
             return Response({"error": "workspace not found"}, status=404)
-        key = str(request.data.get("key") or "").strip()
-        if not get_connection(key):
-            return Response(error_payload("unknown_connection"), status=400)
-        if WorkspaceOrchestrationBinding.objects.filter(workspace=ws).exists():
-            return Response(error_payload("binding_immutable"), status=409)
+        tenant_id = str(request.data.get("tenantId") or "").strip()
+        token = str(request.data.get("token") or "").strip()
+        if not tenant_id or not token:
+            return Response(error_payload("binding_fields_required"), status=400)
+        expires_raw = str(request.data.get("tokenExpiresAt") or "").strip() or None
+
+        binding = WorkspaceOrchestrationBinding.objects.filter(workspace=ws).first()
+        if binding is not None:
+            if binding.tenant_id != tenant_id:
+                return Response(error_payload("binding_immutable"), status=409)
+            # 同租户：凭据轮换豁免
+            write_binding_token(binding, token)
+            if expires_raw:
+                from django.utils.dateparse import parse_datetime
+                parsed = parse_datetime(expires_raw)
+                if parsed is None:
+                    return Response(error_payload("binding_bad_expiry"), status=400)
+                binding.token_expires_at = parsed
+            binding.save(update_fields=["token_encrypted", "token_expires_at", "updated_at"])
+            invalidate_cache(str(ws.id))
+            return Response({"tenantId": tenant_id, "rotated": True})
         if AgentTeam.objects.filter(workspace=ws).exists():
             return Response(error_payload("binding_locked_by_teams"), status=409)
-        WorkspaceOrchestrationBinding.objects.create(
-            workspace=ws, connection_key=key, created_by=request.user)
-        return Response({"key": key}, status=201)
+        from django.utils.dateparse import parse_datetime
+        parsed = parse_datetime(expires_raw) if expires_raw else None
+        if expires_raw and parsed is None:
+            return Response(error_payload("binding_bad_expiry"), status=400)
+        binding = WorkspaceOrchestrationBinding(
+            workspace=ws, tenant_id=tenant_id, token_expires_at=parsed, created_by=request.user)
+        write_binding_token(binding, token)
+        binding.save()
+        invalidate_cache(str(ws.id))
+        return Response({"tenantId": tenant_id}, status=201)
+
 
 
 class TeamAgentCatalogEndpoint(OrchestrationBaseView):

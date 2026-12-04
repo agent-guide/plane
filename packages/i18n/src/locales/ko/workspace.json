@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "테넌트",
-    "placeholder": "선택하세요",
-    "hint": "디지털 직원과 워크플로가 실행되는 환경입니다. 생성 후 변경할 수 없습니다.",
-    "bind_failed": "플랫폼 바인딩 실패, 기본 플랫폼 사용",
-    "required": "테넌트를 선택하세요"
+    "tenant_id": "테넌트 ID",
+    "tenant_id_placeholder": "예: orch-prod",
+    "credential": "애플리케이션 자격 증명",
+    "credential_placeholder": "관리 콘솔에서 발급된 자격 증명 붙여넣기",
+    "hint": "디지털 직원과 워크플로가 실행되는 테넌트입니다. 생성 후 변경할 수 없습니다.",
+    "required": "테넌트 ID와 자격 증명을 입력하세요",
+    "bind_failed": "테넌트 바인딩 실패",
+    "label": "테넌트"
   }
 }

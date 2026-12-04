@@ -19,10 +19,13 @@ _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
-    """按工作区绑定解析连接（2026-12-02 多平台）；未配置返回 None 维持降级。"""
+    """按工作区绑定解析租户凭据（2026-12-04）。目录/名字解析是降级语义：
+    缺绑定或解密失败返回 None（页面显示回退值），不拖垮读路径——
+    执行路径（turn/invoke）才 fail-loud。"""
     from .platform_connections import resolve_connection
-    conn = resolve_connection(workspace_id)
-    if conn is None:
+    try:
+        conn = resolve_connection(workspace_id)
+    except RuntimeError:
         return None
     return conn.base_url, conn.token, conn.tenant_id
 
@@ -76,6 +79,33 @@ def _active_deployment_ids(base: str, token: str, tenant: str) -> set[str] | Non
         d.get("definitionId") for d in (items or [])
         if str(d.get("lifecycleState", "")).lower() == "active"
     }
+
+
+def missing_deployments(definition_ids, workspace_id: str | None = None) -> set[str] | None:
+    """启动预检（错误面设计 §4.2 fail-fast）：给定 agent 定义哪些没有 active 部署。
+
+    返回缺部署的定义 id 集合；网关未配置/不可达返回 **None**（降级放行——
+    预检外呼不能成为启动新单点，运行期 not_deployed 兜底仍在；降级打
+    warning 日志可观测）。本次事故根因（12-03 阿里云：定义在、部署漏配，
+    33 秒静默失败）的入口修复。
+    """
+    ids = set(definition_ids)
+    if not ids:
+        return set()
+    cfg = _config(workspace_id)
+    if cfg is None:
+        import logging
+        logging.getLogger("plane.orchestration").warning(
+            "preflight_deployment_check degraded: no platform connection configured")
+        return None
+    base, token, tenant = cfg
+    active = _active_deployment_ids(base, token, tenant)
+    if active is None:
+        import logging
+        logging.getLogger("plane.orchestration").warning(
+            "preflight_deployment_check degraded: gateway unreachable (tenant=%s)", tenant)
+        return None
+    return ids - active
 
 
 def list_catalog(workspace_id: str | None = None) -> list[dict] | None:

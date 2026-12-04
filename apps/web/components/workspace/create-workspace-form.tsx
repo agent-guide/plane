@@ -6,7 +6,6 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useState } from "react";
-import useSWR from "swr";
 import { observer } from "mobx-react";
 import { Controller, useForm } from "react-hook-form";
 import { Field } from "@makeplane/propel/components/field";
@@ -44,20 +43,12 @@ type Props = {
 
 const workspaceService = new WorkspaceService();
 
-/** 执行平台连接（建工作区时选择，2026-12-02 多平台定案） */
-type TPlatformConnection = { key: string; label: string; isDefault: boolean };
-
-export const listPlatformConnections = async (): Promise<TPlatformConnection[]> => {
-  const response = await fetch("/api/orchestration/connections/");
-  if (!response.ok) return [];
-  return response.json();
-};
-
-const bindPlatformConnection = async (workspaceSlug: string, key: string): Promise<boolean> => {
+/** 执行平台租户绑定（2026-12-04 定案：创建时填写租户ID+应用凭据） */
+const bindPlatform = async (workspaceSlug: string, tenantId: string, token: string): Promise<boolean> => {
   const response = await fetch(`/api/workspaces/${workspaceSlug}/orchestration/binding/`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key }),
+    body: JSON.stringify({ tenantId, token }),
   });
   return response.ok;
 };
@@ -77,11 +68,6 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
   // states
   const [slugError, setSlugError] = useState(false);
   const [invalidSlug, setInvalidSlug] = useState(false);
-  // 执行平台连接：清单 ≤1（只有默认）时整个字段不渲染——单一平台环境零打扰
-  const { data: platformConnections } = useSWR("ORCHESTRATION_CONNECTIONS", listPlatformConnections);
-  const connections = platformConnections ?? [];
-  // 平台作为表单字段（进 react-hook-form：未选时 isValid=false → 提交按钮禁用，
-  // 而非提交后才 toast；Enter 提交的兜底守卫仍在 handleCreateWorkspace）
   // router
   const router = useAppRouter();
   // store hooks
@@ -93,11 +79,11 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
     setValue,
     getValues,
     formState: { errors, isSubmitting, isValid },
-  } = useForm<IWorkspace & { platform?: string }>({ defaultValues, mode: "onChange" });
+  } = useForm<IWorkspace & { tenantId?: string; platformToken?: string }>({ defaultValues, mode: "onChange" });
 
-  const handleCreateWorkspace = async (formData: IWorkspace & { platform?: string }) => {
-    // 租户必选（Enter 直提可绕过禁用按钮，此处兜底——正常路径按钮已禁用）
-    if (connections.length > 0 && !formData.platform) {
+  const handleCreateWorkspace = async (formData: IWorkspace & { tenantId?: string; platformToken?: string }) => {
+    // 租户 ID 与应用凭据必填（2026-12-04 定案；Enter 直提的兜底——正常路径按钮已禁用）
+    if (!formData.tenantId?.trim() || !formData.platformToken?.trim()) {
       setToast({
         type: "error",
         title: t("workspace_creation.toast.error.title"),
@@ -111,17 +97,18 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
         setSlugError(false);
         try {
           const workspaceResponse = await createWorkspace(formData);
-          // 绑定执行平台（创建时机的唯一一次选择；失败不回滚工作区——
-          // 落默认连接仍可用，绑定缺失时建团队前可补）
-          if (formData.platform) {
-            const bound = await bindPlatformConnection(workspaceResponse.slug, formData.platform);
-            if (!bound) {
-              setToast({
-                type: "error",
-                title: t("workspace_creation.toast.error.title"),
-                message: t("orchestration_platform.bind_failed"),
-              });
-            }
+          // 绑定租户（创建时机的唯一一次；失败不回滚工作区，toast 指引重试）
+          const bound = await bindPlatform(
+            workspaceResponse.slug,
+            formData.tenantId.trim(),
+            formData.platformToken.trim()
+          );
+          if (!bound) {
+            setToast({
+              type: "error",
+              title: t("workspace_creation.toast.error.title"),
+              message: t("orchestration_platform.bind_failed"),
+            });
           }
           setToast({
             type: "success",
@@ -294,43 +281,66 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
             )}
           </div>
         </div>
-        {connections.length >= 1 && (
-          <div className="flex flex-col gap-2 text-body-xs-regular">
-            <span>
-              {t("orchestration_platform.label")}
-              <span className="ml-0.5 text-danger-primary">*</span>
-            </span>
-            <div className="w-full">
-              <Controller
-                name="platform"
-                control={control}
-                rules={{ required: t("orchestration_platform.required") }}
-                render={({ field }) => (
-                  <Select<TPlatformConnection>
-                    value={connections.find((c) => c.key === field.value) ?? null}
-                    /* Select 单选契约：onChange 回调选项 id 字符串（getOptionValue 值） */
-                    onChange={(key) => field.onChange(key ?? "")}
-                    getValues={() => connections}
-                    getOptionValue={(conn) => conn.key}
-                    getOptionLabel={(conn) => conn.label}
-                    showSearch={false}
-                    pinSelected={false}
-                    placeholder={t("orchestration_platform.placeholder")}
-                  >
-                    <Select.Trigger<TPlatformConnection> variant="select-md">
-                      {(selected) => (
-                        <span className="grow truncate text-left">
-                          {selected[0]?.label ?? t("orchestration_platform.placeholder")}
-                        </span>
-                      )}
-                    </Select.Trigger>
-                  </Select>
-                )}
-              />
-            </div>
+        <div className="flex flex-col gap-2 text-body-xs-regular">
+          <span>
+            {t("orchestration_platform.tenant_id")}
+            <span className="ml-0.5 text-danger-primary">*</span>
+          </span>
+          <div className="flex flex-col gap-1">
+            <Controller
+              control={control}
+              name="tenantId"
+              rules={{ required: t("orchestration_platform.required") }}
+              render={({ field: { value, onChange, ref } }) => (
+                <Field name="platformTenantId" invalid={Boolean(errors.tenantId)}>
+                  <InputGroup size="2xl">
+                    <Input
+                      size="2xl"
+                      id="platformTenantId"
+                      type="text"
+                      value={value ?? ""}
+                      onChange={onChange}
+                      ref={ref}
+                      placeholder={t("orchestration_platform.tenant_id_placeholder")}
+                      autoComplete="off"
+                    />
+                  </InputGroup>
+                </Field>
+              )}
+            />
+            <span className="text-caption-sm-regular text-danger-primary">{errors?.tenantId?.message}</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 text-body-xs-regular">
+          <span>
+            {t("orchestration_platform.credential")}
+            <span className="ml-0.5 text-danger-primary">*</span>
+          </span>
+          <div className="flex flex-col gap-1">
+            <Controller
+              control={control}
+              name="platformToken"
+              rules={{ required: t("orchestration_platform.required") }}
+              render={({ field: { value, onChange, ref } }) => (
+                <Field name="platformCredential" invalid={Boolean(errors.platformToken)}>
+                  <InputGroup size="2xl">
+                    <Input
+                      size="2xl"
+                      id="platformCredential"
+                      type="password"
+                      value={value ?? ""}
+                      onChange={onChange}
+                      ref={ref}
+                      placeholder={t("orchestration_platform.credential_placeholder")}
+                      autoComplete="off"
+                    />
+                  </InputGroup>
+                </Field>
+              )}
+            />
             <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
           </div>
-        )}
+        </div>
       </div>
       <div className="flex items-center gap-4">
         {secondaryButton}

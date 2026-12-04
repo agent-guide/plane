@@ -265,12 +265,10 @@ def _internal_node_call(method: str, path: str, payload: dict) -> dict:
 
 
 def _agwmngr_context(workspace_id: str | None = None) -> tuple[str, dict]:
-    """执行平台调用上下文（base 路径 + 认证头），按工作区绑定解析连接
-    （2026-12-02 多平台定案；未绑定/未传 → 默认连接，与历史行为一致）。"""
+    """执行平台调用上下文（base 路径 + 认证头），按工作区绑定解析租户凭据
+    （2026-12-04：绑定唯一来源，无 fallback——缺绑定由 resolve 报错并指引回填）。"""
     from .platform_connections import resolve_connection
     conn = resolve_connection(workspace_id)
-    if conn is None:
-        raise CodedError("connection_unconfigured", "执行平台租户未配置（ORCHESTRATION_CONNECTIONS / AGWMNGR_* env）")
     return (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}",
             {"Authorization": f"Bearer {conn.token}", "Content-Type": "application/json"})
 
@@ -872,7 +870,7 @@ def reconcile_runs_once() -> dict:
     （状态推进都走事件消费/受控启动链——单一事实源）
     """
     from . import execution as execution_svc
-    from .models import WorkItemExecution, ProjectTeamBinding
+    from .models import WorkItemExecution, ProjectTeamBinding, WorkflowVersion
     from plane.db.models.issue import Issue
     from django.utils import timezone as dj_tz
     # ① 补启动：活跃绑定项目的近 7 天工作项、无任何执行记录者
@@ -899,7 +897,18 @@ def reconcile_runs_once() -> dict:
             continue
         stats["checked"] += 1
         dag_run_id = f"exec-{ex.id[:12]}"
-        version = ex.binding.workflow_version
+        # 版本解析以 frozen_context 为准（2026-12-04 修）：断点续跑钉版/单卡
+        # 覆盖执行的 DAG 发布在冻结/覆盖版本下，而 binding.workflow_version
+        # 仍是旧值——按 binding 拼 dag_id 会查错 DAG → 404 → 静默跳过 →
+        # 终态永不收口（只能靠 DAG 主动回推，且回推 except: pass）。
+        # 与 frozen_definition 同源口径；快照缺失回退绑定当前版本（同旧语义）。
+        version = None
+        _frozen_vid = (ex.frozen_context or {}).get("workflowVersionId")
+        if _frozen_vid:
+            version = WorkflowVersion.objects.filter(
+                id=_frozen_vid).only("workflow_id", "version").first()
+        if version is None:
+            version = ex.binding.workflow_version
         from .dag_publication import dag_id
         try:
             run = client._request("GET", f"dags/{dag_id(version.workflow_id, version.version)}/dagRuns/{dag_run_id}")

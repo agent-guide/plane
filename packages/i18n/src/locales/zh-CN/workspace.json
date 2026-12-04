@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "租户",
-    "placeholder": "选择租户",
-    "hint": "数字员工与流程运行的平台环境。创建后不可更改。",
-    "bind_failed": "执行平台绑定失败，将使用默认平台",
-    "required": "请选择租户"
+    "tenant_id": "租户 ID",
+    "tenant_id_placeholder": "如 orch-prod",
+    "credential": "应用凭据",
+    "credential_placeholder": "粘贴管理端签发的应用凭据",
+    "hint": "数字员工与流程运行的租户环境，创建后不可更改。凭据在管理端「租户 → 应用」中签发。",
+    "required": "请填写租户 ID 与应用凭据",
+    "bind_failed": "租户绑定失败，请检查凭据后重试",
+    "label": "租户"
   }
 }

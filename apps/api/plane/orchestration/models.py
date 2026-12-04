@@ -38,17 +38,21 @@ class OrchestrationBaseModel(models.Model):
 
 
 class WorkspaceOrchestrationBinding(OrchestrationBaseModel):
-    """工作区 ↔ 执行平台连接绑定（2026-12-02 定案）。
+    """工作区 ↔ 执行平台租户绑定（2026-12-04 定案：创建时填写租户ID+应用凭据）。
 
-    - 只在**工作区创建时**写入（彼时无任何团队/会话/流程引用，选择零破坏），
-      之后终身不可改——租户是「员工住址」，换绑定=孤儿化全部既有引用。
-    - 仅存 connection_key（env 清单的引用）；连接本身（地址/租户/令牌）
-      是部署级决策，不入库。工作区删除级联删除绑定。
+    - 创建工作区时必填（agwmngr 管理端签发的应用凭据）；历史工作区由
+      backfill_workspace_bindings 命令以 env 值物化对齐——运行时**只看绑定，
+      无 fallback 分支**，缺绑定显式报错。
+    - tenant_id 终身不可改（换租户=孤儿化全部既有引用）；凭据可轮换
+      （换钥匙≠换房子，PUT 同租户更新 token 走此豁免）。
+    - token 经 license.encryption Fernet 加密落库，API 只写不回显。
     """
 
     workspace = models.OneToOneField(Workspace, on_delete=models.CASCADE,
                                      related_name="orchestration_binding")
-    connection_key = models.CharField(max_length=64)
+    tenant_id = models.CharField(max_length=64, default="")
+    token_encrypted = models.TextField(help_text="应用凭据（Fernet 加密，只写不读）", default="")
+    token_expires_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                    null=True, related_name="orchestration_bindings")
 

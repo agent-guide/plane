@@ -387,10 +387,13 @@
     }
   },
   "orchestration_platform": {
-    "label": "Inquilino",
-    "placeholder": "Elegir inquilino",
-    "hint": "Entorno donde corren empleados digitales y flujos. No se puede cambiar tras la creación.",
-    "bind_failed": "Error al vincular; se usará la plataforma predeterminada",
-    "required": "Seleccione un inquilino"
+    "tenant_id": "ID de inquilino",
+    "tenant_id_placeholder": "p. ej. orch-prod",
+    "credential": "Credencial de aplicación",
+    "credential_placeholder": "Pegue la credencial emitida por la consola",
+    "hint": "El inquilino donde corren empleados digitales y flujos. No se puede cambiar tras la creación.",
+    "required": "Se requieren ID de inquilino y credencial",
+    "bind_failed": "Error al vincular el inquilino",
+    "label": "Inquilino"
   }
 }
