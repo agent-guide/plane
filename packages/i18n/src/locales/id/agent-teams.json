@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Koneksi platform eksekusi tidak ada — hubungi administrator",
   "agent_teams_error_action_retry": "Coba lagi nanti",
   "agent_teams_error_action_admin": "Silakan hubungi administrator",
-  "agent_teams_error_action_self": "Periksa masukan Anda dan coba lagi"
+  "agent_teams_error_action_self": "Periksa masukan Anda dan coba lagi",
+  "agent_teams_error_direct_binding_missing": "Pekerja digital ini belum diaktifkan. Hubungi administrator",
+  "agent_teams_error_direct_binding_unauthorized": "Otorisasi untuk pekerja digital ini telah berakhir. Hubungi administrator untuk memulihkannya",
+  "agent_teams_error_deployment_not_ready": "Pekerja digital ini sementara tidak tersedia. Coba lagi nanti",
+  "agent_teams_error_gateway_credential_unavailable": "Pengaturan akses pekerja digital ini sementara tidak tersedia. Hubungi administrator",
+  "agent_teams_error_gateway_credential_expired": "Koneksi ke pekerja digital ini telah kedaluwarsa. Hubungi administrator untuk memperbaruinya",
+  "agent_teams_error_gateway_route_forbidden": "Anda tidak diizinkan menggunakan pekerja digital ini",
+  "agent_teams_error_gateway_unreachable": "Layanan sementara tidak dapat dihubungi. Coba lagi nanti",
+  "agent_teams_error_connection_contract_mismatch": "Pekerja digital ini sementara tidak tersedia. Coba lagi nanti",
+  "agent_teams_error_gateway_rejected": "Pemrosesan gagal. Coba lagi nanti"
 }

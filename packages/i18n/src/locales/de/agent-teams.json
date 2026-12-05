@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Die Verbindung zur Ausführungsplattform fehlt — wenden Sie sich an einen Administrator",
   "agent_teams_error_action_retry": "Versuchen Sie es später erneut",
   "agent_teams_error_action_admin": "Bitte wenden Sie sich an einen Administrator",
-  "agent_teams_error_action_self": "Überprüfen Sie Ihre Eingabe und versuchen Sie es erneut"
+  "agent_teams_error_action_self": "Überprüfen Sie Ihre Eingabe und versuchen Sie es erneut",
+  "agent_teams_error_direct_binding_missing": "Dieser digitale Mitarbeiter ist noch nicht aktiviert. Bitte Administrator kontaktieren",
+  "agent_teams_error_direct_binding_unauthorized": "Die Berechtigung für diesen digitalen Mitarbeiter ist abgelaufen. Bitte Administrator zur Wiederherstellung kontaktieren",
+  "agent_teams_error_deployment_not_ready": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
+  "agent_teams_error_gateway_credential_unavailable": "Die Zugriffseinstellungen dieses digitalen Mitarbeiters sind vorübergehend nicht verfügbar. Bitte Administrator kontaktieren",
+  "agent_teams_error_gateway_credential_expired": "Die Verbindung zu diesem digitalen Mitarbeiter ist abgelaufen. Bitte Administrator zur Erneuerung kontaktieren",
+  "agent_teams_error_gateway_route_forbidden": "Sie dürfen diesen digitalen Mitarbeiter nicht verwenden",
+  "agent_teams_error_gateway_unreachable": "Der Dienst ist vorübergehend nicht erreichbar. Bitte später erneut versuchen",
+  "agent_teams_error_connection_contract_mismatch": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
+  "agent_teams_error_gateway_rejected": "Verarbeitung fehlgeschlagen. Bitte später erneut versuchen"
 }

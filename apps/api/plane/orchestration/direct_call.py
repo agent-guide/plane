@@ -1,0 +1,318 @@
+# Copyright © 2026 agent-guide contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""网关直调（Phase 1）——权威设计 docs/v2/gateway-direct-call-design-v2.md。
+
+链路（全部 12-04 代码核验）：
+  应用平台令牌（workspace 绑定，platform_connections）
+    → GET  consumer/deployments/{id}/connection     直连情报（≤5min 契约，缓存 4min）
+    → POST consumer/external-access/{bindingId}/credentials  一次性领取 VK
+    → VK 作 Bearer 直调 POST {baseUrl}{routePath}/turn
+         builtin：顶层 session_id；ACP：options.runtime.thread_id（信封 version=v1）
+
+纪律（设计文档 §四/§七，评审必查）：
+- 无自动降级：gateway 模式任何环节失败 fail-loud（专用错误码），回滚=改 env 重启
+- 领取先持久化再使用；持久化失败照用内存值并记 error 日志（宁可轮换不可丢钥）
+- 静默禁止：所有 except 带分级日志
+- run_id 每次尝试唯一（重复会被网关拒，视为内部 bug fail-loud）
+"""
+import json
+import logging
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+
+from plane.license.utils.encryption import decrypt_data, encrypt_data
+
+logger = logging.getLogger("plane.orchestration.direct_call")
+
+# 本地出站绕过系统代理（与 worker._local_opener 同款——macOS Clash 拦 127.0.0.1
+# 的老坑，见 httpx 系统代理档案；direct_call 全部内部调用必须走此 opener，
+# 12-05 语义对齐评审发现：此前裸 urlopen 会走系统代理）
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+CONNECTION_CACHE_TTL = 240.0  # 契约 ≤5 分钟，留 1 分钟缓冲
+_CRED_EXPIRY_MARGIN = 60.0    # 到期前 60s 视为不可用（进行中 turn 的安全边际）
+_HTTP_TIMEOUT = 30.0
+
+
+class DirectCallError(Exception):
+    """直调链路专用错误（code 进错误映射表 §六；worker 捕获后转 AgentTurnError）。
+
+    code 集合与设计文档 §六 一一对应；retryable 供上层决定是否进重试梯
+    （gateway_credential_expired 等 False——防烧重试预算）。
+    """
+
+    def __init__(self, code: str, message: str, detail=None, retryable: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.detail = detail
+        self.retryable = retryable
+
+
+def resolve_connection_safe(workspace_id: str | None):
+    """resolve_connection 包装——缺绑定/解密失败抛 RuntimeError（非 DirectCallError），
+    直调分支若只 catch DirectCallError 会穿透成通用 agent_error（12-05 错误处理评审
+    发现的漏洞）。统一映射为 direct_binding_missing 专属码，技术提示只进 detail
+    （日志/DB），用户面由 i18n 码映射人话。
+    """
+    from .platform_connections import resolve_connection as _rc
+    try:
+        return _rc(workspace_id)
+    except RuntimeError as exc:
+        raise DirectCallError("direct_binding_missing", str(exc)) from exc
+
+
+def _parse_json_response(payload_bytes: bytes) -> dict:
+    """响应 JSON 解析——非 JSON 契约漂移 fail-loud 为 contract_mismatch（而非
+    裸 JSONDecodeError 穿透成通用码，12-05 评审漏洞 ②）。"""
+    try:
+        return json.loads(payload_bytes or b"{}")
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise DirectCallError("connection_contract_mismatch",
+                              f"consumer response not JSON: {str(exc)[:200]}") from exc
+
+
+def call_mode() -> str:
+    """双模式开关（strangler 过渡，sunset 见设计文档 §四）。缺省 agwmngr。"""
+    return "gateway" if os.environ.get("ORCHESTRATION_AGENT_CALL_MODE", "").strip().lower() == "gateway" else "agwmngr"
+
+
+# ── 直连情报 ────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class DirectConnection:
+    base_url: str      # 网关数据面地址（含协议）
+    route_path: str    # agent 路由前缀
+    binding_id: str    # 外部访问绑定（VK 领取用）
+    expires_at: float  # 情报有效期（monotonic 不可靠跨进程，存 wall epoch）
+
+
+_CONN_LOCK = threading.Lock()
+_CONN_CACHE: dict[str, tuple[float, DirectConnection]] = {}
+
+
+def invalidate_connection_cache(workspace_key: str | None = None) -> None:
+    with _CONN_LOCK:
+        if workspace_key is None:
+            _CONN_CACHE.clear()
+        else:
+            _CONN_CACHE.pop(workspace_key, None)
+
+
+def connection_info(conn, deployment_id: str, *, workspace_key: str = "") -> DirectConnection:
+    """直连情报（GET consumer/deployments/{id}/connection，4 分钟进程内缓存）。
+
+    契约原因映射：not_authorized→绑定失效；deployment_not_ready→可重试；
+    key_unavailable→密钥不可用（均设计文档 §六）。
+    """
+    key = f"{workspace_key}:{deployment_id}"
+    now = time.time()
+    with _CONN_LOCK:
+        hit = _CONN_CACHE.get(key)
+        if hit and now - hit[0] < CONNECTION_CACHE_TTL:
+            return hit[1]
+
+    url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
+           f"/consumer/deployments/{deployment_id}/connection")
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {conn.token}"})
+    try:
+        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+            payload = _parse_json_response(response.read())
+    except urllib.error.HTTPError as exc:
+        raise _map_consumer_error(exc, "connection") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"connection info unreachable: {exc}") from exc
+
+    base_url = str(payload.get("baseUrl") or "").rstrip("/")
+    route_path = str(payload.get("routePath") or "")
+    binding_id = str(payload.get("bindingId") or "")
+    if not (base_url.startswith("http://") or base_url.startswith("https://")) or not route_path or not binding_id:
+        # 契约漂移 fail-loud：响应形状与 ExternalConnection DTO 不符
+        raise DirectCallError("connection_contract_mismatch",
+                              f"connection payload missing baseUrl/routePath/bindingId: {str(payload)[:200]}")
+    info = DirectConnection(base_url=base_url, route_path=route_path, binding_id=binding_id,
+                            expires_at=now + CONNECTION_CACHE_TTL)
+    with _CONN_LOCK:
+        _CONN_CACHE[key] = (now, info)
+    return info
+
+
+def _map_consumer_error(exc: urllib.error.HTTPError, phase: str) -> DirectCallError:
+    """consumer 端 4xx/5xx → 设计文档 §六 错误码（body 带真因，不留状态码短语）。"""
+    try:
+        detail = exc.read().decode(errors="replace")[:300]
+    except OSError:
+        detail = ""
+    reasons = ""
+    try:
+        reasons = ",".join(json.loads(detail).get("reasons") or json.loads(detail).get("unavailableReasons") or [])
+    except (json.JSONDecodeError, AttributeError, ValueError):
+        pass
+    if "already delivered" in detail:
+        # 12-05 本地实测：领取不可重放（响应丢失即丢钥）——语义=需管理员轮换
+        return DirectCallError("gateway_credential_expired",
+                               f"credential already delivered (response lost); rotation required: {detail}")
+    if "not_authorized" in reasons or exc.code in (401, 403):
+        return DirectCallError("direct_binding_unauthorized",
+                               f"consumer {phase} rejected (HTTP {exc.code}): {detail}")
+    if "deployment_not_ready" in reasons:
+        return DirectCallError("deployment_not_ready", f"deployment not ready: {detail}", retryable=True)
+    if "key_unavailable" in reasons:
+        return DirectCallError("gateway_credential_unavailable",
+                               f"access key unavailable: {detail}")
+    if exc.code == 404:
+        return DirectCallError("direct_binding_missing",
+                               f"consumer {phase} not found (binding/deployment 未开通): {detail}")
+    if exc.code == 429:
+        return DirectCallError("rate_limit", f"consumer rate limited: {detail}", retryable=True)
+    return DirectCallError("gateway_rejected", f"consumer {phase} HTTP {exc.code}: {detail}",
+                           retryable=exc.code >= 500)
+
+
+def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
+    """gateway 模式部署解析（consumer 目录——应用令牌是 scoped 凭据，调不了
+    管理面 /deployments，2026-12-05 本地实测 403）。
+
+    ConsumerAgent.deployments 自带 deploymentId + runtimeType（发布快照口径），
+    一步取代管理面两跳（部署列表 + releases 快照读）。
+    返回 (deployment_id, runtime_type)；未部署/未就绪按 §六 报错。
+    """
+    url = f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}/consumer/agents"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {conn.token}"})
+    try:
+        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+            payload = _parse_json_response(response.read())
+    except urllib.error.HTTPError as exc:
+        raise _map_consumer_error(exc, "catalog") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"consumer catalog unreachable: {exc}") from exc
+    for agent in payload.get("items") or []:
+        if agent.get("definitionId") != agent_definition_id:
+            continue
+        # 选择语义对齐 _select_deployment（12-05 评审纠正）：多 active 是治理
+        # 残留，取 releaseNumber 最大者——永远驱动最新发布，避免选到旧版
+        candidates = [d for d in (agent.get("deployments") or [])
+                      if str(d.get("desiredState", "")).lower() == "active"]
+        if not candidates:
+            raise DirectCallError("deployment_not_ready",
+                                  f"agent {agent_definition_id} has no active deployment")
+        best = max(candidates, key=lambda d: int(d.get("releaseNumber") or 0))
+        if str(best.get("observedState", "")) == "unavailable":
+            raise DirectCallError("deployment_not_ready", f"deployment observed unavailable: {best}")
+        return str(best.get("deploymentId", "")), str(best.get("runtimeType", "")).lower()
+    raise DirectCallError("not_deployed", f"no deployment for agent {agent_definition_id}")
+
+
+# ── VK 领取与持久化 ─────────────────────────────────────────────────────────
+
+def _claim_via_api(conn, binding_id: str) -> tuple[str, str, float]:
+    """POST consumer/external-access/{bindingId}/credentials 一次性领取。
+
+    返回 (bearer, credential_id, expires_epoch)。响应丢失/不可重放由管理端轮换
+    兜底（设计文档 §三 ⚠ 过渡缓解）。
+    """
+    url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
+           f"/consumer/external-access/{binding_id}/credentials")
+    req = urllib.request.Request(url, method="POST", data=b"{}",
+                                 headers={"Authorization": f"Bearer {conn.token}",
+                                          "Content-Type": "application/json"})
+    try:
+        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+            payload = _parse_json_response(response.read())
+    except urllib.error.HTTPError as exc:
+        raise _map_consumer_error(exc, "credential claim") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"credential claim unreachable: {exc}") from exc
+    bearer = str(payload.get("bearer") or "")
+    if not bearer:
+        raise DirectCallError("connection_contract_mismatch",
+                              f"claim payload missing bearer: {str(payload)[:200]}")
+    credential = payload.get("credential") or {}
+    credential_id = str(credential.get("id") or "")
+    # expiresAt 必须存在且可解析（契约 ≤30 天，实测恒在）——缺失/畸形=契约漂移，
+    # 静默当 0 会致每次 turn 都重领撞「already delivered」连环错（12-05 复审）
+    expires_at = credential.get("expiresAt")
+    if not isinstance(expires_at, str) or not expires_at:
+        raise DirectCallError("connection_contract_mismatch",
+                              f"claim credential missing expiresAt: {str(credential)[:200]}")
+    try:
+        expires_epoch = time.mktime(time.strptime(expires_at[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError as exc:
+        raise DirectCallError("connection_contract_mismatch",
+                              f"claim credential malformed expiresAt {expires_at!r}") from exc
+    return bearer, credential_id, expires_epoch
+
+
+def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: str,
+                     *, force_refresh: bool = False) -> str:
+    """取该 (workspace, deployment) 的 VK：库内有效→解密返回；否则领取+持久化。
+
+    持久化失败：照用内存值（宁可轮换不可丢钥），error 日志留痕。
+    force_refresh：直调收到 401 后调用——标记旧记录失效重领一次（管理员轮换后
+    新版本可领；仍失败则按过期报错，不烧重试）。
+    """
+    from django.utils import timezone as dj_tz
+    from .models import DirectCallCredential
+
+    now = time.time()
+    row = DirectCallCredential.objects.filter(
+        workspace_id=workspace_id, deployment_id=deployment_id).first()
+    if not force_refresh and row and row.bearer_encrypted and row.expires_at \
+            and row.expires_at.timestamp() - now > _CRED_EXPIRY_MARGIN:
+        try:
+            return decrypt_data(row.bearer_encrypted)
+        except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
+            logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
+
+    bearer, credential_id, expires_epoch = _claim_via_api(conn, binding_id)
+    try:
+        expires_dt = dj_tz.make_aware(dj_tz.datetime.fromtimestamp(expires_epoch)) if expires_epoch else None
+        DirectCallCredential.objects.update_or_create(
+            workspace_id=workspace_id, deployment_id=deployment_id,
+            defaults={"binding_id": binding_id, "credential_id": credential_id,
+                      "bearer_encrypted": encrypt_data(bearer),
+                      "expires_at": expires_dt})
+    except Exception as exc:  # noqa: BLE001 —— 持久化失败照用（设计 §三：宁可轮换不可丢钥）
+        logger.error("direct_call 凭据持久化失败（本次照用内存值，建议管理员轮换）"
+                     " deploy=%s: %s", deployment_id, exc)
+    return bearer
+
+
+# ── 直调 turn 组装 ──────────────────────────────────────────────────────────
+
+def build_turn_url(info: DirectConnection) -> str:
+    return f"{info.base_url}{info.route_path}/turn"
+
+
+def build_turn_payload(*, prompt: str, session_hint: str, runtime_type: str) -> dict:
+    """北向 TurnRequest（decode.go 严格白名单实证，12-05 本地实测校准）：
+
+    - 顶层仅 input/session_id/permission/options——**run_id 不可传**（网关自生成，
+      调用方传即 unknown field 拒绝）；审计等价由 session/thread 键承载（我们的
+      会话键=execution:node:attempt，网关 usage span 可见，相关性不丢）
+    - builtin=顶层 session_id；ACP=options.runtime.thread_id（version=v1 信封必带）
+    """
+    if runtime_type == "acp":
+        return {"input": prompt,
+                "options": {"version": "v1", "runtime": {"thread_id": session_hint}}}
+    return {"input": prompt, "session_id": session_hint}
+
+
+def map_gateway_http_error(exc: urllib.error.HTTPError) -> DirectCallError:
+    """网关 turn 的 4xx/5xx → §六 映射（401 专属——不进重试梯）。"""
+    try:
+        detail = exc.read().decode(errors="replace")[:300]
+    except OSError:
+        detail = ""
+    if exc.code == 401:
+        return DirectCallError("gateway_credential_expired", f"gateway 401: {detail}")
+    if exc.code == 403:
+        return DirectCallError("gateway_route_forbidden", f"gateway 403: {detail}")
+    if exc.code == 429:
+        return DirectCallError("rate_limit", f"gateway 429: {detail}", retryable=True)
+    return DirectCallError("gateway_rejected", f"gateway HTTP {exc.code}: {detail}",
+                           retryable=exc.code >= 500)

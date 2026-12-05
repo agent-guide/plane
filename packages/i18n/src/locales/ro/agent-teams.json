@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Lipsește conexiunea la platforma de execuție — contactați un administrator",
   "agent_teams_error_action_retry": "Încercați din nou mai târziu",
   "agent_teams_error_action_admin": "Contactați un administrator",
-  "agent_teams_error_action_self": "Verificați datele introduse și încercați din nou"
+  "agent_teams_error_action_self": "Verificați datele introduse și încercați din nou",
+  "agent_teams_error_direct_binding_missing": "Acest angajat digital nu este încă activat. Contactați un administrator",
+  "agent_teams_error_direct_binding_unauthorized": "Autorizația pentru acest angajat digital a expirat. Contactați un administrator pentru a o restabili",
+  "agent_teams_error_deployment_not_ready": "Acest angajat digital este temporar indisponibil. Încercați din nou mai târziu",
+  "agent_teams_error_gateway_credential_unavailable": "Setările de acces pentru acest angajat digital sunt temporar indisponibile. Contactați un administrator",
+  "agent_teams_error_gateway_credential_expired": "Conexiunea la acest angajat digital a expirat. Contactați un administrator pentru a o reînnoi",
+  "agent_teams_error_gateway_route_forbidden": "Nu aveți voie să utilizați acest angajat digital",
+  "agent_teams_error_gateway_unreachable": "Serviciul este temporar inaccesibil. Încercați din nou mai târziu",
+  "agent_teams_error_connection_contract_mismatch": "Acest angajat digital este temporar indisponibil. Încercați din nou mai târziu",
+  "agent_teams_error_gateway_rejected": "Procesarea a eșuat. Încercați din nou mai târziu"
 }

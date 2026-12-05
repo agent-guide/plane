@@ -58,5 +58,14 @@
   "agent_teams_error_configuration_error": "De workflowconfiguratie is onvolledig — controleer het lid dat aan deze stap is toegewezen",
   "agent_teams_error_agent_error": "Uitvoering mislukt — voer opnieuw uit of neem contact op met een beheerder",
   "agent_teams_error_detail": "Technische details",
-  "agent_teams_error_view_team": "Team bekijken"
+  "agent_teams_error_view_team": "Team bekijken",
+  "agent_teams_error_direct_binding_missing": "Deze digitale medewerker is nog niet ingeschakeld. Neem contact op met een beheerder",
+  "agent_teams_error_direct_binding_unauthorized": "De autorisatie voor deze digitale medewerker is verlopen. Neem contact op met een beheerder om deze te herstellen",
+  "agent_teams_error_deployment_not_ready": "Deze digitale medewerker is tijdelijk niet beschikbaar. Probeer het later opnieuw",
+  "agent_teams_error_gateway_credential_unavailable": "De toegangsinstellingen van deze digitale medewerker zijn tijdelijk niet beschikbaar. Neem contact op met een beheerder",
+  "agent_teams_error_gateway_credential_expired": "De verbinding met deze digitale medewerker is verlopen. Neem contact op met een beheerder om deze te vernieuwen",
+  "agent_teams_error_gateway_route_forbidden": "U mag deze digitale medewerker niet gebruiken",
+  "agent_teams_error_gateway_unreachable": "De service is tijdelijk onbereikbaar. Probeer het later opnieuw",
+  "agent_teams_error_connection_contract_mismatch": "Deze digitale medewerker is tijdelijk niet beschikbaar. Probeer het later opnieuw",
+  "agent_teams_error_gateway_rejected": "Verwerking mislukt. Probeer het later opnieuw"
 }

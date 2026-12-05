@@ -505,7 +505,16 @@ export type AgentErrorCode =
   | "agent_error"
   | "branch_unmatched"
   | "engine_unconfigured"
-  | "connection_unconfigured";
+  | "connection_unconfigured"
+  | "direct_binding_missing"
+  | "direct_binding_unauthorized"
+  | "deployment_not_ready"
+  | "gateway_credential_unavailable"
+  | "gateway_credential_expired"
+  | "gateway_route_forbidden"
+  | "gateway_unreachable"
+  | "connection_contract_mismatch"
+  | "gateway_rejected";
 
 /** 稳定错误码 → 人话文案 key（会话气泡 + 运行时面板共用，D1 口径）。
  * 码的唯一事实源是后端 plane/errors/registry.py（RUNTIME_ERROR_CODES）；
@@ -521,6 +530,16 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   branch_unmatched: "agent_teams_error_branch_unmatched",
   engine_unconfigured: "agent_teams_error_engine_unconfigured",
   connection_unconfigured: "agent_teams_error_connection_unconfigured",
+  // 直调网关（设计 gateway-direct-call-design-v2 §六；文案纪律：机制词不上界面）
+  direct_binding_missing: "agent_teams_error_direct_binding_missing",
+  direct_binding_unauthorized: "agent_teams_error_direct_binding_unauthorized",
+  deployment_not_ready: "agent_teams_error_deployment_not_ready",
+  gateway_credential_unavailable: "agent_teams_error_gateway_credential_unavailable",
+  gateway_credential_expired: "agent_teams_error_gateway_credential_expired",
+  gateway_route_forbidden: "agent_teams_error_gateway_route_forbidden",
+  gateway_unreachable: "agent_teams_error_gateway_unreachable",
+  connection_contract_mismatch: "agent_teams_error_connection_contract_mismatch",
+  gateway_rejected: "agent_teams_error_gateway_rejected",
 };
 
 /** rate_limit / agent_error 的 detail 由后端提取成具体人话（如「限额…重置」、

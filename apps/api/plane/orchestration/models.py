@@ -57,6 +57,28 @@ class WorkspaceOrchestrationBinding(OrchestrationBaseModel):
                                    null=True, related_name="orchestration_bindings")
 
 
+class DirectCallCredential(OrchestrationBaseModel):
+    """网关直调数据凭证（VK）——按 (workspace, deployment) 一行，Fernet 加密落库。
+
+    - 领取一次性（consumer API），丢失须管理员轮换——故领取成功先持久化再使用
+      （设计 gateway-direct-call-design-v2 §三）
+    - expires_at 来自领取响应 credential.expiresAt；到期前 60s 视为不可用
+    - binding_id 快照自 connection 情报（管理员重建绑定时旧 VK 失效走 401 重领路径）
+    """
+
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE,
+                                  related_name="direct_call_credentials")
+    deployment_id = models.CharField(max_length=128)
+    binding_id = models.CharField(max_length=128, default="")
+    credential_id = models.CharField(max_length=128, default="")
+    bearer_encrypted = models.TextField(help_text="VK（Fernet 加密，只写不读）", default="")
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["workspace", "deployment_id"], name="uniq_direct_cred_ws_deployment")]
+
+
 class AgentTeam(OrchestrationBaseModel):
     """工作区级执行团队（↔ 旧 agent_teams；权限矩阵与配额在服务层）。"""
 

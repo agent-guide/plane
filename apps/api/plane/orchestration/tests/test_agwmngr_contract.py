@@ -81,24 +81,19 @@ class ShapeContractTests(unittest.TestCase):
 
 
 class CatalogFilterTests(unittest.TestCase):
-    """加成员目录过滤（2026-12-03「已发布专家目录」对齐）：
-
-    list_catalog 只回有活跃部署的定义；deployments 接口不可达时降级全量
-    （宁可多列不可清空）。冻结口径与 worker/chat 运行时解析一致
-    （definitionId + lifecycleState=active）。
+    """加成员目录（2026-12-05 迁 consumer 目录：应用令牌 scoped，管理面 agents/
+    deployments 403）。consumer 目录自带活跃部署过滤——只回有授权的部署的
+    agent（ConsumerAgent.deployments 非空）；consumer 不可达 → None（前端空态）。
     """
 
-    AGENTS_BODY = {"items": [
-        {"id": "agent:demo:deployed", "slug": "deployed", "draft": {"name": "已部署", "description": "d1"}},
-        {"id": "agent:demo:idle", "slug": "idle", "draft": {"name": "未部署", "description": "d2"}},
-    ]}
-    DEPLOYMENTS_BODY = {"items": [
-        {"id": "dep:1", "definitionId": "agent:demo:deployed", "lifecycleState": "active"},
-        {"id": "dep:2", "definitionId": "agent:demo:idle", "lifecycleState": "failed"},
+    CONSUMER_BODY = {"items": [
+        {"definitionId": "agent:demo:deployed", "name": "已部署", "description": "d1",
+         "deployments": [{"deploymentId": "dep:1"}]},
+        {"definitionId": "agent:demo:idle", "name": "未部署", "description": "d2",
+         "deployments": []},
     ]}
 
-    def _list_catalog(self, deployments_body):
-        """mock _config 与 opener：agents 正常回，deployments 按入参回（None=模拟网络失败）。"""
+    def _list_catalog(self, consumer_body):
         from plane.orchestration import agent_directory as ad
 
         class _Resp:
@@ -115,12 +110,11 @@ class CatalogFilterTests(unittest.TestCase):
                 return False
 
         def fake_open(req, timeout=0):
-            # 调用序：先 agents（目录），后 deployments（过滤）
-            if "/deployments" in req.full_url:
-                if deployments_body is None:
-                    raise urllib.error.URLError("deployments unreachable")
-                return _Resp(deployments_body)
-            return _Resp(self.AGENTS_BODY)
+            if "/consumer/agents" in req.full_url:
+                if consumer_body is None:
+                    raise urllib.error.URLError("consumer unreachable")
+                return _Resp(consumer_body)
+            raise AssertionError(f"unexpected call: {req.full_url}")
 
         with mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant")):
             with mock.patch.object(ad, "_opener") as opener:
@@ -128,12 +122,11 @@ class CatalogFilterTests(unittest.TestCase):
                 return ad.list_catalog("ws")
 
     def test_only_deployed_definitions_listed(self):
-        catalog = self._list_catalog(self.DEPLOYMENTS_BODY)
+        catalog = self._list_catalog(self.CONSUMER_BODY)
         self.assertEqual([c["id"] for c in catalog], ["agent:demo:deployed"])
 
-    def test_deployments_unreachable_falls_back_to_full_list(self):
-        catalog = self._list_catalog(None)
-        self.assertEqual({c["id"] for c in catalog}, {"agent:demo:deployed", "agent:demo:idle"})
+    def test_consumer_unreachable_returns_none(self):
+        self.assertIsNone(self._list_catalog(None))
 
 
 class LiveContractTests(unittest.TestCase):

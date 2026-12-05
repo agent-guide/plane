@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "実行プラットフォームへの接続がありません。管理者に連絡してください",
   "agent_teams_error_action_retry": "後でもう一度お試しください",
   "agent_teams_error_action_admin": "管理者に連絡してください",
-  "agent_teams_error_action_self": "入力を確認してもう一度お試しください"
+  "agent_teams_error_action_self": "入力を確認してもう一度お試しください",
+  "agent_teams_error_direct_binding_missing": "このデジタルスタッフはまだ利用開始されていません。管理者に連絡して有効化してください",
+  "agent_teams_error_direct_binding_unauthorized": "このデジタルスタッフの利用権限が失効しました。管理者に連絡して再度有効化してください",
+  "agent_teams_error_deployment_not_ready": "デジタルスタッフは一時的に利用できません。しばらくしてから再試行してください",
+  "agent_teams_error_gateway_credential_unavailable": "デジタルスタッフのアクセス設定が一時的に利用できません。管理者に連絡してください",
+  "agent_teams_error_gateway_credential_expired": "デジタルスタッフとの接続が期限切れです。管理者に連絡して更新してください",
+  "agent_teams_error_gateway_route_forbidden": "このデジタルスタッフを使用する権限がありません",
+  "agent_teams_error_gateway_unreachable": "サービスに一時的に接続できません。しばらくしてから再試行してください",
+  "agent_teams_error_connection_contract_mismatch": "デジタルスタッフは一時的に利用できません。しばらくしてから再試行してください",
+  "agent_teams_error_gateway_rejected": "処理に失敗しました。しばらくしてから再試行してください"
 }

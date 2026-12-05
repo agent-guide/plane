@@ -10,8 +10,11 @@
 """
 
 import json
+import logging
 import os
 import urllib.request
+
+logger = logging.getLogger("plane.orchestration.agent_directory")
 
 # macOS 系统代理（Clash 等）会拦截 127.0.0.1 出站——本地直连必须绕过
 # （httpx 同款坑：trust_env=False）
@@ -25,7 +28,9 @@ def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
     from .platform_connections import resolve_connection
     try:
         conn = resolve_connection(workspace_id)
-    except RuntimeError:
+    except RuntimeError as exc:
+        logger.warning("目录读路径降级：连接解析失败（workspace=%s）——缺绑定或凭据不可解: %s",
+                       workspace_id, exc)
         return None
     return conn.base_url, conn.token, conn.tenant_id
 
@@ -48,7 +53,8 @@ def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict
             headers={"Authorization": f"Bearer {token}"})
         with _opener.open(req, timeout=5) as response:
             items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception:
+    except Exception as exc:
+        logger.debug("名字解析降级（返回空映射，tenant=%s）: %s", tenant, exc)
         return {}
     names: dict[str, str] = {}
     for item in items:
@@ -73,7 +79,8 @@ def _active_deployment_ids(base: str, token: str, tenant: str) -> set[str] | Non
             headers={"Authorization": f"Bearer {token}"})
         with _opener.open(req, timeout=5) as response:
             items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception:
+    except Exception as exc:
+        logger.debug("活跃部署解析降级（tenant=%s）: %s", tenant, exc)
         return None
     return {
         d.get("definitionId") for d in (items or [])
@@ -118,19 +125,21 @@ def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
     if cfg is None:
         return None
     base, token, tenant = cfg
+    # 2026-12-05 直调对齐：改走 consumer 目录——应用令牌是 scoped 凭据，
+    # 管理面 agents/deployments 均 403（本地实测第三处走错门）；
+    # ConsumerAgent 只含有授权部署的 agent，自带活跃过滤，一次调用取代
+    # 旧「管理面 agents + deployments 两跳」。旧服务主体走 consumer 同样可用。
     try:
         req = urllib.request.Request(
-            f"{base}/api/platform/v1/tenants/{tenant}/agents",
+            f"{base}/api/platform/v1/tenants/{tenant}/consumer/agents",
             headers={"Authorization": f"Bearer {token}"})
         with _opener.open(req, timeout=5) as response:
             items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception:
+    except Exception as exc:
+        logger.warning("加成员目录降级（tenant=%s，前端空态）: %s", tenant, exc)
         return None
-    active = _active_deployment_ids(base, token, tenant)
-    if active is not None:
-        items = [item for item in items if item.get("id") in active]
     return [{
-        "id": item.get("id"),
-        "name": (item.get("draft") or {}).get("name") or item.get("slug") or item.get("id"),
-        "description": (item.get("draft") or {}).get("description") or "",
-    } for item in items]
+        "id": item.get("definitionId"),
+        "name": item.get("name") or item.get("definitionId"),
+        "description": item.get("description") or "",
+    } for item in items if item.get("deployments")]

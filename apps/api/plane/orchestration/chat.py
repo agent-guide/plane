@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
 import urllib.request
 
@@ -298,6 +299,14 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
     return None
 
 
+def _close_quietly(response_ctx) -> None:
+    """gateway 模式取消=断连；幂等 close，失败由调用方留痕。"""
+    try:
+        response_ctx.close()
+    except Exception:  # noqa: BLE001 —— with 块退出已 close，此处兜底幂等
+        pass
+
+
 def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       workspace_id: str | None = None):
@@ -327,24 +336,54 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
                 detail = ""
             raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
 
-    deployments = call_checked("GET", "/deployments")
-    items = deployments.get("items") if isinstance(deployments, dict) else deployments
-    deployment = next((d for d in (items or [])
-                       if d.get("definitionId") == agent_definition_id
-                       and str(d.get("lifecycleState", "")).lower() == "active"), None)
-    if not deployment:
-        raise AgentTurnError("not_deployed", f"no deployment for agent {agent_definition_id}")
-    runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
-    context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
+    # ①+②+③′ gateway 模式：部署解析走 consumer 目录（应用令牌 scoped，管理面
+    # /deployments 403——12-05 实测，与 worker 同款修法）；情报+VK+直连。
+    from . import direct_call as direct_call_svc
+    _gateway_mode = direct_call_svc.call_mode() == "gateway"
+    if _gateway_mode:
+        if not workspace_id:
+            raise AgentTurnError("direct_binding_missing",
+                                 "gateway 模式要求 workspace_id（凭据按工作区绑定）")
+        try:
+            _conn = direct_call_svc.resolve_connection_safe(workspace_id)
+            _dep_id, runtime_type = direct_call_svc.resolve_deployment(_conn, agent_definition_id)
+            _info = direct_call_svc.connection_info(_conn, _dep_id, workspace_key=str(workspace_id))
+            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), _dep_id, _info.binding_id)
+        except direct_call_svc.DirectCallError as exc:
+            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
+        deployment = {"id": _dep_id}
+    else:
+        deployments = call_checked("GET", "/deployments")
+        items = deployments.get("items") if isinstance(deployments, dict) else deployments
+        deployment = next((d for d in (items or [])
+                           if d.get("definitionId") == agent_definition_id
+                           and str(d.get("lifecycleState", "")).lower() == "active"), None)
+        if not deployment:
+            raise AgentTurnError("not_deployed", f"no deployment for agent {agent_definition_id}")
+        runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
     session_field = "thread_id" if runtime_type == "acp" else "session_id"
 
-    req = urllib.request.Request(
-        f"{base}/invocations/{context['id']}/turn", method="POST",
-        data=json.dumps({"input": prompt, session_field: session_hint}).encode(),
-        headers=headers)
+    if _gateway_mode:
+        req = urllib.request.Request(
+            direct_call_svc.build_turn_url(_info), method="POST",
+            data=json.dumps(direct_call_svc.build_turn_payload(
+                prompt=prompt, session_hint=session_hint, runtime_type=runtime_type)).encode(),
+            headers={"Authorization": f"Bearer {_bearer}",
+                     "Content-Type": "application/json",
+                     "Accept": "text/event-stream"})
+    else:
+        context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
+        req = urllib.request.Request(
+            f"{base}/invocations/{context['id']}/turn", method="POST",
+            data=json.dumps({"input": prompt, session_field: session_hint}).encode(),
+            headers=headers)
     try:
         response_ctx = _local_opener.open(req, timeout=600)
     except urllib.error.HTTPError as exc:
+        if _gateway_mode:
+            from .direct_call import map_gateway_http_error
+            mapped = map_gateway_http_error(exc)
+            raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
         try:
             detail = exc.read().decode(errors="replace")[:500]
         except OSError:
@@ -436,14 +475,26 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
             yield {"type": "done"}
     except AgentTurnError:
         # 未收口即放弃：显式取消沙箱 turn（同 worker.invoke_agent_node，
-        # 2026-11-21 孤儿 turn 事故后补——断连检测在事件停滞期不可靠）
-        _cancel_agent_turn(context['id'], base, headers)
+        # 2026-11-21 孤儿 turn 事故后补——断连检测在事件停滞期不可靠）。
+        # gateway 模式：取消=断连（生成器关闭即响应关闭，网关请求上下文回收
+        # turn）；显式 close 兜底，失败必留痕（孤儿红线不静默）。
+        if _gateway_mode:
+            _close_quietly(response_ctx)
+        else:
+            _cancel_agent_turn(context['id'], base, headers)
         raise
     finally:
         # 调用方关生成器（用户点停止=GeneratorExit）等未收口路径同样取消；
         # 正常 done 收口路径 finished=True 跳过
         if not finished:
-            _cancel_agent_turn(context['id'], base, headers)
+            if _gateway_mode:
+                try:
+                    _close_quietly(response_ctx)
+                except Exception as close_exc:  # noqa: BLE001 —— finally 内不让取消失败掩盖原异常
+                    logging.getLogger("plane.orchestration.chat").warning(
+                        "direct_call 取消断连失败（潜在孤儿 turn, session=%s）: %s", session_hint, close_exc)
+            else:
+                _cancel_agent_turn(context['id'], base, headers)
 
 
 # ---------------------------------------------------------------- 滚动摘要

@@ -58,5 +58,14 @@
   "agent_teams_error_configuration_error": "სამუშაო პროცესის კონფიგურაცია არასრულია — შეამოწმეთ ამ ნაბიჯზე პასუხისმგებელი წევრი",
   "agent_teams_error_agent_error": "შესრულება ვერ მოხერხდა — გაუშვით ხელახლა ან დაუკავშირდით ადმინისტრატორს",
   "agent_teams_error_detail": "ტექნიკური დეტალები",
-  "agent_teams_error_view_team": "გუნდის ნახვა"
+  "agent_teams_error_view_team": "გუნდის ნახვა",
+  "agent_teams_error_direct_binding_missing": "ეს ციფრული თანამშრომელი ჯერ არ არის გააქტიურებული. დაუკავშირდით ადმინისტრატორს",
+  "agent_teams_error_direct_binding_unauthorized": "ამ ციფრული თანამშრომლის ავტორიზაცია ამოიწურა. აღსადგენად დაუკავშირდით ადმინისტრატორს",
+  "agent_teams_error_deployment_not_ready": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
+  "agent_teams_error_gateway_credential_unavailable": "ამ ციფრული თანამშრომლის წვდომის პარამეტრები დროებით მიუწვდომელია. დაუკავშირდით ადმინისტრატორს",
+  "agent_teams_error_gateway_credential_expired": "ამ ციფრულ თანამშრომელთან კავშირის ვადა ამოიწურა. განსაახლებლად დაუკავშირდით ადმინისტრატორს",
+  "agent_teams_error_gateway_route_forbidden": "ამ ციფრული თანამშრომლის გამოყენების უფლება არ გაქვთ",
+  "agent_teams_error_gateway_unreachable": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
+  "agent_teams_error_connection_contract_mismatch": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
+  "agent_teams_error_gateway_rejected": "დამუშავება ვერ მოხერხდა. სცადეთ მოგვიანებით"
 }

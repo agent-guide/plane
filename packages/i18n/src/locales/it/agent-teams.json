@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Manca la connessione alla piattaforma di esecuzione — contatta un amministratore",
   "agent_teams_error_action_retry": "Riprova più tardi",
   "agent_teams_error_action_admin": "Contatta un amministratore",
-  "agent_teams_error_action_self": "Controlla l'inserimento e riprova"
+  "agent_teams_error_action_self": "Controlla l'inserimento e riprova",
+  "agent_teams_error_direct_binding_missing": "Questo lavoratore digitale non è ancora abilitato. Contatta un amministratore",
+  "agent_teams_error_direct_binding_unauthorized": "L'autorizzazione per questo lavoratore digitale è scaduta. Contatta un amministratore per ripristinarla",
+  "agent_teams_error_deployment_not_ready": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",
+  "agent_teams_error_gateway_credential_unavailable": "Le impostazioni di accesso di questo lavoratore digitale sono temporaneamente non disponibili. Contatta un amministratore",
+  "agent_teams_error_gateway_credential_expired": "La connessione a questo lavoratore digitale è scaduta. Contatta un amministratore per rinnovarla",
+  "agent_teams_error_gateway_route_forbidden": "Non sei autorizzato a usare questo lavoratore digitale",
+  "agent_teams_error_gateway_unreachable": "Il servizio è temporaneamente irraggiungibile. Riprova più tardi",
+  "agent_teams_error_connection_contract_mismatch": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",
+  "agent_teams_error_gateway_rejected": "Elaborazione non riuscita. Riprova più tardi"
 }

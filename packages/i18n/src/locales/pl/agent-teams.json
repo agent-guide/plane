@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Brakuje połączenia z platformą wykonawczą — skontaktuj się z administratorem",
   "agent_teams_error_action_retry": "Spróbuj ponownie później",
   "agent_teams_error_action_admin": "Skontaktuj się z administratorem",
-  "agent_teams_error_action_self": "Sprawdź dane i spróbuj ponownie"
+  "agent_teams_error_action_self": "Sprawdź dane i spróbuj ponownie",
+  "agent_teams_error_direct_binding_missing": "Ten cyfrowy pracownik nie jest jeszcze włączony. Skontaktuj się z administratorem",
+  "agent_teams_error_direct_binding_unauthorized": "Uprawnienie dla tego cyfrowego pracownika wygasło. Skontaktuj się z administratorem, aby je przywrócić",
+  "agent_teams_error_deployment_not_ready": "Ten cyfrowy pracownik jest chwilowo niedostępny. Spróbuj ponownie później",
+  "agent_teams_error_gateway_credential_unavailable": "Ustawienia dostępu tego cyfrowego pracownika są chwilowo niedostępne. Skontaktuj się z administratorem",
+  "agent_teams_error_gateway_credential_expired": "Połączenie z tym cyfrowym pracownikiem wygasło. Skontaktuj się z administratorem, aby je odnowić",
+  "agent_teams_error_gateway_route_forbidden": "Nie masz uprawnień do korzystania z tego cyfrowego pracownika",
+  "agent_teams_error_gateway_unreachable": "Usługa jest chwilowo niedostępna. Spróbuj ponownie później",
+  "agent_teams_error_connection_contract_mismatch": "Ten cyfrowy pracownik jest chwilowo niedostępny. Spróbuj ponownie później",
+  "agent_teams_error_gateway_rejected": "Przetwarzanie nie powiodło się. Spróbuj ponownie później"
 }

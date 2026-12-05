@@ -58,5 +58,14 @@
   "agent_teams_error_configuration_error": "Конфигурацията на работния процес е непълна — проверете члена, отговорен за тази стъпка",
   "agent_teams_error_agent_error": "Изпълнението се провали — стартирайте отново или се свържете с администратор",
   "agent_teams_error_detail": "Технически детайли",
-  "agent_teams_error_view_team": "Преглед на екипа"
+  "agent_teams_error_view_team": "Преглед на екипа",
+  "agent_teams_error_direct_binding_missing": "Този цифров служител все още не е активиран. Свържете се с администратор",
+  "agent_teams_error_direct_binding_unauthorized": "Разрешението за този цифров служител изтече. Свържете се с администратор за възстановяване",
+  "agent_teams_error_deployment_not_ready": "Този цифров служител е временно недостъпен. Опитайте отново по-късно",
+  "agent_teams_error_gateway_credential_unavailable": "Настройките за достъп на този цифров служител са временно недостъпни. Свържете се с администратор",
+  "agent_teams_error_gateway_credential_expired": "Връзката с този цифров служител изтече. Свържете се с администратор за подновяване",
+  "agent_teams_error_gateway_route_forbidden": "Нямате право да използвате този цифров служител",
+  "agent_teams_error_gateway_unreachable": "Услугата е временно недостъпна. Опитайте отново по-късно",
+  "agent_teams_error_connection_contract_mismatch": "Този цифров служител е временно недостъпен. Опитайте отново по-късно",
+  "agent_teams_error_gateway_rejected": "Обработката не успя. Опитайте отново по-късно"
 }

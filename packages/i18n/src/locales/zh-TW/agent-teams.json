@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "執行平台連接缺失，請聯繫管理員",
   "agent_teams_error_action_retry": "請稍後重試",
   "agent_teams_error_action_admin": "請聯繫管理員處理",
-  "agent_teams_error_action_self": "請檢查輸入後重試"
+  "agent_teams_error_action_self": "請檢查輸入後重試",
+  "agent_teams_error_direct_binding_missing": "該數字員工尚未開通使用，請聯絡管理員開通",
+  "agent_teams_error_direct_binding_unauthorized": "該數字員工的使用授權已失效，請聯絡管理員重新開通",
+  "agent_teams_error_deployment_not_ready": "數字員工暫時不可用，請稍後重試",
+  "agent_teams_error_gateway_credential_unavailable": "數字員工的存取設定暫時不可用，請聯絡管理員處理",
+  "agent_teams_error_gateway_credential_expired": "與數字員工的連線已過期，請聯絡管理員更新",
+  "agent_teams_error_gateway_route_forbidden": "無權使用該數字員工",
+  "agent_teams_error_gateway_unreachable": "服務暫時無法連線，請稍後重試",
+  "agent_teams_error_connection_contract_mismatch": "數字員工暫時不可用，請稍後重試",
+  "agent_teams_error_gateway_rejected": "處理失敗，請稍後重試"
 }

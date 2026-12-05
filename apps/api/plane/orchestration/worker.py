@@ -15,6 +15,11 @@ HTTP 客户端用 urllib 零新依赖。
 
 import base64
 import json
+import logging
+
+# 对账类失败连续计数（≥10 次从 warning 升级 error——防「永远下轮再试」隐形停滞；
+# 成功一轮即重置）
+_RECONCILE_FAIL: dict[str, int] = {}
 from threading import Lock
 from typing import Any
 import time
@@ -594,13 +599,15 @@ def _cancel_agent_turn(context_id: str, base: str, headers: dict) -> None:
     try:
         with _local_opener.open(req, timeout=10) as response:
             response.read()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 —— 取消失败=潜在孤儿烧钱（11-21 红线），必留痕
+        logging.getLogger("plane.orchestration.worker").warning(
+            "显式取消 turn 失败（潜在孤儿，context=%s）: %s", context_id, exc)
 
 
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
-                      trace_sink=None, workspace_id: str | None = None) -> str:
+                      trace_sink=None, workspace_id: str | None = None,
+                      run_id: str = "") -> str:
     """agent 节点执行：解析部署 → 建调用上下文 → turn（SSE 聚合为完整回复）。
 
     阶段 0/1′ 摸底验证的租户调用链；SSE 形态与旧 llm_gateway 同源
@@ -638,26 +645,68 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                 detail = ""
             raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
 
-    # ① 解析部署：agent 定义 → active 部署里版本号最大的（appliedReleaseNumber）。
-    deployments = call_checked("GET", "/deployments")
-    items = deployments.get("items") if isinstance(deployments, dict) else deployments
-    deployment = _select_deployment(items or [], agent_definition_id)
+    # ①+② gateway 模式：部署解析走 consumer 目录（应用令牌是 scoped 凭据，
+    # 管理面 /deployments 会 403——12-05 本地实测）；ConsumerDeployment 自带
+    # runtimeType（发布快照口径），一并取代 releases 快照读。
+    from . import direct_call as direct_call_svc
+    _gateway_mode = direct_call_svc.call_mode() == "gateway"
+    if _gateway_mode:
+        if not workspace_id:
+            raise AgentTurnError("direct_binding_missing",
+                                 "gateway 模式要求 workspace_id（凭据按工作区绑定）")
+        try:
+            _conn = direct_call_svc.resolve_connection_safe(workspace_id)
+            _dep_id, runtime_type = direct_call_svc.resolve_deployment(_conn, agent_definition_id)
+            deployment = {"id": _dep_id}
+        except direct_call_svc.DirectCallError as exc:
+            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
+    else:
+        # ① 解析部署：agent 定义 → active 部署里版本号最大的（appliedReleaseNumber）。
+        deployments = call_checked("GET", "/deployments")
+        items = deployments.get("items") if isinstance(deployments, dict) else deployments
+        deployment = _select_deployment(items or [], agent_definition_id)
 
-    # ② 运行时类型（A1，2026-11-15）：按 appliedReleaseId 查发布定义快照——
-    # snapshot.runtime.type 是「部署那一刻」的权威值（发布快照不可变，员工
-    # 改稿不漂移）；按 (deployment, appliedReleaseId) 进程内缓存（release
-    # 不可变，缓存无失效问题）。取不到/未知值 fail-loud，不猜测。
-    runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
+        # ② 运行时类型（A1，2026-11-15）：按 appliedReleaseId 查发布定义快照——
+        # snapshot.runtime.type 是「部署那一刻」的权威值（发布快照不可变，员工
+        # 改稿不漂移）；按 (deployment, appliedReleaseId) 进程内缓存（release
+        # 不可变，缓存无失效问题）。取不到/未知值 fail-loud，不猜测。
+        runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
 
-    # ③ 调用上下文（15 分钟有效；key 解析交平台默认）
-    context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
+    # ③′ 网关直调：情报+VK+直连（取消=断连，11-21 红线由 finally close 保证；
+    # 任何环节失败 fail-loud 专用码，不降级）。agwmngr 模式走 invocation 上下文。
+    _gw = None  # (DirectConnection, bearer)
+    if _gateway_mode:
+        try:
+            _info = direct_call_svc.connection_info(_conn, str(deployment["id"]), workspace_key=str(workspace_id))
+            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), str(deployment["id"]), _info.binding_id)
+            _gw = (_info, _bearer)
+        except direct_call_svc.DirectCallError as exc:
+            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
+    else:
+        # ③ 调用上下文（15 分钟有效；key 解析交平台默认）
+        context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
 
     # ④ turn：SSE 聚合（节点超时预算 + 回调余量；builtin 直答通常 <60s）
     # 会话字段按运行时显式构造（替代旧「先 builtin 后按报错文案换 ACP」的
     # 试探）：builtin 带 session_id（调用方命名、同 key 续会话）；ACP 带
     # thread_id 且禁带自造 session_id（ACP 的 session 由网关分配）。
     session_field = "thread_id" if runtime_type == "acp" else "session_id"
+
+    def _open_gateway_turn(payload_body: dict):
+        _info, _bearer = _gw
+        direct_payload = direct_call_svc.build_turn_payload(
+            prompt=payload_body.get("input", ""), session_hint=payload_body.get(session_field, ""),
+            runtime_type=runtime_type)
+        return urllib.request.Request(
+            direct_call_svc.build_turn_url(_info), method="POST",
+            data=json.dumps(direct_payload).encode(),
+            headers={"Authorization": f"Bearer {_bearer}",
+                     "Content-Type": "application/json",
+                     "Accept": "text/event-stream"})
+
     def open_turn(payload: dict):
+        if _gateway_mode:
+            return _open_gateway_turn(payload)
         return urllib.request.Request(
             f"{base}/invocations/{context['id']}/turn", method="POST",
             data=json.dumps(payload).encode(),
@@ -744,22 +793,49 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             trace_sink({"t": wall_ms, "k": "tool", "s": "end", "name": name,
                         "ms": int((now - started) * 1000) if started is not None else None,
                         "out": out})
+    # run_id 不进任何 wire 载荷（网关自生成、北向禁传；代理面白名单也无此字段）——
+    # 仅作本进程取消告警日志的关联提示（12-05 自查残留：此前误混进 _turn_body
+    # 会漏进代理 turn 载荷）
+    _turn_body = {"input": prompt, session_field: session_hint}
+
+    def _open():
+        return _local_opener.open(open_turn(_turn_body), timeout=600)
+
     try:
-        response_ctx = _local_opener.open(
-            open_turn({"input": prompt, session_field: session_hint}), timeout=600)
+        response_ctx = _open()
     except urllib.error.HTTPError as exc:
-        # 排障刚需：agwmngr/网关侧 4xx/5xx 的响应体带真因，不能只留状态码
-        try:
-            detail = exc.read().decode(errors="replace")[:500]
-        except OSError:
-            detail = ""
-        try:
-            payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
-        except (json.JSONDecodeError, TypeError, ValueError):
-            payload = detail
-        raise AgentTurnError((payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict) else _fallback_turn_error_code(exc.code),
-                             f"agent turn rejected: HTTP {exc.code} {detail}",
-                             detail=payload) from exc
+        if _gateway_mode:
+            # §六 映射：401=VK 失效（一次重领——管理员轮换后新版本可领；仍失败按
+            # 过期报错，不进重试梯防烧预算）；其余状态各自专属码。
+            from .direct_call import map_gateway_http_error
+            mapped = map_gateway_http_error(exc)
+            if mapped.code != "gateway_credential_expired" or _gw is None:
+                raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
+            _info = _gw[0]
+            try:
+                _conn = direct_call_svc.resolve_connection_safe(workspace_id)
+                new_bearer = direct_call_svc.claim_credential(
+                    _conn, str(workspace_id), str(deployment["id"]), _info.binding_id,
+                    force_refresh=True)
+                _gw = (_info, new_bearer)
+                response_ctx = _open()
+            except (urllib.error.HTTPError, OSError, direct_call_svc.DirectCallError) as rexc:
+                detail2 = rexc.message if isinstance(rexc, direct_call_svc.DirectCallError) else str(rexc)
+                raise AgentTurnError("gateway_credential_expired",
+                                     f"VK 失效且重领失败：{detail2}") from rexc
+        else:
+            # 排障刚需：agwmngr/网关侧 4xx/5xx 的响应体带真因，不能只留状态码
+            try:
+                detail = exc.read().decode(errors="replace")[:500]
+            except OSError:
+                detail = ""
+            try:
+                payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
+            except (json.JSONDecodeError, TypeError, ValueError):
+                payload = detail
+            raise AgentTurnError((payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict) else _fallback_turn_error_code(exc.code),
+                                 f"agent turn rejected: HTTP {exc.code} {detail}",
+                                 detail=payload) from exc
     try:
         with response_ctx as response:
             # SSE 信封：event: <type> / data: {json}——delta 事件取 text 聚合；
@@ -824,9 +900,18 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                             else:
                                 _ask_open.discard(_ask_key)
     except AgentTurnError:
-        # 未收口即放弃：显式取消沙箱 turn，防事件停滞期断连检测失灵留孤儿
+        # 未收口即放弃：显式取消沙箱 turn，防事件停滞期断连检测失灵留孤儿。
+        # gateway 模式取消=断连本身（turn 生命周期绑定请求上下文，代码层
+        # Phase 0 已证）；close 失败必留痕——11-21 孤儿红线，不静默。
         _emit("gen", "end")
-        _cancel_agent_turn(context['id'], base, headers)
+        if _gateway_mode:
+            try:
+                response_ctx.close()
+            except Exception as close_exc:  # noqa: BLE001 —— 取消失败=潜在孤儿烧钱
+                logging.getLogger("plane.orchestration.worker").warning(
+                    "direct_call 取消断连失败（潜在孤儿 turn，run_id=%s）: %s", run_id, close_exc)
+        else:
+            _cancel_agent_turn(context['id'], base, headers)
         raise
     _emit("gen", "end")
     return "".join(pieces)
@@ -857,8 +942,16 @@ def reconcile_publishing_once() -> dict:
             if wait_until_ready(client, dag_id=identifier, definition_hash=version.content_hash, timeout_seconds=30):
                 wf_svc.finish_publish(version=version, engine_deploy_ref={"dag_id": identifier})
                 stats["settled"] += 1
-        except Exception:
-            pass  # 引擎暂不可达：下轮再试
+        except Exception as exc:  # noqa: BLE001 —— 下轮再试但必留痕；连续失败升级 error
+            _RECONCILE_FAIL["publish"] = _RECONCILE_FAIL.get("publish", 0) + 1
+            log = logging.getLogger("plane.orchestration.worker")
+            (log.error if _RECONCILE_FAIL["publish"] >= 10 else log.warning)(
+                "发布收尾对账失败（连续 %d 次，version=%s）: %s",
+                _RECONCILE_FAIL["publish"], version.id, exc)
+    else:
+        pass
+    if stats["settled"]:
+        _RECONCILE_FAIL.pop("publish", None)
     return stats
 
 
@@ -886,8 +979,12 @@ def reconcile_runs_once() -> dict:
             try:
                 execution_svc.start_execution(
                     issue=issue, binding=bindings[issue.project_id], user_id=issue.created_by_id)
-            except Exception:
-                pass  # 校验链失败等下一轮/面板可见
+            except Exception as exc:  # noqa: BLE001 —— 等下一轮但必留痕；连续失败升级
+                _RECONCILE_FAIL["start"] = _RECONCILE_FAIL.get("start", 0) + 1
+                log = logging.getLogger("plane.orchestration.worker")
+                (log.error if _RECONCILE_FAIL["start"] >= 10 else log.warning)(
+                    "补启动对账失败（连续 %d 次，issue=%s）: %s",
+                    _RECONCILE_FAIL["start"], issue.id, exc)
     # ② 终态对账
     from .state_machine import TERMINAL_STATUSES
     client = airflow_client_from_env()
@@ -1037,8 +1134,9 @@ def _post_supplement_ack(*, execution, node: dict, ack_text: str | None = None) 
             access="INTERNAL",
             created_by=bot,
         )
-    except Exception:
-        pass  # 回执非事实源：静默降级，不阻断节点收口
+    except Exception as exc:  # noqa: BLE001 —— 回执非事实源不阻断，但留 info 痕
+        logging.getLogger("plane.orchestration.worker").info(
+            "消费回执回评跳过（非事实源，node=%s）: %s", node.get("key"), exc)
 
 
 def handle_engine_start(*, execution_id: str, workflow_version_id: str) -> None:
@@ -1105,8 +1203,11 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                          "error_normalized": _normalize_agent_error(exc),
                          "attempt": attempt,
                      })
-        except Exception:
-            pass  # 记录写不进（执行已删等）：节点由引擎超时兜底
+        except Exception as exc:  # noqa: BLE001 —— 记录写不进：引擎超时兜底，但 error 留痕
+            # （断点续跑依赖节点记录做继承，写失败影响重试语义——必须可见）
+            logging.getLogger("plane.orchestration.worker").error(
+                "节点失败记录写入失败（断点续跑继承数据可能缺失，node=%s）: %s",
+                node.get("key"), exc)
         raise
 
 
@@ -1205,15 +1306,19 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
             trace_events.append(evt)
             if record is not None:
                 NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 —— trace 非事实源，debug 留痕
+            logging.getLogger("plane.orchestration.worker").debug(
+                "trace 事件写库跳过（node=%s）: %s", node.get("key"), exc)
 
     # 工作区绑定解析执行平台连接（2026-12-02 多平台）：execution 经 issue 取
     _workspace_id = str(execution.issue.workspace_id)
     reply = invoke_agent_node(
         agent_definition_id=node["expertId"], prompt=prompt,
         session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
-        workspace_id=_workspace_id)
+        workspace_id=_workspace_id,
+        # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
+        # 轨迹由网关 metrics + run_id 承接，设计 §四）
+        run_id=f"{execution.id}:{node['key']}:{attempt}")
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
     if not reply.strip():

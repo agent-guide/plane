@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Отсутствует подключение к платформе выполнения — обратитесь к администратору",
   "agent_teams_error_action_retry": "Повторите попытку позже",
   "agent_teams_error_action_admin": "Обратитесь к администратору",
-  "agent_teams_error_action_self": "Проверьте введённые данные и повторите попытку"
+  "agent_teams_error_action_self": "Проверьте введённые данные и повторите попытку",
+  "agent_teams_error_direct_binding_missing": "Этот цифровой сотрудник ещё не активирован. Обратитесь к администратору",
+  "agent_teams_error_direct_binding_unauthorized": "Разрешение для этого цифрового сотрудника истекло. Обратитесь к администратору для восстановления",
+  "agent_teams_error_deployment_not_ready": "Цифровой сотрудник временно недоступен. Повторите попытку позже",
+  "agent_teams_error_gateway_credential_unavailable": "Настройки доступа этого цифрового сотрудника временно недоступны. Обратитесь к администратору",
+  "agent_teams_error_gateway_credential_expired": "Подключение к этому цифровому сотруднику истекло. Обратитесь к администратору для продления",
+  "agent_teams_error_gateway_route_forbidden": "У вас нет прав на использование этого цифрового сотрудника",
+  "agent_teams_error_gateway_unreachable": "Сервис временно недоступен. Повторите попытку позже",
+  "agent_teams_error_connection_contract_mismatch": "Цифровой сотрудник временно недоступен. Повторите попытку позже",
+  "agent_teams_error_gateway_rejected": "Не удалось обработать. Повторите попытку позже"
 }

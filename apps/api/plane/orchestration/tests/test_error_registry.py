@@ -13,7 +13,7 @@
 import json
 import re
 from pathlib import Path
-from unittest import TestCase
+from django.test import TestCase
 
 from plane.errors import REGISTRY, RUNTIME_ERROR_CODES, error_payload
 from plane.orchestration.services import TeamDomainError
@@ -124,16 +124,23 @@ class EnvelopeIntegrationTests(TestCase):
         from django.contrib.auth import get_user_model
         from django.test import Client
         from plane.db.models.workspace import Workspace, WorkspaceMember
+        import uuid as _uuid
+        tag = _uuid.uuid4().hex[:8]
         User = get_user_model()
         client = Client()
-        owner = User.objects.create_user(email="env-o@test.io", username="env-o")
-        ws = Workspace.objects.create(name="envws", slug="env-orch", owner=owner)
+        owner = User.objects.create_user(email=f"env-{tag}@test.io", username=f"env-{tag}")
+        ws = Workspace.objects.create(name="envws", slug=f"env-{tag}", owner=owner)
         WorkspaceMember.objects.create(workspace=ws, member=owner, role=20)
         client.force_login(owner)
-        # 同名团队冲突（agent_team_name_conflict）作被测端点
+        # 同名团队冲突（agent_team_name_conflict）作被测端点。
+        # savepoint 包裹：TestCase 单事务下 IntegrityError 若逃逸会毒化事务
+        #（PG aborted），每请求一个保存点可回滚恢复（生产 autocommit 无此问题）
+        from django.db import transaction
+        r = None
         for _ in range(2):
-            r = client.post("/api/workspaces/env-orch/agent-teams/",
-                            {"name": "同名团队"}, content_type="application/json")
+            with transaction.atomic():
+                r = client.post(f"/api/workspaces/{ws.slug}/agent-teams/",
+                                {"name": "同名团队"}, content_type="application/json")
         return r
 
     def test_http_endpoint_returns_full_envelope(self):

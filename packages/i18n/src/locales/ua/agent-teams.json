@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Відсутнє з'єднання з платформою виконання — зверніться до адміністратора",
   "agent_teams_error_action_retry": "Повторіть спробу пізніше",
   "agent_teams_error_action_admin": "Зверніться до адміністратора",
-  "agent_teams_error_action_self": "Перевірте введені дані та повторіть спробу"
+  "agent_teams_error_action_self": "Перевірте введені дані та повторіть спробу",
+  "agent_teams_error_direct_binding_missing": "Цей цифровий співробітник ще не активований. Зверніться до адміністратора",
+  "agent_teams_error_direct_binding_unauthorized": "Дозвіл для цього цифрового співробітника закінчився. Зверніться до адміністратора для відновлення",
+  "agent_teams_error_deployment_not_ready": "Цифровий співробітник тимчасово недоступний. Спробуйте пізніше",
+  "agent_teams_error_gateway_credential_unavailable": "Налаштування доступу цього цифрового співробітника тимчасово недоступні. Зверніться до адміністратора",
+  "agent_teams_error_gateway_credential_expired": "Зєднання з цим цифровим співробітником закінчилося. Зверніться до адміністратора для поновлення",
+  "agent_teams_error_gateway_route_forbidden": "Ви не маєте права використовувати цього цифрового співробітника",
+  "agent_teams_error_gateway_unreachable": "Сервіс тимчасово недоступний. Спробуйте пізніше",
+  "agent_teams_error_connection_contract_mismatch": "Цифровий співробітник тимчасово недоступний. Спробуйте пізніше",
+  "agent_teams_error_gateway_rejected": "Не вдалося обробити. Спробуйте пізніше"
 }

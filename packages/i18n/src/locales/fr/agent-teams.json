@@ -574,5 +574,14 @@
   "agent_teams_error_connection_unconfigured": "La connexion à la plateforme d'exécution est manquante — contactez un administrateur",
   "agent_teams_error_action_retry": "Réessayez plus tard",
   "agent_teams_error_action_admin": "Veuillez contacter un administrateur",
-  "agent_teams_error_action_self": "Vérifiez votre saisie et réessayez"
+  "agent_teams_error_action_self": "Vérifiez votre saisie et réessayez",
+  "agent_teams_error_direct_binding_missing": "Ce travailleur numérique n'est pas encore activé. Contactez un administrateur",
+  "agent_teams_error_direct_binding_unauthorized": "L'autorisation pour ce travailleur numérique a expiré. Contactez un administrateur pour la rétablir",
+  "agent_teams_error_deployment_not_ready": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",
+  "agent_teams_error_gateway_credential_unavailable": "Les paramètres d'accès de ce travailleur numérique sont temporairement indisponibles. Contactez un administrateur",
+  "agent_teams_error_gateway_credential_expired": "La connexion à ce travailleur numérique a expiré. Contactez un administrateur pour la renouveler",
+  "agent_teams_error_gateway_route_forbidden": "Vous n'êtes pas autorisé à utiliser ce travailleur numérique",
+  "agent_teams_error_gateway_unreachable": "Le service est temporairement inaccessible. Réessayez plus tard",
+  "agent_teams_error_connection_contract_mismatch": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",
+  "agent_teams_error_gateway_rejected": "Échec du traitement. Réessayez plus tard"
 }

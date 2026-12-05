@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Yürütme platformu bağlantısı eksik — yöneticiyle iletişime geçin",
   "agent_teams_error_action_retry": "Daha sonra tekrar deneyin",
   "agent_teams_error_action_admin": "Lütfen bir yöneticiyle iletişime geçin",
-  "agent_teams_error_action_self": "Girdinizi kontrol edip tekrar deneyin"
+  "agent_teams_error_action_self": "Girdinizi kontrol edip tekrar deneyin",
+  "agent_teams_error_direct_binding_missing": "Bu dijital çalışan henüz etkinleştirilmedi. Lütfen yöneticiyle iletişime geçin",
+  "agent_teams_error_direct_binding_unauthorized": "Bu dijital çalışan için yetkilendirme sona erdi. Yeniden etkinleştirme için yöneticiyle iletişime geçin",
+  "agent_teams_error_deployment_not_ready": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
+  "agent_teams_error_gateway_credential_unavailable": "Bu dijital çalışanın erişim ayarları geçici olarak kullanılamıyor. Yöneticiyle iletişime geçin",
+  "agent_teams_error_gateway_credential_expired": "Bu dijital çalışanla bağlantının süresi doldu. Yenilemek için yöneticiyle iletişime geçin",
+  "agent_teams_error_gateway_route_forbidden": "Bu dijital çalışanı kullanma yetkiniz yok",
+  "agent_teams_error_gateway_unreachable": "Hizmete geçici olarak ulaşılamıyor. Lütfen daha sonra tekrar deneyin",
+  "agent_teams_error_connection_contract_mismatch": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
+  "agent_teams_error_gateway_rejected": "İşlem başarısız oldu. Lütfen daha sonra tekrar deneyin"
 }

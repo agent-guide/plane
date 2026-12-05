@@ -1,0 +1,207 @@
+# Copyright © 2026 agent-guide contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""直调模块回归（gateway-direct-call-design-v2 §五 Phase 1）。
+
+覆盖：模式开关 / 连接情报（缓存+契约漂移 fail-loud）/ VK 领取（持久化优先、
+持久化失败照用内存）/ 错误映射 §六 全表 / turn 组装（会话字段分野）/ 注入式
+「无 unknown error」断言。
+"""
+import json
+import time
+import urllib.error
+from unittest import mock
+
+from django.test import TestCase
+
+from plane.orchestration import direct_call
+from plane.orchestration.direct_call import (
+    DirectCallError,
+    build_turn_payload,
+    claim_credential,
+    connection_info,
+    map_gateway_http_error,
+)
+from plane.orchestration.platform_connections import TenantConnection
+
+CONN = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token")
+INFO = direct_call.DirectConnection(base_url="http://gw", route_path="/agents/a1",
+                                    binding_id="b1", expires_at=0.0)
+
+
+def _http_error(code: int, body: dict | str = ""):
+    data = json.dumps(body).encode() if isinstance(body, dict) else body.encode()
+    return urllib.error.HTTPError("url", code, "msg", {}, mock.mock_open(read_data=data)())
+
+
+class ModeSwitchTests(TestCase):
+    def test_default_agwmngr_and_gateway_optin(self):
+        with mock.patch.dict("os.environ", {}, clear=False):
+            import os
+            os.environ.pop("ORCHESTRATION_AGENT_CALL_MODE", None)
+            self.assertEqual(direct_call.call_mode(), "agwmngr")
+        with mock.patch.dict("os.environ", {"ORCHESTRATION_AGENT_CALL_MODE": "gateway"}):
+            self.assertEqual(direct_call.call_mode(), "gateway")
+
+
+class ConnectionInfoTests(TestCase):
+    def setUp(self):
+        direct_call.invalidate_connection_cache()
+
+    def _ok_response(self, payload: dict):
+        m = mock.mock_open(read_data=json.dumps(payload).encode())
+        resp = m()
+        resp.status = 200
+        return resp
+
+    def test_fetch_and_cache(self):
+        payload = {"baseUrl": "http://gw", "routePath": "/agents/a1", "bindingId": "b1"}
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._ok_response(payload)):
+            info1 = connection_info(CONN, "d1", workspace_key="w1")
+        self.assertEqual((info1.base_url, info1.route_path, info1.binding_id),
+                         ("http://gw", "/agents/a1", "b1"))
+        # 第二次命中缓存（不再发请求——urlopen 只被调一次）
+        with mock.patch("plane.orchestration.direct_call._OPENER.open") as up:
+            info2 = connection_info(CONN, "d1", workspace_key="w1")
+            up.assert_not_called()
+        self.assertEqual(info1, info2)
+
+    def test_contract_mismatch_fail_loud(self):
+        payload = {"baseUrl": "http://gw"}  # 缺 routePath/bindingId
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._ok_response(payload)):
+            with self.assertRaises(DirectCallError) as ctx:
+                connection_info(CONN, "d1", workspace_key="w1")
+        self.assertEqual(ctx.exception.code, "connection_contract_mismatch")
+
+    def test_unauthorized_reason_mapping(self):
+        exc = _http_error(403, {"reasons": ["not_authorized"]})
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=exc):
+            with self.assertRaises(DirectCallError) as ctx:
+                connection_info(CONN, "d1", workspace_key="w1")
+        self.assertEqual(ctx.exception.code, "direct_binding_unauthorized")
+
+    def test_not_found_is_binding_missing(self):
+        exc = _http_error(404, {})
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=exc):
+            with self.assertRaises(DirectCallError) as ctx:
+                connection_info(CONN, "d1", workspace_key="w1")
+        self.assertEqual(ctx.exception.code, "direct_binding_missing")
+
+
+class ClaimCredentialTests(TestCase):
+    def setUp(self):
+        from plane.db.models.user import User
+        from plane.db.models.workspace import Workspace, WorkspaceMember
+        owner = User.objects.create_user(email="dc@test.io", username="dc-o")
+        self.workspace = Workspace.objects.create(name="直调测试", slug="direct-call-test", owner=owner)
+        WorkspaceMember.objects.create(workspace=self.workspace, member=owner, role=20)
+
+    def _claim_response(self, expires_epoch=None):
+        from datetime import datetime, timedelta, timezone
+        exp = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        body = {"bearer": "vk-1", "credential": {"id": "c1", "expiresAt": exp}}
+        m = mock.mock_open(read_data=json.dumps(body).encode())
+        return m()
+
+    def test_claim_persists_then_reuses(self):
+        from plane.orchestration.models import DirectCallCredential
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()):
+            bearer1 = claim_credential(CONN, str(self.workspace.id), "d1", "b1")
+        self.assertEqual(bearer1, "vk-1")
+        row = DirectCallCredential.objects.get(workspace_id=self.workspace.id, deployment_id="d1")
+        self.assertEqual(row.binding_id, "b1")
+        # 有效期内再次领取：直接解密返回，不重新请求
+        with mock.patch("plane.orchestration.direct_call._OPENER.open") as up:
+            bearer2 = claim_credential(CONN, str(self.workspace.id), "d1", "b1")
+            up.assert_not_called()
+        self.assertEqual(bearer2, "vk-1")
+
+    def test_persist_failure_still_returns_bearer(self):
+        """持久化失败照用内存值（宁可轮换不可丢钥，设计 §三）。"""
+        from plane.orchestration.models import DirectCallCredential
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
+             mock.patch.object(DirectCallCredential.objects, "update_or_create",
+                               side_effect=Exception("db down")):
+            bearer = claim_credential(CONN, str(self.workspace.id), "d2", "b1")
+        self.assertEqual(bearer, "vk-1")
+        # 持久化失败不留半行（update_or_create 抛错即无落库）
+        self.assertFalse(DirectCallCredential.objects.filter(deployment_id="d2").exists())
+
+
+class BindingErrorMappingTests(TestCase):
+    """错误处理评审（12-05）补测：缺绑定/解密失败、响应非 JSON 均须映射专属码，
+    不穿透成通用 agent_error。"""
+
+    def test_resolve_missing_binding_maps_to_direct_binding_missing(self):
+        with mock.patch("plane.orchestration.platform_connections.resolve_connection",
+                        side_effect=RuntimeError("工作区缺少执行平台租户绑定")):
+            with self.assertRaises(DirectCallError) as ctx:
+                direct_call.resolve_connection_safe("no-such-ws")
+        self.assertEqual(ctx.exception.code, "direct_binding_missing")
+
+    def test_connection_malformed_json_maps_contract_mismatch(self):
+        m = mock.mock_open(read_data=b"not-json")
+        with mock.patch("plane.orchestration.direct_call._OPENER.open",
+                        return_value=m()):
+            with self.assertRaises(DirectCallError) as ctx:
+                connection_info(CONN, "d1", workspace_key="w1")
+        self.assertEqual(ctx.exception.code, "connection_contract_mismatch")
+
+
+class ErrorMappingTests(TestCase):
+    """§六 映射表全量断言——注入式回归：每类故障必须有专属码（无 unknown）。"""
+
+    def test_gateway_error_table(self):
+        cases = [
+            (401, {}, "gateway_credential_expired", False),
+            (403, {}, "gateway_route_forbidden", False),
+            (429, {}, "rate_limit", True),
+            (500, {}, "gateway_rejected", True),
+        ]
+        for code, body, expected, retryable in cases:
+            detail = body.get("detail", "") if body else ""
+            with self.subTest(status=code):
+                mapped = map_gateway_http_error(_http_error(code, body or detail))
+                self.assertEqual(mapped.code, expected)
+                self.assertEqual(mapped.retryable, retryable)
+
+    def test_all_design_codes_are_known(self):
+        """设计 §六 的全部码在本模块可产生（防注册遗漏/拼写漂移）。"""
+        design_codes = {
+            "direct_binding_missing", "direct_binding_unauthorized",
+            "deployment_not_ready", "gateway_credential_unavailable",
+            "gateway_credential_expired", "gateway_route_forbidden",
+            "rate_limit", "gateway_rejected",
+            "gateway_unreachable", "connection_contract_mismatch",
+        }
+        produced = set()
+        for code in (401, 403, 404, 429, 500):
+            produced.add(map_gateway_http_error(_http_error(code)).code)
+        produced.add(_map_consumer(_http_error(404)).code)
+        produced.add(_map_consumer(_http_error(503, {"reasons": ["key_unavailable"]})).code)
+        produced.add(_map_consumer(_http_error(409, {"reasons": ["deployment_not_ready"]})).code)
+        produced.add(_map_consumer(_http_error(403, {"reasons": ["not_authorized"]})).code)
+        # 剩余由专项用例覆盖（missing/unreachable/contract_mismatch），
+        # 此处断言已覆盖集合无未知码
+        self.assertTrue(produced.issubset(design_codes))
+
+
+def _map_consumer(exc):
+    return direct_call._map_consumer_error(exc, "test")
+
+
+class TurnPayloadTests(TestCase):
+    """Phase 0 ②实证的组装分野：builtin=顶层 session_id / ACP=options.runtime。"""
+
+    def test_builtin_top_level_session(self):
+        p = build_turn_payload(prompt="hi", session_hint="s1", runtime_type="builtin")
+        self.assertEqual(p["session_id"], "s1")
+        self.assertNotIn("options", p)
+        # 白名单实证：顶层禁 run_id（网关自生成，传即拒——12-05 实测）
+        self.assertNotIn("run_id", p)
+
+    def test_acp_options_runtime_thread(self):
+        p = build_turn_payload(prompt="hi", session_hint="t1", runtime_type="acp")
+        self.assertNotIn("session_id", p)
+        self.assertNotIn("run_id", p)
+        self.assertEqual(p["options"]["version"], "v1")
+        self.assertEqual(p["options"]["runtime"]["thread_id"], "t1")

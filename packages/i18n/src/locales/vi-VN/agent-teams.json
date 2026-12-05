@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Thiếu kết nối nền tảng thực thi — liên hệ quản trị viên",
   "agent_teams_error_action_retry": "Thử lại sau",
   "agent_teams_error_action_admin": "Vui lòng liên hệ quản trị viên",
-  "agent_teams_error_action_self": "Kiểm tra dữ liệu nhập và thử lại"
+  "agent_teams_error_action_self": "Kiểm tra dữ liệu nhập và thử lại",
+  "agent_teams_error_direct_binding_missing": "Nhân viên số này chưa được kích hoạt. Vui lòng liên hệ quản trị viên",
+  "agent_teams_error_direct_binding_unauthorized": "Quyền sử dụng nhân viên số này đã hết hạn. Vui lòng liên hệ quản trị viên để kích hoạt lại",
+  "agent_teams_error_deployment_not_ready": "Nhân viên số tạm thời không khả dụng. Vui lòng thử lại sau",
+  "agent_teams_error_gateway_credential_unavailable": "Cài đặt truy cập của nhân viên số tạm thời không khả dụng. Vui lòng liên hệ quản trị viên",
+  "agent_teams_error_gateway_credential_expired": "Kết nối với nhân viên số này đã hết hạn. Vui lòng liên hệ quản trị viên để gia hạn",
+  "agent_teams_error_gateway_route_forbidden": "Bạn không có quyền sử dụng nhân viên số này",
+  "agent_teams_error_gateway_unreachable": "Tạm thời không thể kết nối dịch vụ. Vui lòng thử lại sau",
+  "agent_teams_error_connection_contract_mismatch": "Nhân viên số tạm thời không khả dụng. Vui lòng thử lại sau",
+  "agent_teams_error_gateway_rejected": "Xử lý thất bại. Vui lòng thử lại sau"
 }

@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "Chybí připojení k prováděcí platformě — kontaktujte správce",
   "agent_teams_error_action_retry": "Zkuste to později znovu",
   "agent_teams_error_action_admin": "Kontaktujte správce",
-  "agent_teams_error_action_self": "Zkontrolujte zadání a zkuste to znovu"
+  "agent_teams_error_action_self": "Zkontrolujte zadání a zkuste to znovu",
+  "agent_teams_error_direct_binding_missing": "Tento digitální pracovník zatím není povolen. Obraťte se na správce",
+  "agent_teams_error_direct_binding_unauthorized": "Oprávnění pro tohoto digitálního pracovníka vypršelo. Obraťte se na správce pro obnovení",
+  "agent_teams_error_deployment_not_ready": "Tento digitální pracovník je dočasně nedostupný. Zkuste to později znovu",
+  "agent_teams_error_gateway_credential_unavailable": "Nastavení přístupu tohoto digitálního pracovníka jsou dočasně nedostupná. Obraťte se na správce",
+  "agent_teams_error_gateway_credential_expired": "Připojení k tomuto digitálnímu pracovníkovi vypršelo. Obraťte se na správce pro obnovení",
+  "agent_teams_error_gateway_route_forbidden": "Nemáte oprávnění používat tohoto digitálního pracovníka",
+  "agent_teams_error_gateway_unreachable": "Služba je dočasně nedostupná. Zkuste to později znovu",
+  "agent_teams_error_connection_contract_mismatch": "Tento digitální pracovník je dočasně nedostupný. Zkuste to později znovu",
+  "agent_teams_error_gateway_rejected": "Zpracování se nezdařilo. Zkuste to později znovu"
 }

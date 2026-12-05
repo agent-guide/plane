@@ -573,5 +573,14 @@
   "agent_teams_error_connection_unconfigured": "执行平台连接缺失，请联系管理员",
   "agent_teams_error_action_retry": "请稍后重试",
   "agent_teams_error_action_admin": "请联系管理员处理",
-  "agent_teams_error_action_self": "请检查输入后重试"
+  "agent_teams_error_action_self": "请检查输入后重试",
+  "agent_teams_error_direct_binding_missing": "该数字员工尚未开通使用，请联系管理员开通",
+  "agent_teams_error_direct_binding_unauthorized": "该数字员工的使用授权已失效，请联系管理员重新开通",
+  "agent_teams_error_deployment_not_ready": "数字员工暂时不可用，请稍后重试",
+  "agent_teams_error_gateway_credential_unavailable": "数字员工的访问配置暂时不可用，请联系管理员处理",
+  "agent_teams_error_gateway_credential_expired": "与数字员工的连接已过期，请联系管理员更新",
+  "agent_teams_error_gateway_route_forbidden": "无权使用该数字员工",
+  "agent_teams_error_gateway_unreachable": "服务暂时无法连接，请稍后重试",
+  "agent_teams_error_connection_contract_mismatch": "数字员工暂时不可用，请稍后重试",
+  "agent_teams_error_gateway_rejected": "处理失败，请稍后重试"
 }

@@ -57,7 +57,13 @@ call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
 call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
 call POST "$PBASE/workflows/" --json "{\"name\":\"$WNAME\",\"description\":\"smoke\"}" >/tmp/smoke-w.json
 WID=$(jq "d['id']" < /tmp/smoke-w.json); ok "流程已建"
-GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"review\",\"type\":\"human_confirm\",\"position\":{\"x\":240,\"y\":200},\"data\":{\"name\":\"人工确认\",\"prompt\":\"smoke\",\"approverUserId\":\"$UID_ME\"}}],\"edges\":[]}"
+# 12-05：目录有 agent 时流程前置 AI 节点（直调全链必须覆盖 agent 执行——
+# 此前纯人工流程从未走到 agent_invoke）。AGID 来自目录抓取（上方 agent 成员段）
+if [ -n "${AGENT_ID:-}" ]; then
+  GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"work\",\"type\":\"agent\",\"position\":{\"x\":120,\"y\":200},\"data\":{\"name\":\"干活\",\"prompt\":\"请只回答四个字：冒烟通过\",\"expertId\":\"$AGENT_ID\"}},{\"id\":\"review\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":200},\"data\":{\"name\":\"人工确认\",\"prompt\":\"smoke\",\"approverUserId\":\"$UID_ME\"}}],\"edges\":[{\"id\":\"e1\",\"source\":\"work\",\"target\":\"review\"}]}"
+else
+  GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"review\",\"type\":\"human_confirm\",\"position\":{\"x\":240,\"y\":200},\"data\":{\"name\":\"人工确认\",\"prompt\":\"smoke\",\"approverUserId\":\"$UID_ME\"}}],\"edges\":[]}"
+fi
 call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":$GRAPH}" >/dev/null || fail "草稿保存失败"
 call POST "$PBASE/workflows/$WID/versions/" --json '{}' >/tmp/smoke-v.json
 VID=$(jq "d['id']" < /tmp/smoke-v.json)
