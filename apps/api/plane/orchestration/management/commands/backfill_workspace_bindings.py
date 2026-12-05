@@ -37,7 +37,8 @@ class Command(BaseCommand):
         # 所有还没有绑定的工作区（含已有团队的历史工作区——对齐正是为它们）
         from plane.db.models.workspace import Workspace
         targets = Workspace.objects.exclude(orchestration_binding__isnull=False)
-        created, skipped = 0, 0
+        created = 0
+        existing_before = WorkspaceOrchestrationBinding.objects.count()
         for ws in targets.iterator():
             if dry_run:
                 self.stdout.write(f"[dry-run] 将为 {ws.slug} 绑定租户 {tenant}")
@@ -50,7 +51,8 @@ class Command(BaseCommand):
             self.stdout.write(f"已为 {ws.slug} 绑定租户 {tenant}")
             created += 1
         invalidate_cache()
-        existing = WorkspaceOrchestrationBinding.objects.count()
+        # dry-run 只计数不落库——跳过数以执行前的既有绑定数为准（曾按
+        # 「库内总数−新建数」倒算，dry-run 时得出负数）
         self.stdout.write(self.style.SUCCESS(
-            f"完成：新建绑定 {created}，已有绑定跳过 {existing - created}"
-            f"{'（dry-run 未落库）' if dry_run else ''}"))
+            f"完成：新建绑定 {created}{'（dry-run 未落库）' if dry_run else ''}"
+            f"，已有绑定跳过 {existing_before}"))
