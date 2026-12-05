@@ -11,7 +11,6 @@ Secret=plane-minio-secret,type=env,target=AWS_SECRET_ACCESS_KEY
 Secret=plane-secret-key,type=env,target=SECRET_KEY
 Secret=plane-live-secret,type=env,target=LIVE_SERVER_SECRET_KEY
 Secret=plane-internal-token,type=env,target=ORCHESTRATION_INTERNAL_TOKEN
-Secret=plane-tenant-token,type=env,target=AGWMNGR_TENANT_TOKEN
 
 [Service]
 Restart=always
