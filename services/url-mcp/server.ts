@@ -15,64 +15,10 @@
  * 显式绑 0.0.0.0（防反代 502）。
  */
 import http from "node:http";
-import type { McpTool } from "./tool.ts";
-import { urlReader } from "./tools/url-reader.ts";
+import { PROTOCOL_VERSION, TOOLS, handleMessage, rpcError } from "./dispatch.ts";
 
 const PORT = Number(process.env.PORT ?? 8624);
-const PROTOCOL_VERSION = "2025-06-18";
 
-/** 工具注册表：新增工具在此登记（模块在 tools/ 下实现） */
-const TOOLS: McpTool[] = [urlReader];
-
-// ---------------------------------------------------------------- MCP 协议层（streamable_http 单端点）
-
-type JsonRpcId = string | number | null;
-const rpcResult = (id: JsonRpcId, result: unknown) => ({ jsonrpc: "2.0", id, result });
-const rpcError = (id: JsonRpcId, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
-
-interface RpcOutcome { status: number; body: unknown | null }
-
-async function handleMessage(msg: any): Promise<RpcOutcome> {
-  const { id, method, params } = msg ?? {};
-  if (method === undefined || method.startsWith("notifications/")) return { status: 202, body: null };
-
-  switch (method) {
-    case "initialize":
-      return { status: 200, body: rpcResult(id, {
-        protocolVersion: params?.protocolVersion ?? PROTOCOL_VERSION,
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "url-mcp", version: "0.1.0" },
-      }) };
-    case "ping":
-      return { status: 200, body: rpcResult(id, {}) };
-    case "tools/list":
-      return { status: 200, body: rpcResult(id, {
-        tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-      }) };
-    case "tools/call": {
-      const name = String(params?.name ?? "");
-      const args = (params?.arguments ?? {}) as Record<string, unknown>;
-      const tool = TOOLS.find((t) => t.name === name);
-      const started = Date.now();
-      try {
-        if (!tool) throw new Error(`未知工具：${name}`);
-        const data = await tool.run(args);
-        console.log(`[url-mcp] ${name}(${JSON.stringify(args)}) ok ${Date.now() - started}ms`);
-        return { status: 200, body: rpcResult(id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], isError: false }) };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        console.log(`[url-mcp] ${name}(${JSON.stringify(args)}) error: ${message}`);
-        return { status: 200, body: rpcResult(id, { content: [{ type: "text", text: message }], isError: true }) };
-      }
-    }
-    case "resources/list":
-      return { status: 200, body: rpcResult(id, { resources: [] }) };
-    case "prompts/list":
-      return { status: 200, body: rpcResult(id, { prompts: [] }) };
-    default:
-      return { status: 200, body: rpcError(id, -32601, `method not found: ${String(method)}`) };
-  }
-}
 
 const server = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
