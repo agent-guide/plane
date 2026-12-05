@@ -42,6 +42,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
   // states
   const [isLoading, setIsLoading] = useState(false);
   const [isImageUploadModalOpen, setIsImageUploadModalOpen] = useState(false);
+  const [orchestrationBinding, setOrchestrationBinding] = useState<{ tenantId: string } | null>(null);
   // store hooks
   const { currentWorkspace, updateWorkspace } = useWorkspace();
   const { allowPermissions } = useUserPermissions();
@@ -54,7 +55,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
     reset,
     watch,
     formState: { errors },
-  } = useForm<IWorkspace>({
+  } = useForm<IWorkspace & { orchestration_token?: string }>({
     defaultValues: { ...defaultValues, ...currentWorkspace },
   });
   // derived values
@@ -73,6 +74,29 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
 
     try {
       await updateWorkspace(currentWorkspace.slug, payload);
+      // 凭据轮换（同 tenantId PUT = 换钥匙；只在填写了新值时调用）
+      const newToken = (formData as IWorkspace & { orchestration_token?: string }).orchestration_token;
+      if (newToken?.trim()) {
+        const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+        const bindingRes = await fetch(
+          `/api/workspaces/${currentWorkspace.slug}/orchestration/binding/`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              ...(match ? { "X-CSRFToken": match[1] } : {}),
+            },
+            body: JSON.stringify({
+              tenantId: orchestrationBinding?.tenantId ?? "",
+              token: newToken.trim(),
+            }),
+          },
+        );
+        if (!bindingRes.ok) {
+          throw new Error("credential rotation failed");
+        }
+        reset((prev) => ({ ...prev, orchestration_token: "" } as IWorkspace & { orchestration_token?: string }));
+      }
       setToast({
         title: "Success!",
         type: "success",
@@ -127,6 +151,18 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
   useEffect(() => {
     if (currentWorkspace) reset({ ...currentWorkspace });
   }, [currentWorkspace, reset]);
+
+  useEffect(() => {
+    if (!currentWorkspace?.slug) return;
+    void fetch(`/api/workspaces/${currentWorkspace.slug}/orchestration/binding/`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.tenantId) {
+          setOrchestrationBinding(data);
+        }
+      })
+      .catch(() => {});
+  }, [currentWorkspace?.slug]);
 
   const isAdmin = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
 
@@ -284,6 +320,39 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
                       label={t("workspace_settings.settings.general.workspace_timezone")}
                     />
                   </>
+                )}
+              />
+            </div>
+            <div className="col-span-1 flex flex-col gap-1.5">
+              <InputField
+                size="lg"
+                orientation="vertical"
+                id="orchestration-tenant-id"
+                type="text"
+                value={orchestrationBinding?.tenantId ?? ""}
+                label={t("orchestration_platform.tenant_id")}
+                disabled
+                placeholder={t("orchestration_platform.tenant_id_placeholder")}
+              />
+            </div>
+            <div className="col-span-1 flex flex-col gap-1.5">
+              <Controller
+                control={control}
+                name="orchestration_token"
+                render={({ field: { value, onChange, ref } }) => (
+                  <InputField
+                    size="lg"
+                    orientation="vertical"
+                    id="orchestration-token"
+                    name="orchestration_token"
+                    type="password"
+                    value={value ?? ""}
+                    onChange={onChange}
+                    ref={ref}
+                    label={t("orchestration_platform.credential")}
+                    placeholder={t("orchestration_platform.credential_placeholder")}
+                    disabled={!isAdmin}
+                  />
                 )}
               />
             </div>
