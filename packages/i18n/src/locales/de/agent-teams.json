@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "Sie dürfen diesen digitalen Mitarbeiter nicht verwenden",
   "agent_teams_error_gateway_unreachable": "Der Dienst ist vorübergehend nicht erreichbar. Bitte später erneut versuchen",
   "agent_teams_error_connection_contract_mismatch": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
-  "agent_teams_error_gateway_rejected": "Verarbeitung fehlgeschlagen. Bitte später erneut versuchen"
+  "agent_teams_error_gateway_rejected": "Der Vorgang konnte nicht abgeschlossen werden. Bitte Administrator kontaktieren",
+  "agent_teams_error_gateway_credential_pending": "Die Verbindung zu diesem digitalen Mitarbeiter ist noch nicht bereit. Bitte Administrator kontaktieren",
+  "agent_teams_error_gateway_server_error": "Der Dienst ist vorübergehend nicht verfügbar. Bitte später erneut versuchen"
 }

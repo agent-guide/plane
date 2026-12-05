@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "无权使用该数字员工",
   "agent_teams_error_gateway_unreachable": "服务暂时无法连接，请稍后重试",
   "agent_teams_error_connection_contract_mismatch": "数字员工暂时不可用，请稍后重试",
-  "agent_teams_error_gateway_rejected": "处理失败，请稍后重试"
+  "agent_teams_error_gateway_rejected": "操作未完成，请联系管理员处理",
+  "agent_teams_error_gateway_credential_pending": "数字员工的连接尚未就绪，请联系管理员处理",
+  "agent_teams_error_gateway_server_error": "服务暂时不可用，请稍后重试"
 }

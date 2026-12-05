@@ -583,5 +583,7 @@
   "agent_teams_error_gateway_route_forbidden": "Vous n'êtes pas autorisé à utiliser ce travailleur numérique",
   "agent_teams_error_gateway_unreachable": "Le service est temporairement inaccessible. Réessayez plus tard",
   "agent_teams_error_connection_contract_mismatch": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",
-  "agent_teams_error_gateway_rejected": "Échec du traitement. Réessayez plus tard"
+  "agent_teams_error_gateway_rejected": "L'opération n'a pas pu être terminée. Contactez un administrateur",
+  "agent_teams_error_gateway_credential_pending": "La connexion à ce travailleur numérique n'est pas encore prête. Contactez un administrateur",
+  "agent_teams_error_gateway_server_error": "Le service est temporairement indisponible. Réessayez plus tard"
 }

@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "Bu dijital çalışanı kullanma yetkiniz yok",
   "agent_teams_error_gateway_unreachable": "Hizmete geçici olarak ulaşılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_error_connection_contract_mismatch": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
-  "agent_teams_error_gateway_rejected": "İşlem başarısız oldu. Lütfen daha sonra tekrar deneyin"
+  "agent_teams_error_gateway_rejected": "İşlem tamamlanamadı. Yöneticiyle iletişime geçin",
+  "agent_teams_error_gateway_credential_pending": "Bu dijital çalışanın bağlantısı henüz hazır değil. Yöneticiyle iletişime geçin",
+  "agent_teams_error_gateway_server_error": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin"
 }

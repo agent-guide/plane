@@ -169,8 +169,15 @@ def _map_consumer_error(exc: urllib.error.HTTPError, phase: str) -> DirectCallEr
                                f"consumer {phase} not found (binding/deployment 未开通): {detail}")
     if exc.code == 429:
         return DirectCallError("rate_limit", f"consumer rate limited: {detail}", retryable=True)
-    return DirectCallError("gateway_rejected", f"consumer {phase} HTTP {exc.code}: {detail}",
-                           retryable=exc.code >= 500)
+    if "verified external credential required" in detail:
+        # 12-05 阿里云实证：绑定 active 但凭据未完成网关验证——管理员操作，
+        # 用户"稍后重试"没用（模糊提示误导性正是此场景引发的 redesign）
+        return DirectCallError("gateway_credential_pending",
+                               f"credential not yet verified: {detail}")
+    if exc.code >= 500:
+        return DirectCallError("gateway_server_error",
+                               f"consumer {phase} server error HTTP {exc.code}: {detail}", retryable=True)
+    return DirectCallError("gateway_rejected", f"consumer {phase} HTTP {exc.code}: {detail}")
 
 
 def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
@@ -314,5 +321,7 @@ def map_gateway_http_error(exc: urllib.error.HTTPError) -> DirectCallError:
         return DirectCallError("gateway_route_forbidden", f"gateway 403: {detail}")
     if exc.code == 429:
         return DirectCallError("rate_limit", f"gateway 429: {detail}", retryable=True)
-    return DirectCallError("gateway_rejected", f"gateway HTTP {exc.code}: {detail}",
-                           retryable=exc.code >= 500)
+    if exc.code >= 500:
+        return DirectCallError("gateway_server_error",
+                               f"gateway server error HTTP {exc.code}: {detail}", retryable=True)
+    return DirectCallError("gateway_rejected", f"gateway HTTP {exc.code}: {detail}")

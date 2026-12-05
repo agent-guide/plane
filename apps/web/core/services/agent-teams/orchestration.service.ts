@@ -514,7 +514,9 @@ export type AgentErrorCode =
   | "gateway_route_forbidden"
   | "gateway_unreachable"
   | "connection_contract_mismatch"
-  | "gateway_rejected";
+  | "gateway_rejected"
+  | "gateway_credential_pending"
+  | "gateway_server_error";
 
 /** 稳定错误码 → 人话文案 key（会话气泡 + 运行时面板共用，D1 口径）。
  * 码的唯一事实源是后端 plane/errors/registry.py（RUNTIME_ERROR_CODES）；
@@ -540,6 +542,8 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   gateway_unreachable: "agent_teams_error_gateway_unreachable",
   connection_contract_mismatch: "agent_teams_error_connection_contract_mismatch",
   gateway_rejected: "agent_teams_error_gateway_rejected",
+  gateway_credential_pending: "agent_teams_error_gateway_credential_pending",
+  gateway_server_error: "agent_teams_error_gateway_server_error",
 };
 
 /** rate_limit / agent_error 的 detail 由后端提取成具体人话（如「限额…重置」、

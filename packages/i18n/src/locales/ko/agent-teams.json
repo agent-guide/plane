@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "이 디지털 직원을 사용할 권한이 없습니다",
   "agent_teams_error_gateway_unreachable": "서비스에 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요",
   "agent_teams_error_connection_contract_mismatch": "디지털 직원을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요",
-  "agent_teams_error_gateway_rejected": "처리에 실패했습니다. 잠시 후 다시 시도해 주세요"
+  "agent_teams_error_gateway_rejected": "처리가 완료되지 않았습니다. 관리자에게 문의해 주세요",
+  "agent_teams_error_gateway_credential_pending": "디지털 직원과의 연결이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요",
+  "agent_teams_error_gateway_server_error": "서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요"
 }

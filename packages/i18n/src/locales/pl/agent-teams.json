@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "Nie masz uprawnień do korzystania z tego cyfrowego pracownika",
   "agent_teams_error_gateway_unreachable": "Usługa jest chwilowo niedostępna. Spróbuj ponownie później",
   "agent_teams_error_connection_contract_mismatch": "Ten cyfrowy pracownik jest chwilowo niedostępny. Spróbuj ponownie później",
-  "agent_teams_error_gateway_rejected": "Przetwarzanie nie powiodło się. Spróbuj ponownie później"
+  "agent_teams_error_gateway_rejected": "Operacja nie została zakończona. Skontaktuj się z administratorem",
+  "agent_teams_error_gateway_credential_pending": "Połączenie z tym cyfrowym pracownikiem nie jest jeszcze gotowe. Skontaktuj się z administratorem",
+  "agent_teams_error_gateway_server_error": "Usługa jest chwilowo niedostępna. Spróbuj ponownie później"
 }

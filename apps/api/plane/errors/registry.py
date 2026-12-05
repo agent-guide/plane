@@ -199,8 +199,12 @@ _RAW: list[tuple[str, ErrorSpec]] = [
           "Gateway or manager unreachable"),
     _spec("connection_contract_mismatch", "runtime", 0, "retry", True, True,
           "Consumer API response shape mismatch (contract drift)"),
-    _spec("gateway_rejected", "runtime", 0, "retry", True, True,
-          "Gateway (agwmngr) rejected the request"),
+    _spec("gateway_credential_pending", "runtime", 0, "admin", False, True,
+          "Gateway credential exists but has not completed verification yet"),
+    _spec("gateway_server_error", "runtime", 0, "retry", True, True,
+          "Gateway or manager returned a server error (5xx)"),
+    _spec("gateway_rejected", "runtime", 0, "admin", False, True,
+          "Upstream rejected the request (unclassified, admin should check logs)"),
 ]
 
 REGISTRY: dict[str, ErrorSpec] = dict(_RAW)

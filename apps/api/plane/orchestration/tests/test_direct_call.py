@@ -79,6 +79,18 @@ class ConnectionInfoTests(TestCase):
                 connection_info(CONN, "d1", workspace_key="w1")
         self.assertEqual(ctx.exception.code, "direct_binding_unauthorized")
 
+    def test_credential_pending_maps_specific(self):
+        exc = _http_error(409, {"error": "verified external credential required"})
+        mapped = _map_consumer(exc)
+        self.assertEqual(mapped.code, "gateway_credential_pending")
+        self.assertFalse(mapped.retryable)
+
+    def test_5xx_maps_server_error(self):
+        exc = _http_error(503, {})
+        mapped = _map_consumer(exc)
+        self.assertEqual(mapped.code, "gateway_server_error")
+        self.assertTrue(mapped.retryable)
+
     def test_not_found_is_binding_missing(self):
         exc = _http_error(404, {})
         with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=exc):
@@ -155,7 +167,7 @@ class ErrorMappingTests(TestCase):
             (401, {}, "gateway_credential_expired", False),
             (403, {}, "gateway_route_forbidden", False),
             (429, {}, "rate_limit", True),
-            (500, {}, "gateway_rejected", True),
+            (500, {}, "gateway_server_error", True),
         ]
         for code, body, expected, retryable in cases:
             detail = body.get("detail", "") if body else ""
@@ -172,6 +184,7 @@ class ErrorMappingTests(TestCase):
             "gateway_credential_expired", "gateway_route_forbidden",
             "rate_limit", "gateway_rejected",
             "gateway_unreachable", "connection_contract_mismatch",
+            "gateway_credential_pending", "gateway_server_error",
         }
         produced = set()
         for code in (401, 403, 404, 429, 500):

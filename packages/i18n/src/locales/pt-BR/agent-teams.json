@@ -582,5 +582,7 @@
   "agent_teams_error_gateway_route_forbidden": "Você não tem permissão para usar este trabalhador digital",
   "agent_teams_error_gateway_unreachable": "O serviço está temporariamente inacessível. Tente novamente mais tarde",
   "agent_teams_error_connection_contract_mismatch": "Este trabalhador digital está temporariamente indisponível. Tente novamente mais tarde",
-  "agent_teams_error_gateway_rejected": "Falha no processamento. Tente novamente mais tarde"
+  "agent_teams_error_gateway_rejected": "A operação não foi concluída. Contate um administrador",
+  "agent_teams_error_gateway_credential_pending": "A conexão com este trabalhador digital ainda não está pronta. Contate um administrador",
+  "agent_teams_error_gateway_server_error": "O serviço está temporariamente indisponível. Tente novamente mais tarde"
 }
