@@ -137,6 +137,46 @@ class HumanRedoTests(HumanRedoTestBase):
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "cancelled")
 
+    def test_reject_pure_human_flow_terminates(self):
+        """纯人工流程驳回（无上游 AI 可重做）：终止为 cancelled，不卡在
+        waiting_human（12-06 回归实测：redo_no_upstream 被静默吞掉）。"""
+        from plane.orchestration import workflows as _wf
+        from plane.orchestration.models import NodeRuntimeRecord as NRR
+        from plane.orchestration.models import WorkflowDefinition as WD
+        # 每项目仅一条活跃绑定：纯人工流程用独立项目
+        solo_project = Project.objects.create(
+            name="pure-human-p", identifier="HRPURE", workspace=self.ws, created_by=self.owner)
+        ProjectMember.objects.create(
+            workspace=self.ws, project=solo_project, member=self.owner, role=20, is_active=True)
+        solo = {"version": 1, "nodes": [
+            {"id": "confirm", "type": "human_confirm", "data": {"name": "confirm"}},
+        ], "edges": []}
+        wf_solo = WD.objects.create(project=solo_project, name="pure-human", created_by=self.owner)
+        _wf.update_draft(workflow=wf_solo, user_id=self.owner.id, draft=solo)
+        _wf.save_draft_version(workflow=wf_solo, user_id=self.owner.id)
+        v_solo = _wf.finish_publish(
+            version=_wf.start_publish(workflow=wf_solo, user_id=self.owner.id),
+            engine_deploy_ref={"dag": "y"})
+        # 先建卡再绑定：绑定后建卡会触发自动启动，与受控启动冲突
+        issue = Issue.objects.create(project=solo_project, name="pure card", created_by=self.owner)
+        binding = services.bind_project(
+            project=solo_project, team=self.team, user_id=self.owner.id, is_admin=True,
+            workflow_version=v_solo)
+        ex = start_execution(issue=issue, binding=binding, user_id=self.owner.id)
+        NRR.objects.create(execution=ex, node_key="confirm_0",
+                           status=NRR.Status.RUNNING, attempt=1)
+        ex.business_status = "waiting_human"
+        ex.save(update_fields=["business_status"])
+        on_human_handoff(execution_id=ex.id, event_id="handoff:solo",
+                         member=None, node_ref="confirm_0")
+        approval = BusinessApproval.objects.get(
+            execution=ex, node_ref="confirm_0", result=BusinessApproval.Result.PENDING)
+        r = self._answer(approval, "rejected", "no good")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json().get("terminal"), "cancelled")
+        ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "cancelled")
+
     def test_approve_records_note_for_downstream(self):
         ex, approval = self._waiting_confirm()
         r = self._answer(approval, "approved", "confirm gross 480")

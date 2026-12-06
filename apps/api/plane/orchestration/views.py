@@ -31,6 +31,10 @@ from .models import (
 from plane.errors import error_payload
 from .services import TeamDomainError
 
+import logging
+
+logger = logging.getLogger("plane.orchestration.views")
+
 User = get_user_model()
 
 
@@ -1154,6 +1158,27 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             _feedback = (approval.reason or "").strip() or "请重新核对并修正。"
             if _blocks:
                 _feedback = _feedback + "\n\n" + "\n".join(_blocks)
+            # 纯人工流程（上游无 AI/条件节点）：无可重做对象——驳回即业务终态，
+            # 按「终止」收口。此前 on_human_redo 抛 redo_no_upstream 被
+            # `except: pass` 吞掉，执行永久卡在 waiting_human（12-06 回归实测）。
+            _ancestors, _frontier = set(), {approval.node_ref}
+            _edges = (_definition.get("edges") or [])
+            while _frontier:
+                _frontier = {e.get("source") for e in _edges if e.get("target") in _frontier}
+                _ancestors |= _frontier
+            _has_upstream_agent = any(
+                n.get("type") in ("ai", "condition") and n.get("key") in _ancestors
+                for n in (_definition.get("nodes") or []))
+            if not _has_upstream_agent:
+                try:
+                    execution_svc.cancel_execution(
+                        execution=approval.execution, event_id=f"approval:{approval.id}")
+                except Exception:
+                    logger.exception("纯人工流程驳回后取消失败（审批记录仍成立）")
+                _reclaim_unlinked(approval, _merged)
+                return Response({"id": str(approval.id), "result": decision,
+                                 "attachmentResults": _results,
+                                 "terminal": "cancelled"})
             try:
                 _, _target_def = execution_svc.on_human_redo(
                     execution_id=approval.execution_id, node_ref=approval.node_ref,
@@ -1185,7 +1210,9 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 except Exception:
                     pass
             except Exception:
-                pass  # 无上游 AI 节点等异常：审批记录仍成立，前端按钮已按先验隐藏
+                # 审批记录仍成立；不静默——留痕供排查（上游节点缺失/并发冲突）
+                logger.exception("人工驳回重做派发失败 execution=%s node=%s",
+                                 approval.execution_id, approval.node_ref)
             _reclaim_unlinked(approval, _merged)
             return Response({"id": str(approval.id), "result": decision,
                              "attachmentResults": _results})
