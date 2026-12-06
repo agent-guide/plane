@@ -90,14 +90,14 @@ podman exec airflow-api printenv AIRFLOW__API_AUTH__JWT_SECRET >/dev/null 2>&1 \
   && ok "JWT 签名密钥已固化" || bad "JWT 密钥未固化（airflow 重启会随机重生成）"
 
 section 5 "数据与附件链"
-# 5.1 附件读取（S3 端点坑）
+# 5.1 附件 URL 生成（attachment-url-pipeline §2.2：presigned URL 替代文本解析）
 _r=$(podman exec plane-api python manage.py shell -c "
 from plane.db.models import FileAsset
-from plane.orchestration.execution_context import _asset_text
+from plane.orchestration.execution_context import _asset_url_line
 a = FileAsset.objects.filter(is_uploaded=True).order_by('-created_at').first()
-print(_asset_text(a)[:80] if a else '无附件可测')" 2>/dev/null | tail -1)
-echo "$_r" | grep -q "读取失败" && bad "附件读取失败（查 AWS_S3_ENDPOINT_URL/桶）" \
-  || { [ -n "$_r" ] && ok "附件读取正常：$_r"; } || warn "无已上传附件，跳过"
+print(_asset_url_line(a)[:120] if a else '无附件可测')" 2>/dev/null | tail -1)
+echo "$_r" | grep -q "暂不可访问" && bad "附件 URL 生成失败（查 AWS_S3_ENDPOINT_URL/桶）" \
+  || { [ -n "$_r" ] && ok "附件 URL 正常：$(echo "$_r" | cut -c1-60)…"; } || warn "无已上传附件，跳过"
 # 5.2 minio 桶/权限
 podman exec plane-api printenv AWS_S3_BUCKET_NAME >/dev/null 2>&1 \
   && podman run --rm --secret plane-minio-secret,type=mount -v /tmp:/o docker.io/library/alpine \

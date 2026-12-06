@@ -5,6 +5,7 @@
  */
 
 import { observer } from "mobx-react";
+import { Bot } from "lucide-react";
 
 import { useTranslation } from "@plane/i18n";
 import { DeleteOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
@@ -74,20 +75,26 @@ export const IssueAttachmentsListItem = observer(function IssueAttachmentsListIt
           </div>
 
           <div className="flex items-center gap-3">
-            {attachment?.created_by && (
-              <>
-                <Tooltip
-                  label={`${
-                    getUserDetails(attachment?.created_by)?.display_name ?? ""
-                  } uploaded on ${renderFormattedDate(attachment.updated_at)}`}
-                  layout="stacked"
-                  disabled={isMobile}
-                >
-                  <div className="flex items-center justify-center">
-                    <ButtonAvatars showTooltip userIds={attachment?.created_by} />
-                  </div>
-                </Tooltip>
-              </>
+            {/* 智能体产出文件（attachment-url-pipeline §6.6）：Bot 图标区分
+                用户上传——不加上传者头像与文字标注（位置语义已足够） */}
+            {attachment?.attributes?.agent_generated ? (
+              <Bot className="size-4 shrink-0 text-placeholder" aria-hidden />
+            ) : (
+              attachment?.created_by && (
+                <>
+                  <Tooltip
+                    label={`${
+                      getUserDetails(attachment?.created_by)?.display_name ?? ""
+                    } uploaded on ${renderFormattedDate(attachment.updated_at)}`}
+                    layout="stacked"
+                    disabled={isMobile}
+                  >
+                    <div className="flex items-center justify-center">
+                      <ButtonAvatars showTooltip userIds={attachment?.created_by} />
+                    </div>
+                  </Tooltip>
+                </>
+              )
             )}
 
             {/* The whole row is a button that opens the attachment, so the menu's own

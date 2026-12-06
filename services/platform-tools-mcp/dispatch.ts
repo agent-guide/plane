@@ -5,17 +5,25 @@
 import type { McpTool } from "./tool.ts";
 import { ask } from "./tools/ask.ts";
 import { supplements } from "./tools/supplements.ts";
+import { uploadFile } from "./tools/upload-file.ts";
 
 export const PROTOCOL_VERSION = "2025-06-18";
 
 /** 工具注册表：新增工具在此登记（模块在 tools/ 下实现） */
-export const TOOLS: McpTool[] = [ask, supplements];
+export const TOOLS: McpTool[] = [ask, supplements, uploadFile];
 
 export type JsonRpcId = string | number | null;
 export const rpcResult = (id: JsonRpcId, result: unknown) => ({ jsonrpc: "2.0", id, result });
-export const rpcError = (id: JsonRpcId, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
+export const rpcError = (id: JsonRpcId, code: number, message: string) => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code, message },
+});
 
-export interface RpcOutcome { status: number; body: unknown | null }
+export interface RpcOutcome {
+  status: number;
+  body: unknown | null;
+}
 
 export async function handleMessage(msg: any): Promise<RpcOutcome> {
   const { id, method, params } = msg ?? {};

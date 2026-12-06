@@ -25,6 +25,7 @@ import {
   ChevronDown,
   Clock,
   FileText,
+  FileUp,
   ListTodo,
   MessageSquare,
   Minus,
@@ -128,6 +129,13 @@ const ToolOutBlock = ({ out }: { out: string }) => {
     相对时间放这语义错位（29m 会随秒跳动且说不清指什么）。 */
 function traceTimeText(ms: number): string {
   return new Date(ms).toLocaleTimeString();
+}
+
+/** 字节数 → 人类可读（产出文件体积摘要，KB/MB 一位小数封顶）。 */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** 留痕段耗时：亚秒级显示毫秒（durationText 的 1s 下限会把 26ms 显示
@@ -366,28 +374,31 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
   const retryCanResume = steps.some((step) => step.status === "success");
   // 断点续跑（12-02 定案）：默认 resume（从失败处继续，沿用已完成步骤——地下
   // 管道界面零标注）；confirm 弹窗次要选项切 restart（从头执行全部步骤）
-  const handleRetry = useCallback(async (mode: "resume" | "restart" = "resume") => {
-    setRetryError(null);
-    setRetrying(true);
-    try {
-      await orchestrationService.startExecution(workspaceSlug, projectId, issueId, mode);
-      setRetryConfirmOpen(false);
-      // 串行有界重拉：终态无轮询可恢复，必须逐次确认（并行无意义）
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        // oxlint-disable-next-line eslint(no-await-in-loop)
-        await refresh();
-        // oxlint-disable-next-line eslint(no-await-in-loop)
-        const status = (await mutateSummary())?.businessStatus ?? "";
-        if (status && !TERMINAL.has(status)) break;
-        // oxlint-disable-next-line eslint(no-await-in-loop)
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+  const handleRetry = useCallback(
+    async (mode: "resume" | "restart" = "resume") => {
+      setRetryError(null);
+      setRetrying(true);
+      try {
+        await orchestrationService.startExecution(workspaceSlug, projectId, issueId, mode);
+        setRetryConfirmOpen(false);
+        // 串行有界重拉：终态无轮询可恢复，必须逐次确认（并行无意义）
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          // oxlint-disable-next-line eslint(no-await-in-loop)
+          await refresh();
+          // oxlint-disable-next-line eslint(no-await-in-loop)
+          const status = (await mutateSummary())?.businessStatus ?? "";
+          if (status && !TERMINAL.has(status)) break;
+          // oxlint-disable-next-line eslint(no-await-in-loop)
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      } catch (error) {
+        setRetryError((error as Error).message ?? String(error));
+      } finally {
+        setRetrying(false);
       }
-    } catch (error) {
-      setRetryError((error as Error).message ?? String(error));
-    } finally {
-      setRetrying(false);
-    }
-  }, [refresh, mutateSummary, workspaceSlug, projectId, issueId]);
+    },
+    [refresh, mutateSummary, workspaceSlug, projectId, issueId]
+  );
 
   const isTerminal = summary ? TERMINAL.has(summary.businessStatus) : false;
 
@@ -607,6 +618,8 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
       let verbKey = "agent_teams_trace_verb_run";
       let object = name;
       let scale = "";
+      // upload_file 成功后的下载链接（登录态路径，挂在摘要行下方）
+      let uploadDownload: { filename: string; path: string } | null = null;
       if (isTool) {
         if (lower.startsWith("request_human_input")) {
           Icon = MessageSquare;
@@ -618,6 +631,27 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
             const inner = String(parsed?.content?.[0]?.text || "");
             if (inner) {
               sg = { ...sg, out: inner.replace(/^\[(approved|rejected)\]\s*/, "") };
+            }
+          } catch {
+            /* 保留原文 */
+          }
+        } else if (lower.startsWith("upload_file")) {
+          Icon = FileUp;
+          verbKey = "agent_teams_trace_verb_upload";
+          object = "";
+          // 产出文件上传（attachment-url-pipeline §3.4）：从结果信封提取
+          // 文件名 + 体积 + 登录态下载路径（下载按钮挂详情区）
+          try {
+            const parsed = JSON.parse(sg.out || "{}");
+            const inner = JSON.parse(String(parsed?.content?.[0]?.text || "null"));
+            if (inner?.filename) {
+              object = String(inner.filename);
+              if (typeof inner.size === "number") scale = formatBytes(inner.size);
+              if (!sg.failed && inner.download_path) {
+                // base64 入参不进留痕详情（体积大且无阅读价值），只留下载行
+                sg = { ...sg, out: "", input: null };
+                uploadDownload = { filename: String(inner.filename), path: String(inner.download_path) };
+              }
             }
           } catch {
             /* 保留原文 */
@@ -732,6 +766,27 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
             </span>
             <span className="text-placeholder tabular-nums">{ms === null ? "—" : traceDurationText(ms)}</span>
           </button>
+          {/* 产出文件下载行（upload_file 成功后）：登录态链接，永不过期
+              （非 presigned URL，attachment-url-pipeline §3.2） */}
+          {uploadDownload && (
+            <div className="grid grid-cols-[3.75rem_1.25rem_minmax(0,1fr)_auto] items-baseline gap-x-2.5 px-1">
+              <span />
+              <span className="flex justify-center self-center">
+                <FileUp className="size-3 text-accent-primary" aria-hidden />
+              </span>
+              <span className="min-w-0 truncate text-body-xs-regular leading-5">
+                <span className="[font-family:var(--font-code)]">{uploadDownload.filename}</span>
+                <a
+                  href={uploadDownload.path}
+                  className="hover:text-accent-hover ml-2 text-accent-primary"
+                  download={uploadDownload.filename}
+                >
+                  {t("agent_teams_trace_download")}
+                </a>
+              </span>
+              <span />
+            </div>
+          )}
           {/* 详情区（点击摘要行展开，挂在内容列）：完整命令 + 参数 + 结果 */}
           {detailExpanded && isTool && (
             <div className="grid grid-cols-[3.75rem_1.25rem_minmax(0,1fr)_auto] gap-x-2.5 px-1">
@@ -910,7 +965,10 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                           <div className="mt-1">
                             <button
                               type="button"
-                              onClick={() => { setRetryFromRestart(false); setRetryConfirmOpen(true); }}
+                              onClick={() => {
+                                setRetryFromRestart(false);
+                                setRetryConfirmOpen(true);
+                              }}
                               className="hover:text-accent-hover text-body-xs-medium text-accent-primary"
                             >
                               {t("agent_teams_panel_retry")}
@@ -994,7 +1052,10 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => { setRetryFromRestart(false); setRetryConfirmOpen(true); }}
+                    onClick={() => {
+                      setRetryFromRestart(false);
+                      setRetryConfirmOpen(true);
+                    }}
                     className="hover:text-accent-hover text-body-xs-medium text-accent-primary"
                   >
                     {t("agent_teams_panel_retry")}
@@ -1018,9 +1079,7 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
                 {t("agent_teams_panel_retry_node", { node: retryNodeName ?? "" })}
               </p>
               {retryCanResume ? null : (
-                <p className="text-body-xs-regular text-placeholder">
-                  {t("agent_teams_panel_retry_no_checkpoint")}
-                </p>
+                <p className="text-body-xs-regular text-placeholder">{t("agent_teams_panel_retry_no_checkpoint")}</p>
               )}
               <button
                 type="button"

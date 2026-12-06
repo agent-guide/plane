@@ -522,7 +522,7 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
     """
     ticket = _issue_tool_grant(execution_id, node_key)
     return (
-        "\n\n【平台工具】本环境提供两个平台工具（已自动配置，直接调用）：\n"
+        "\n\n【平台工具】本环境提供以下平台工具（已自动配置，直接调用）：\n"
         "- **request_human_input**（请求人工输入）：缺少必要数据、或遇到必须"
         "用户拍板的矛盾（不确认就会做错）时调用，参数 question=要问什么"
         "（业务语言）、ticket=" + ticket + "。调用后会阻塞等待用户答复，"
@@ -530,6 +530,9 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
         "- **request_supplements**（查补充资料）：每完成一个主要阶段调用一次，"
         "查看用户执行期间有没有补充信息，参数 ticket=" + ticket + "。"
         "返回 hasNew=false 就继续既定流程（是查快照不是等待机制，禁止轮询）。\n"
+        "- **upload_file**（上传产出文件）：生成文件（如报表/单据）供用户下载时调用，"
+        "参数 ticket=" + ticket + "（同上）。上传后在回复中提及文件名即可，"
+        "用户可在卡片附件区下载；上传失败时把内容以文本形式直接输出。\n"
         "工具不可用（未列出/调用报错）时回退：求助用 NEED_INPUT 文本行，"
         "补料在产出中注明未查成——不阻断任务。")
 

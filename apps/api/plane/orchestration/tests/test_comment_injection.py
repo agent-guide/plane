@@ -98,88 +98,84 @@ class CommentInjectionTest(TestCase):
         self.assertIn("毛重 480", out)
         self.assertNotIn("已纳入本次执行", out)
 
-    def test_attachment_content_injected_from_file_asset(self):
-        """文档附件内容（P3 一期）：读 FileAsset 字节 → 解析成文本注入（mock 存储读取）。
+    def _attach(self, filename="data.xlsx", key=None):
+        """建一条带 FileAsset 附件的评论，返回该评论。
 
-        非遗留 attachments 数组（该字段恒空、无代码写入，2026-11-12 实证）。
+        文件名用 ASCII：本地测试库是 SQL_ASCII，JSONField 存非 ASCII 会因
+        反斜杠-u 转义翻译失败（生产库 plane_utf8 为 UTF8 不受影响，2026-11-12 实证）。
         """
+        from plane.db.models.asset import FileAsset
+        comment = self._comment(text="补充了数据文件")
+        FileAsset.objects.create(
+            workspace=self.ws, project=self.project, comment=comment,
+            entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
+            asset=key or f"p1/abc-{filename}", attributes={"name": filename},
+            is_uploaded=True, size=10, created_by=self.owner)
+        return comment
+
+    @staticmethod
+    def _s3_storage(url="https://minio.local/plane-uploads/p1/abc-data.xlsx?X-Amz-Signature=sig"):
+        """S3 存储替身：有 s3_client、generate_presigned_url 可控。"""
+        from unittest.mock import MagicMock
+
+        class _S3Client:
+            def generate_presigned_url(self, op, Params=None, ExpiresIn=None):
+                if isinstance(url, Exception):
+                    raise url
+                return url
+        storage = MagicMock()
+        storage.s3_client = _S3Client()
+        storage.aws_storage_bucket_name = "plane-uploads"
+        return storage
+
+    def test_attachment_url_injected_from_file_asset(self):
+        """附件（attachment-url-pipeline §2.2）：S3 存储 → presigned URL 行注入，
+        不再做服务端文本解析（mock default_storage，不触真实 S3）。"""
+        from unittest.mock import patch
+        self._attach("data.xlsx", key="p1/abc-data.xlsx")
+        storage = self._s3_storage()
+        with patch("django.core.files.storage.default_storage", storage):
+            out = _card_comment_history(self.issue)
+        self.assertIn("- data.xlsx — https://minio.local/plane-uploads/p1/abc-data.xlsx", out)
+        # 旧文本解析产物不再出现
+        self.assertNotIn("内容：", out)
+
+    def test_attachment_url_generation_failure_failsoft(self):
+        """URL 生成失败（S3 异常）→ 降级提示行，不炸节点（§6.5 fail-soft）。"""
+        from unittest.mock import patch
+        self._attach("data.xlsx")
+        storage = self._s3_storage(url=OSError("S3 unreachable"))
+        with patch("django.core.files.storage.default_storage", storage):
+            out = _card_comment_history(self.issue)
+        self.assertIn("data.xlsx", out)
+        self.assertIn("暂不可访问", out)
+        self.assertIn("请联系管理员", out)
+
+    def test_attachment_local_storage_url_fallback(self):
+        """本地 FileField 存储（无 s3_client）→ storage.url() 相对路径行（本地栈标注可达性）。"""
+        from unittest.mock import patch
+        self._attach("data.xlsx")
+        storage = self._s3_storage()
+        storage.s3_client = None
+        storage.url.return_value = "/media/p1/abc-data.xlsx"
+        with patch("django.core.files.storage.default_storage", storage):
+            out = _card_comment_history(self.issue)
+        self.assertIn("- data.xlsx — /media/p1/abc-data.xlsx", out)
+
+    def test_attachment_name_falls_back_to_path(self):
+        """attributes 缺 name → 从存储 key 取文件名，不空行。"""
         from unittest.mock import patch
         from plane.db.models.asset import FileAsset
         comment = self._comment(text="补充了数据文件")
-        # 文件名用 ASCII：本地测试库是 SQL_ASCII，JSONField 存非 ASCII 会因
-        # E''\u 转义翻译失败（生产库 plane_utf8 为 UTF8 不受影响，2026-11-12 实证）。
         FileAsset.objects.create(
             workspace=self.ws, project=self.project, comment=comment,
             entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
-            asset="p1/abc-maozhong.xlsx", attributes={"name": "maozhong.xlsx"},
+            asset="p1/abc-report.pdf", attributes={},
             is_uploaded=True, size=10, created_by=self.owner)
-        xlsx_bytes = self._xlsx_bytes()
-        with patch("plane.orchestration.execution_context._read_asset_bytes", return_value=xlsx_bytes):
+        storage = self._s3_storage()
+        with patch("django.core.files.storage.default_storage", storage):
             out = _card_comment_history(self.issue)
-        self.assertIn("附件《maozhong.xlsx》内容：", out)
-        self.assertIn("列A | 列B", out)
-
-    def test_image_attachment_flagged_manual(self):
-        """图片附件：解析抛错 → 注入「需人工查看原文」，不假装看懂。"""
-        from unittest.mock import patch
-        from plane.db.models.asset import FileAsset
-        comment = self._comment(text="见扫描件")
-        FileAsset.objects.create(
-            workspace=self.ws, project=self.project, comment=comment,
-            entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
-            asset="p1/abc-scan.png", attributes={"name": "scan.png"},
-            is_uploaded=True, size=10, created_by=self.owner)
-        with patch("plane.orchestration.execution_context._read_asset_bytes",
-                   side_effect=ValueError("unsupported attachment type: png")):
-            out = _card_comment_history(self.issue)
-        self.assertIn("scan.png", out)
-        self.assertIn("需人工查看", out)
-        self.assertNotIn("附件《scan.png》内容：", out)
-
-    def test_attachment_read_failure_flagged(self):
-        """附件读取失败（S3 不可达等）→ 注入「读取失败需人工」，不炸节点。"""
-        from unittest.mock import patch
-        from plane.db.models.asset import FileAsset
-        comment = self._comment(text="见文件")
-        FileAsset.objects.create(
-            workspace=self.ws, project=self.project, comment=comment,
-            entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
-            asset="p1/abc-data.docx", attributes={"name": "data.docx"},
-            is_uploaded=True, size=10, created_by=self.owner)
-        with patch("plane.orchestration.execution_context._read_asset_bytes",
-                   side_effect=OSError("S3 unreachable")):
-            out = _card_comment_history(self.issue)
-        self.assertIn("data.docx", out)
-        self.assertIn("读取失败", out)
-
-    def test_attachment_empty_content_flagged(self):
-        """扫描件/空内容（解析出空文本）→ 标注「需人工查看」，不注入空内容。"""
-        from unittest.mock import patch
-        from plane.db.models.asset import FileAsset
-        comment = self._comment(text="见扫描件")
-        FileAsset.objects.create(
-            workspace=self.ws, project=self.project, comment=comment,
-            entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
-            asset="p1/abc-blank.pdf", attributes={"name": "blank.pdf"},
-            is_uploaded=True, size=10, created_by=self.owner)
-        with patch("plane.orchestration.execution_context._read_asset_bytes", return_value=b""):
-            out = _card_comment_history(self.issue)
-        self.assertIn("blank.pdf", out)
-        self.assertIn("需人工查看", out)
-        self.assertNotIn("附件《blank.pdf》内容：", out)
-
-    @staticmethod
-    def _xlsx_bytes() -> bytes:
-        import io
-        import openpyxl
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "数据"
-        ws.append(["列A", "列B"])
-        ws.append([1, "x"])
-        buf = io.BytesIO()
-        wb.save(buf)
-        return buf.getvalue()
+        self.assertIn("abc-report.pdf", out)
 
     def test_budget_truncation_keeps_recent(self):
         """超预算：最旧丢弃、保最近、注明省略条数。"""

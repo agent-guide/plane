@@ -106,6 +106,12 @@ _RAW: list[tuple[str, ErrorSpec]] = [
           "Workspace binding is immutable once created"),
     _spec("binding_locked_by_teams", "binding", 409, "admin", False, True,
           "Binding locked by active teams"),
+    # 绑定写入前探真（12-06 hong-dou-shan 503 根因：跨租户凭据静默落库，
+    # 直到首次目录调用才暴露）——错凭据当场拒，不留静默坏绑定
+    _spec("binding_credentials_rejected", "binding", 400, "self", False, True,
+          "Gateway rejected the tenant/credential pair"),
+    _spec("binding_probe_unreachable", "binding", 502, "retry", True, True,
+          "Gateway unreachable while verifying binding"),
     _spec("agent_catalog_unavailable", "binding", 503, "retry", True, True,
           "Agent catalog unavailable"),
     _spec("approval_already_settled", "execution", 409, "self", False, True,

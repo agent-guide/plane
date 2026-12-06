@@ -336,10 +336,53 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
 
     - GET：{tenantId, tokenExpiresAt, updatedAt} 或 null——凭据只写不回显
       （agwmngr 应用凭据初始签发一次性显示的同款纪律）；
-    - PUT {tenantId, token, tokenExpiresAt?}：首次绑定仅当「无既有绑定 且
-      无任何 agent 团队」；既有绑定同 tenantId = 凭据轮换（换钥匙≠换房子，
-      豁免不可变）；不同 tenantId = 409 不可改。
+    - PUT {tenantId, token, tokenExpiresAt?}：写入前探真（凭据调网关目录，
+      401/403/404 当场拒——错租户/错凭据不留静默坏绑定，12-06 hong-dou-shan
+      503 根因）。首次绑定仅当「无既有绑定 且 无任何 agent 团队」；既有绑定
+      同 tenantId = 凭据轮换（换钥匙≠换房子，豁免不可变）；不同 tenantId
+      = 无团队时可改绑（绑错租户的逃生口），有团队 = 409 锁定。
     """
+
+    @staticmethod
+    def _probe_tenant(tenant_id: str, token: str):
+        """绑定探真（只读，幂等）：凭据调网关一次，验证「租户存在 且 凭据
+        属于该租户 且 凭据有效」。
+
+        双端点（凭据两种形态，任一 200 即通过）：
+        - consumer/agents：应用令牌（生产绑定形态，直调消费面同款路径）
+        - /agents：服务主体令牌（本地/存量绑定形态，与 agent_directory
+          名字解析同款路径）
+        401 = 令牌无效；404 = 租户不存在或凭据属别的租户（agwmngr 对跨租户
+        访问统一 not_found）——归 binding_credentials_rejected，用户动作相同
+        （检查租户 ID 与凭据）。网络不可达归 binding_probe_unreachable
+        （可重试）。
+        """
+        import urllib.error
+        import urllib.request
+        from .platform_connections import _base_url
+        # macOS 系统代理（Clash）会拦本地/内网出站——与 agent_directory 同款绕过
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        base = _base_url()
+        paths = (f"/api/platform/v1/tenants/{tenant_id}/consumer/agents?limit=1",
+                 f"/api/platform/v1/tenants/{tenant_id}/agents")
+        results = []
+        for path in paths:
+            req = urllib.request.Request(f"{base}{path}",
+                                         headers={"Authorization": f"Bearer {token}"})
+            try:
+                with opener.open(req, timeout=5):
+                    return None  # 任一端点 200：租户+凭据组合有效
+            except urllib.error.HTTPError as exc:
+                results.append(exc.code)
+            except (urllib.error.URLError, OSError, TimeoutError):
+                return _error_response(TeamDomainError("binding_probe_unreachable"))
+        # 两个端点都到了 HTTP 层。任一 401（令牌无效）或 404（租户不存在/
+        # 跨租户）= 凭据或租户错误；仅 403 = 令牌类型两端都不被接受
+        # （既非有效应用令牌也非有效服务令牌）= 凭据不可用，同拒。
+        # 5xx = 网关自身异常，按不可达处理（可重试）。
+        if any(code >= 500 for code in results):
+            return _error_response(TeamDomainError("binding_probe_unreachable"))
+        return _error_response(TeamDomainError("binding_credentials_rejected"))
 
     def get(self, request, slug):
         binding = getattr(request.workspace, "orchestration_binding", None) \
@@ -372,10 +415,17 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
         expires_raw = str(request.data.get("tokenExpiresAt") or "").strip() or None
 
         binding = WorkspaceOrchestrationBinding.objects.filter(workspace=ws).first()
-        if binding is not None:
-            if binding.tenant_id != tenant_id:
+        if binding is not None and binding.tenant_id != tenant_id:
+            # 改绑逃生口：无团队 = 允许（绑错租户可自救）；有团队 = 锁定
+            if AgentTeam.objects.filter(workspace=ws).exists():
                 return Response(error_payload("binding_immutable"), status=409)
-            # 同租户：凭据轮换豁免
+        # 写入前探真（12-06 定案：错凭据当场拒，不静默落库）
+        rejected = self._probe_tenant(tenant_id, token)
+        if rejected is not None:
+            return rejected
+        if binding is not None:
+            # 同租户：凭据轮换豁免；改绑（无团队逃生口）：连租户一起换
+            binding.tenant_id = tenant_id
             write_binding_token(binding, token)
             if expires_raw:
                 from django.utils.dateparse import parse_datetime
@@ -383,7 +433,7 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
                 if parsed is None:
                     return Response(error_payload("binding_bad_expiry"), status=400)
                 binding.token_expires_at = parsed
-            binding.save(update_fields=["token_encrypted", "token_expires_at", "updated_at"])
+            binding.save(update_fields=["tenant_id", "token_encrypted", "token_expires_at", "updated_at"])
             invalidate_cache(str(ws.id))
             return Response({"tenantId": tenant_id, "rotated": True})
         if AgentTeam.objects.filter(workspace=ws).exists():
@@ -2011,3 +2061,83 @@ class PlatformSupplementsByTicketView(PlatformToolsAuthMixin, BaseAPIView):
         from .supplement_access import supplement_entries
         entries = supplement_entries(grant.execution.issue, after_dt=grant.created_at)
         return Response({"supplements": entries, "hasNew": bool(entries)})
+
+
+# ---------------------------------------------------------------- agent 产出文件（attachment-url-pipeline §三）
+
+# upload_file 服务端限制（§6.3）：大小/类型白名单在工具进程前置校验，
+# 服务端同规则复检——内部端点也不裸奔（票据泄露时止损面受限）。
+UPLOAD_MAX_BYTES = 5 * 1024 * 1024
+UPLOAD_EXT_WHITELIST = {"xlsx", "docx", "pdf", "csv", "txt", "png", "jpg", "json", "xml", "html"}
+
+
+class PlatformUploadView(PlatformToolsAuthMixin, BaseAPIView):
+    """POST /api/internal/platform-tools/uploads/ —— agent 产出文件上传。
+
+    upload_file 工具（platform-tools-mcp）凭票据上传：票据即归属（绑执行
+    +节点，fail-closed 过期拒），服务端落 minio `agent-output/` 前缀并建
+    FileAsset（entity_type=ISSUE_ATTACHMENT，attributes 带 agent_generated
+    元数据）——卡片附件区与登录态下载链路复用现有机制，不另开下载端点。
+    """
+
+    def post(self, request):
+        if not self._auth(request):
+            return Response({"error": "unauthorized"}, status=401)
+        grant = _load_grant(str(request.data.get("ticket") or ""))
+        if grant is None:
+            return Response({"error": "invalid or expired ticket"}, status=403)
+
+        import base64
+        import binascii
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from plane.db.models import FileAsset
+        from plane.utils.path_validator import sanitize_filename
+        from .execution_context import frozen_definition
+
+        filename = sanitize_filename(str(request.data.get("filename") or ""))
+        if not filename:
+            return Response({"error": "filename required"}, status=400)
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        if ext not in UPLOAD_EXT_WHITELIST:
+            return Response({"error": "unsupported file type"}, status=400)
+        try:
+            data = base64.b64decode(str(request.data.get("content_base64") or ""), validate=True)
+        except (binascii.Error, ValueError):
+            return Response({"error": "invalid base64 payload"}, status=400)
+        if not data:
+            return Response({"error": "empty file"}, status=400)
+        if len(data) > UPLOAD_MAX_BYTES:
+            return Response({"error": "file too large"}, status=400)
+
+        execution = grant.execution
+        # 存储路径（§3.3）：agent-output/{exec}/{node}/{filename}；同名追加序号
+        base_dir = f"agent-output/{execution.id}/{grant.node_key}"
+        stored_name = f"{base_dir}/{filename}"
+        n = 2
+        while default_storage.exists(stored_name):
+            stem = filename.rsplit(".", 1)[0]
+            stored_name = f"{base_dir}/{stem}({n}).{ext}" if "." in filename else f"{base_dir}/{filename}({n})"
+            n += 1
+        saved = default_storage.save(stored_name, ContentFile(data))
+
+        node_name = next(
+            (str(nd.get("name") or "") for nd in (frozen_definition(execution).get("nodes") or [])
+             if nd.get("key") == grant.node_key), "")
+        asset = FileAsset.objects.create(
+            workspace_id=execution.issue.project.workspace_id,
+            project_id=execution.issue.project_id,
+            issue=execution.issue,
+            entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+            attributes={
+                "agent_generated": True,
+                "execution_id": str(execution.id),
+                "node_key": grant.node_key,
+                "node_name": node_name,
+                "name": filename,
+            },
+            asset=saved, size=len(data), is_uploaded=True,
+            created_by_id=execution.issue.project.created_by_id,
+        )
+        return Response({"filename": filename, "size": len(data), "file_id": str(asset.id),
+                         "download_path": asset.asset_url})

@@ -24,6 +24,7 @@ from .views import (
     PlatformAskRegisterView,
     PlatformAskStatusView,
     PlatformSupplementsByTicketView,
+    PlatformUploadView,
 )
 
 urlpatterns = [
@@ -40,6 +41,7 @@ urlpatterns = [
         path("internal/platform-tools/ask/", PlatformAskRegisterView.as_view(), name="platform-tools-ask-register"),
     path("internal/platform-tools/ask/<str:ticket>/", PlatformAskStatusView.as_view(), name="platform-tools-ask-status"),
     path("internal/platform-tools/supplements/<str:ticket>/", PlatformSupplementsByTicketView.as_view(), name="platform-tools-supplements"),
+    path("internal/platform-tools/uploads/", PlatformUploadView.as_view(http_method_names=["post"]), name="platform-tools-uploads"),
 path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/messages/<str:message_id>/confirm/", ConversationConfirmEndpoint.as_view(), name="orchestration-conversation-confirm"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/messages/<str:message_id>/share/", ConversationShareEndpoint.as_view(), name="orchestration-conversation-share"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/stream/", ConversationStreamEndpoint.as_view(), name="orchestration-conversation-stream"),

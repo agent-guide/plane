@@ -39,9 +39,9 @@ from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
 
 # 评论/描述附件可接受的 MIME：单一事实来源 = settings.ATTACHMENT_MIME_TYPES
-# （图片 + 文档类，与卡片「附加」同口径）。文档类上传后经
-# orchestration.attachment_parse 解析成文本注入员工 prompt。用户头像/封面等
-# 仍走 UserAssetsV2Endpoint 的图片白名单，不受此影响。
+# （图片 + 文档类，与卡片「附加」同口径）。文档类附件对 agent 的投递已改为
+# presigned URL 注入（attachment-url-pipeline §2.2），服务端不再解析注入。
+# 用户头像/封面等仍走 UserAssetsV2Endpoint 的图片白名单，不受此影响。
 ACCEPTED_ATTACHMENT_MIME_TYPES = settings.ATTACHMENT_MIME_TYPES
 
 # 签名检测认不出（file-type 对 txt/md/csv 恒空、对部分 Office 文档也可能

@@ -11,6 +11,8 @@ export type TIssueAttachment = {
   attributes: {
     name: string;
     size: number;
+    /** 智能体产出文件标记（attachment-url-pipeline §3.3，服务端写入） */
+    agent_generated?: boolean;
   };
   asset_url: string;
   issue_id: string;

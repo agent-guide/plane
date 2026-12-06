@@ -43,14 +43,24 @@ type Props = {
 
 const workspaceService = new WorkspaceService();
 
-/** 执行平台租户绑定（2026-12-04 定案：创建时填写租户ID+应用凭据） */
-const bindPlatform = async (workspaceSlug: string, tenantId: string, token: string): Promise<boolean> => {
+/** 执行平台租户绑定（2026-12-04 定案：创建时填写租户ID+应用凭据）。
+ * 返回 i18n key：成功 null；失败按错误码给人话（12-06 探真上线——错凭据
+ * 当场说清原因，不再笼统「绑定失败」）。 */
+const bindPlatform = async (workspaceSlug: string, tenantId: string, token: string): Promise<string | null> => {
   const response = await fetch(`/api/workspaces/${workspaceSlug}/orchestration/binding/`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ tenantId, token }),
   });
-  return response.ok;
+  if (response.ok) return null;
+  const code = await response
+    .clone()
+    .json()
+    .then((d: { code?: string }) => d?.code)
+    .catch(() => undefined);
+  if (code === "binding_credentials_rejected") return "orchestration_platform.credential_rejected";
+  if (code === "binding_probe_unreachable") return "orchestration_platform.platform_unreachable";
+  return "orchestration_platform.bind_failed";
 };
 
 export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: Props) {
@@ -97,17 +107,17 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
         setSlugError(false);
         try {
           const workspaceResponse = await createWorkspace(formData);
-          // 绑定租户（创建时机的唯一一次；失败不回滚工作区，toast 指引重试）
-          const bound = await bindPlatform(
+          // 绑定租户（创建时机的唯一一次；失败不回滚工作区，toast 按错误码指引）
+          const bindError = await bindPlatform(
             workspaceResponse.slug,
             formData.tenantId.trim(),
             formData.platformToken.trim()
           );
-          if (!bound) {
+          if (bindError) {
             setToast({
               type: "error",
               title: t("workspace_creation.toast.error.title"),
-              message: t("orchestration_platform.bind_failed"),
+              message: t(bindError),
             });
           }
           setToast({

@@ -72,12 +72,17 @@ class BindingEndpointTests(TestCase):
     def tearDown(self):
         pc.invalidate_cache()
 
-    def _put(self, payload):
+    def _put(self, payload, probe=None):
+        """PUT + 探针 mock（探真打真网关，测试一律替换；probe=None 放行）。"""
         from django.test import Client
-        client = Client()
-        client.force_login(self.user)
-        return client.put("/api/workspaces/bews-orch/orchestration/binding/",
-                          payload, content_type="application/json")
+        from plane.orchestration.views import WorkspaceOrchestrationBindingEndpoint
+        patcher = mock.patch.object(WorkspaceOrchestrationBindingEndpoint, "_probe_tenant",
+                                    side_effect=probe, return_value=None)
+        with patcher:
+            client = Client()
+            client.force_login(self.user)
+            return client.put("/api/workspaces/bews-orch/orchestration/binding/",
+                              payload, content_type="application/json")
 
     def test_create_then_rotate_same_tenant(self):
         r1 = self._put({"tenantId": "orch-a", "token": "t1"})
@@ -89,10 +94,40 @@ class BindingEndpointTests(TestCase):
             conn = pc.resolve_connection(str(self.ws.id))
         self.assertEqual(conn.token, "t2")
 
-    def test_different_tenant_rejected(self):
+    def test_rebind_different_tenant_allowed_without_teams(self):
+        """改绑逃生口（12-06）：无团队时可换租户——绑错租户的工作区可自救。"""
         self._put({"tenantId": "orch-a", "token": "t1"})
-        r = self._put({"tenantId": "orch-b", "token": "t1"})
+        r = self._put({"tenantId": "orch-b", "token": "t2"})
+        self.assertEqual(r.status_code, 200, r.content)
+        from plane.orchestration.models import WorkspaceOrchestrationBinding
+        binding = WorkspaceOrchestrationBinding.objects.get(workspace=self.ws)
+        self.assertEqual(binding.tenant_id, "orch-b")
+
+    def test_rebind_different_tenant_blocked_with_teams(self):
+        """有团队 = 改绑锁定（409 binding_immutable）。"""
+        from plane.orchestration.models import AgentTeam
+        self._put({"tenantId": "orch-a", "token": "t1"})
+        AgentTeam.objects.create(workspace=self.ws, name="t", created_by=self.user)
+        r = self._put({"tenantId": "orch-b", "token": "t2"})
         self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json().get("code"), "binding_immutable")
+
+    def test_probe_rejects_bad_credentials(self):
+        """探真（12-06）：网关拒凭据 → 400 当场拒，不落库。"""
+        from plane.orchestration.services import TeamDomainError
+        from plane.orchestration.views import WorkspaceOrchestrationBindingEndpoint, _error_response
+        from django.test import Client
+        with mock.patch.object(
+                WorkspaceOrchestrationBindingEndpoint, "_probe_tenant",
+                return_value=_error_response(TeamDomainError("binding_credentials_rejected"))):
+            client = Client()
+            client.force_login(self.user)
+            r = client.put("/api/workspaces/bews-orch/orchestration/binding/",
+                           {"tenantId": "orch-a", "token": "bad"}, content_type="application/json")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertEqual(r.json().get("code"), "binding_credentials_rejected")
+        from plane.orchestration.models import WorkspaceOrchestrationBinding
+        self.assertFalse(WorkspaceOrchestrationBinding.objects.filter(workspace=self.ws).exists())
 
     def test_teams_lock_initial_binding(self):
         from plane.orchestration.models import AgentTeam

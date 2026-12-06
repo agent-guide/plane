@@ -43,6 +43,9 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
   const [isLoading, setIsLoading] = useState(false);
   const [isImageUploadModalOpen, setIsImageUploadModalOpen] = useState(false);
   const [orchestrationBinding, setOrchestrationBinding] = useState<{ tenantId: string } | null>(null);
+  // 改绑逃生口（12-06）：无团队时租户 ID 可改（绑错租户可自救），有团队锁定
+  const [tenantIdInput, setTenantIdInput] = useState("");
+  const [hasTeams, setHasTeams] = useState(true);
   // store hooks
   const { currentWorkspace, updateWorkspace } = useWorkspace();
   const { allowPermissions } = useUserPermissions();
@@ -74,28 +77,43 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
 
     try {
       await updateWorkspace(currentWorkspace.slug, payload);
-      // 凭据轮换（同 tenantId PUT = 换钥匙；只在填写了新值时调用）
+      // 平台绑定：凭据轮换（填了新凭据）或改绑（无团队时改了租户 ID）
       const newToken = (formData as IWorkspace & { orchestration_token?: string }).orchestration_token;
-      if (newToken?.trim()) {
+      const nextTenant = tenantIdInput.trim();
+      const tenantChanged = Boolean(orchestrationBinding) && nextTenant !== orchestrationBinding?.tenantId;
+      if (newToken?.trim() || tenantChanged) {
         const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-        const bindingRes = await fetch(
-          `/api/workspaces/${currentWorkspace.slug}/orchestration/binding/`,
-          {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/json",
-              ...(match ? { "X-CSRFToken": match[1] } : {}),
-            },
-            body: JSON.stringify({
-              tenantId: orchestrationBinding?.tenantId ?? "",
-              token: newToken.trim(),
-            }),
+        const bindingRes = await fetch(`/api/workspaces/${currentWorkspace.slug}/orchestration/binding/`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(match ? { "X-CSRFToken": match[1] } : {}),
           },
-        );
+          body: JSON.stringify({
+            tenantId: nextTenant,
+            token: newToken?.trim() || "",
+          }),
+        });
         if (!bindingRes.ok) {
-          throw new Error("credential rotation failed");
+          // 按错误码给人话（12-06 探真上线），失败原因当场说清
+          const code = await bindingRes
+            .clone()
+            .json()
+            .then((d: { code?: string }) => d?.code)
+            .catch(() => undefined);
+          const messageKey =
+            code === "binding_credentials_rejected"
+              ? "orchestration_platform.credential_rejected"
+              : code === "binding_probe_unreachable"
+                ? "orchestration_platform.platform_unreachable"
+                : code === "binding_immutable" || code === "binding_locked_by_teams"
+                  ? "orchestration_platform.tenant_locked"
+                  : "orchestration_platform.bind_failed";
+          setToast({ title: "Error!", type: "error", message: t(messageKey) });
+          return;
         }
-        reset((prev) => ({ ...prev, orchestration_token: "" } as IWorkspace & { orchestration_token?: string }));
+        setOrchestrationBinding((prev) => (prev ? { ...prev, tenantId: nextTenant } : prev));
+        reset((prev) => ({ ...prev, orchestration_token: "" }) as IWorkspace & { orchestration_token?: string });
       }
       setToast({
         title: "Success!",
@@ -159,9 +177,15 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
       .then((data) => {
         if (data?.tenantId) {
           setOrchestrationBinding(data);
+          setTenantIdInput(data.tenantId);
         }
       })
       .catch(() => {});
+    // 团队存在性：决定租户 ID 是否可改（后端同门槛校验，前端只是如实展示）
+    void fetch(`/api/workspaces/${currentWorkspace.slug}/agent-teams/`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((teams: unknown[]) => setHasTeams(Array.isArray(teams) && teams.length > 0))
+      .catch(() => setHasTeams(true));
   }, [currentWorkspace?.slug]);
 
   const isAdmin = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
@@ -329,9 +353,10 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
                 orientation="vertical"
                 id="orchestration-tenant-id"
                 type="text"
-                value={orchestrationBinding?.tenantId ?? ""}
+                value={tenantIdInput}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTenantIdInput(e.target.value)}
                 label={t("orchestration_platform.tenant_id")}
-                disabled
+                disabled={!(isAdmin && !hasTeams)}
                 placeholder={t("orchestration_platform.tenant_id_placeholder")}
               />
             </div>
