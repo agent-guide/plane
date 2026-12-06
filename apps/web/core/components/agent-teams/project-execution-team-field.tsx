@@ -75,7 +75,11 @@ export function ProjectExecutionTeamField({
       pinSelected={false}
       estimateItemSize={40}
     >
-      <Select.Trigger<{ id: string; name: string; objective?: string | null }> variant="select-2xl">
+      <Select.Trigger<{ id: string; name: string; objective?: string | null }>
+        // text-body-sm 覆盖 2xl 档默认 body-md(16px)——全站表单文字一档 13（2026-12-06）
+        variant="select-2xl"
+        className="text-body-sm-regular"
+      >
         {(sel) => <span className="truncate">{sel[0] ? sel[0].name : `${t("agent_teams_exec_pick_team")} *`}</span>}
       </Select.Trigger>
     </Select>

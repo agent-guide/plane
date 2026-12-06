@@ -11,7 +11,9 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
-import { EModalPosition, EModalWidth, Input, ModalCore } from "@/core/ui-compat";
+import { EModalPosition, EModalWidth, ModalCore } from "@/core/ui-compat";
+// 控件统一：表单文本框迁 propel Input（2xl=输入件 40px + 13px 覆盖，2026-12-06）
+import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/input";
 import { connectionsService, type TConnectionType } from "@/services/agent-teams/connections.service";
 
 type TForm = {
@@ -151,25 +153,29 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
           <>
             <label className="flex flex-col gap-1.5">
               <span className="text-caption-sm-medium text-secondary">{t("connections.field_name")}</span>
-              <Input
-                mode="primary"
-                inputSize="sm"
-                className="w-full"
-                value={form.name}
-                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder={t("connections.name_placeholder")}
-              />
+              <div className="[&_input]:text-body-sm-regular">
+                <InputGroup size="2xl">
+                  <PropelInput
+                    size="2xl"
+                    value={form.name}
+                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder={t("connections.name_placeholder")}
+                  />
+                </InputGroup>
+              </div>
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-caption-sm-medium text-secondary">{t("connections.field_url")}</span>
-              <Input
-                mode="primary"
-                inputSize="sm"
-                className="w-full"
-                value={form.url}
-                onChange={(e) => setForm((p) => ({ ...p, url: e.target.value }))}
-                placeholder="https://…"
-              />
+              <div className="[&_input]:text-body-sm-regular">
+                <InputGroup size="2xl">
+                  <PropelInput
+                    size="2xl"
+                    value={form.url}
+                    onChange={(e) => setForm((p) => ({ ...p, url: e.target.value }))}
+                    placeholder="https://…"
+                  />
+                </InputGroup>
+              </div>
             </label>
 
             {effectiveType === "zentao" ? (
@@ -194,36 +200,42 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                   <>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_account")}</span>
-                      <Input
-                        mode="primary"
-                        inputSize="sm"
-                        className="w-full"
-                        value={form.username}
-                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
-                      />
+                      <div className="[&_input]:text-body-sm-regular">
+                        <InputGroup size="2xl">
+                          <PropelInput
+                            size="2xl"
+                            value={form.username}
+                            onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
+                          />
+                        </InputGroup>
+                      </div>
                     </label>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_password")}</span>
-                      <Input
-                        mode="primary"
-                        inputSize="sm"
-                        type="password"
-                        className="w-full"
-                        value={form.password}
-                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
-                      />
+                      <div className="[&_input]:text-body-sm-regular">
+                        <InputGroup size="2xl">
+                          <PropelInput
+                            size="2xl"
+                            type="password"
+                            value={form.password}
+                            onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                          />
+                        </InputGroup>
+                      </div>
                     </label>
                   </>
                 ) : (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_session")}</span>
-                    <Input
-                      mode="primary"
-                      inputSize="sm"
-                      className="w-full"
-                      value={form.zentaosid}
-                      onChange={(e) => setForm((p) => ({ ...p, zentaosid: e.target.value }))}
-                    />
+                    <div className="[&_input]:text-body-sm-regular">
+                      <InputGroup size="2xl">
+                        <PropelInput
+                          size="2xl"
+                          value={form.zentaosid}
+                          onChange={(e) => setForm((p) => ({ ...p, zentaosid: e.target.value }))}
+                        />
+                      </InputGroup>
+                    </div>
                     <span className="text-11 text-tertiary">{t("connections.session_hint")}</span>
                   </label>
                 )}
@@ -250,37 +262,43 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                   <>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_account")}</span>
-                      <Input
-                        mode="primary"
-                        inputSize="sm"
-                        className="w-full"
-                        value={form.username}
-                        onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
-                      />
+                      <div className="[&_input]:text-body-sm-regular">
+                        <InputGroup size="2xl">
+                          <PropelInput
+                            size="2xl"
+                            value={form.username}
+                            onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))}
+                          />
+                        </InputGroup>
+                      </div>
                     </label>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-caption-sm-medium text-secondary">{t("connections.field_password")}</span>
-                      <Input
-                        mode="primary"
-                        inputSize="sm"
-                        type="password"
-                        className="w-full"
-                        value={form.password}
-                        onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
-                      />
+                      <div className="[&_input]:text-body-sm-regular">
+                        <InputGroup size="2xl">
+                          <PropelInput
+                            size="2xl"
+                            type="password"
+                            value={form.password}
+                            onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                          />
+                        </InputGroup>
+                      </div>
                     </label>
                   </>
                 ) : form.httpAuth === "bearer" ? (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_token")}</span>
-                    <Input
-                      mode="primary"
-                      inputSize="sm"
-                      type="password"
-                      className="w-full"
-                      value={form.token}
-                      onChange={(e) => setForm((p) => ({ ...p, token: e.target.value }))}
-                    />
+                    <div className="[&_input]:text-body-sm-regular">
+                      <InputGroup size="2xl">
+                        <PropelInput
+                          size="2xl"
+                          type="password"
+                          value={form.token}
+                          onChange={(e) => setForm((p) => ({ ...p, token: e.target.value }))}
+                        />
+                      </InputGroup>
+                    </div>
                   </label>
                 ) : null}
                 {/* 高级区：默认收起，不吓普通用户 */}
@@ -294,14 +312,16 @@ export const ConnectionFormModal = observer(function ConnectionFormModal({
                 {advancedOpen ? (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption-sm-medium text-secondary">{t("connections.field_test_path")}</span>
-                    <Input
-                      mode="primary"
-                      inputSize="sm"
-                      className="w-full"
-                      value={form.testPath}
-                      onChange={(e) => setForm((p) => ({ ...p, testPath: e.target.value }))}
-                      placeholder={t("connections.test_path_placeholder")}
-                    />
+                    <div className="[&_input]:text-body-sm-regular">
+                      <InputGroup size="2xl">
+                        <PropelInput
+                          size="2xl"
+                          value={form.testPath}
+                          onChange={(e) => setForm((p) => ({ ...p, testPath: e.target.value }))}
+                          placeholder={t("connections.test_path_placeholder")}
+                        />
+                      </InputGroup>
+                    </div>
                   </label>
                 ) : null}
               </>

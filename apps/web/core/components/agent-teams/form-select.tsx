@@ -41,7 +41,10 @@ export function FormSelect({
         pinSelected={false}
         estimateItemSize={40}
       >
-        <Select.Trigger<{ id: string; name: string }> variant="select-2xl" className="!w-full">
+        {/* select-2xl（40px）= 输入件档，与画布 ui-compat Input sm(h-10=40px) 同高；
+            2xl 档默认 body-md（16px 标题档文字）用 text-body-sm-regular 覆盖回 13px——
+            高度走两档制、字号走 12-04 全站一档 13（2026-12-06） */}
+        <Select.Trigger<{ id: string; name: string }> variant="select-2xl" className="!w-full text-body-sm-regular">
           {(selected) => <span className="min-w-0 truncate">{selected[0] ? selected[0].name : placeholder}</span>}
         </Select.Trigger>
       </Select>

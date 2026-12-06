@@ -10,7 +10,9 @@
  */
 import { useTranslation } from "@plane/i18n";
 import { Button as PropelButton } from "@makeplane/propel/components/button";
-import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
+import { EModalPosition, EModalWidth, ModalCore, TextArea } from "@/core/ui-compat";
+// 控件统一：表单文本框迁 propel Input（2xl=输入件 40px + 13px 覆盖，2026-12-06）
+import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/input";
 import type { OrchestrationWorkflow } from "@/services/agent-teams/orchestration.service";
 
 export type WorkflowForm = {
@@ -53,16 +55,24 @@ export function WorkflowFormModal({
         </h3>
         <div className="space-y-3">
           <div className="space-y-1">
-            <Input
-              name="name"
-              type="text"
-              inputSize="sm"
-              className="w-full"
-              placeholder={`${t("agent_teams_wf_field_name")} *`}
-              value={form.name}
-              onChange={(e) => onChange({ name: e.target.value })}
-              hasError={Boolean(formError)}
-            />
+            <div
+              className={
+                formError
+                  ? "[&_input]:text-body-sm-regular [&>div]:border-danger-strong"
+                  : "[&_input]:text-body-sm-regular"
+              }
+            >
+              <InputGroup size="2xl">
+                <PropelInput
+                  size="2xl"
+                  name="name"
+                  type="text"
+                  placeholder={`${t("agent_teams_wf_field_name")} *`}
+                  value={form.name}
+                  onChange={(e) => onChange({ name: e.target.value })}
+                />
+              </InputGroup>
+            </div>
             {formError ? <span className="text-11 text-danger-primary">{formError}</span> : null}
           </div>
           <div className="space-y-1">

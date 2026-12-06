@@ -36,6 +36,9 @@ import type { WorkflowGraph, WorkflowGraphNode } from "@/services/agent-teams/wo
 import { FormSelect } from "./form-select";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
+// 控件统一（规范定案）：主表单文本框迁 propel Input（2xl=输入件 40px 档 +
+// text-body-sm 覆盖回 13px），与 FormSelect/平台标准件同源；行内标签编辑器暂留 ui-compat（2026-12-06）
+import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/input";
 import { MousePointerClick, Plus } from "lucide-react";
 // 面板小节标签/提示样式（其余控件均为 @plane/ui 组件）。
 const FIELD_LABEL_CLASS = "block text-12 font-normal text-secondary";
@@ -587,13 +590,15 @@ export function WorkflowCanvasEditor({
               </div>
               <div className="grid gap-1.5">
                 <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_field_name")}</span>
-                <Input
-                  mode="primary"
-                  inputSize="sm"
-                  className="w-full"
-                  value={selectedNode.data.name}
-                  onChange={(e) => patchSelected({ name: e.target.value })}
-                />
+                <div className="[&_input]:text-body-sm-regular">
+                  <InputGroup size="2xl">
+                    <PropelInput
+                      size="2xl"
+                      value={selectedNode.data.name}
+                      onChange={(e) => patchSelected({ name: e.target.value })}
+                    />
+                  </InputGroup>
+                </div>
               </div>
               {selectedNode.type === "agent" ? (
                 <>
@@ -613,14 +618,16 @@ export function WorkflowCanvasEditor({
                       </span>
                     ) : (
                       <>
-                        <Input
-                          mode="primary"
-                          inputSize="sm"
-                          className="w-full"
-                          value={selectedNode.data.expertId ?? ""}
-                          onChange={(e) => patchSelected({ expertId: e.target.value })}
-                          placeholder="expert_…"
-                        />
+                        <div className="[&_input]:text-body-sm-regular">
+                          <InputGroup size="2xl">
+                            <PropelInput
+                              size="2xl"
+                              value={selectedNode.data.expertId ?? ""}
+                              onChange={(e) => patchSelected({ expertId: e.target.value })}
+                              placeholder="expert_…"
+                            />
+                          </InputGroup>
+                        </div>
                         {t("agent_teams_canvas_field_employee_empty_hint") ? (
                           <span className={FIELD_HINT_CLASS}>
                             · {t("agent_teams_canvas_field_employee_empty_hint")}
@@ -711,14 +718,16 @@ export function WorkflowCanvasEditor({
                         />
                       </span>
                     ) : (
-                      <Input
-                        mode="primary"
-                        inputSize="sm"
-                        className="w-full"
-                        value={selectedNode.data.tool_name ?? ""}
-                        onChange={(e) => patchSelected({ tool_name: e.target.value })}
-                        placeholder="demo_pm.login"
-                      />
+                      <div className="[&_input]:text-body-sm-regular">
+                        <InputGroup size="2xl">
+                          <PropelInput
+                            size="2xl"
+                            value={selectedNode.data.tool_name ?? ""}
+                            onChange={(e) => patchSelected({ tool_name: e.target.value })}
+                            placeholder="demo_pm.login"
+                          />
+                        </InputGroup>
+                      </div>
                     )}
                   </div>
                   <div className="grid gap-1.5">
@@ -738,14 +747,16 @@ export function WorkflowCanvasEditor({
                           />
                         </span>
                       ) : (
-                        <Input
-                          mode="primary"
-                          inputSize="sm"
-                          className="w-full"
-                          value={selectedNode.data.connection ?? ""}
-                          onChange={(e) => patchSelected({ connection: e.target.value })}
-                          placeholder={t("agent_teams_canvas_connection_placeholder")}
-                        />
+                        <div className="[&_input]:text-body-sm-regular">
+                          <InputGroup size="2xl">
+                            <PropelInput
+                              size="2xl"
+                              value={selectedNode.data.connection ?? ""}
+                              onChange={(e) => patchSelected({ connection: e.target.value })}
+                              placeholder={t("agent_teams_canvas_connection_placeholder")}
+                            />
+                          </InputGroup>
+                        </div>
                       );
                     })()}
                   </div>

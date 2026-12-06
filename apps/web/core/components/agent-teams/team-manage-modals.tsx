@@ -11,7 +11,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Banner } from "@makeplane/propel/components/banner";
 import { Button as PropelButton } from "@makeplane/propel/components/button";
-import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
+import { EModalPosition, EModalWidth, ModalCore, TextArea } from "@/core/ui-compat";
+// 控件统一：表单文本框迁 propel Input（2xl=输入件 40px + 13px 覆盖，2026-12-06）
+import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/input";
 import { ComboboxField } from "@makeplane/propel/components/combobox-field";
 // services
 // 数据源切换（阶段 2′）：加成员候选改走编排域（agent=agwmngr 目录代理、
@@ -47,18 +49,18 @@ export function TeamSettingsModal({
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.TOP} width={EModalWidth.SM}>
       <div className="flex flex-col gap-4 p-5">
         <h3 className="text-body-lg-medium m-0 text-primary">{t("agent_teams_settings_title")}</h3>
-        {errorKey ? (
-          <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} />
-        ) : null}
+        {errorKey ? <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} /> : null}
         <label className="flex flex-col gap-1.5">
           <span className="text-caption-sm-medium text-secondary">{t("agent_teams_create_name_label")}</span>
-          <Input
-            mode="primary"
-            inputSize="sm"
-            className="w-full"
-            value={form.name}
-            onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
-          />
+          <div className="[&_input]:text-body-sm-regular">
+            <InputGroup size="2xl">
+              <PropelInput
+                size="2xl"
+                value={form.name}
+                onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              />
+            </InputGroup>
+          </div>
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-caption-sm-medium text-secondary">{t("agent_teams_create_objective_label")}</span>
@@ -207,9 +209,7 @@ export function AddMemberModal({
             {t("agent_teams_member_kind_human")}
           </button>
         </div>
-        {errorKey ? (
-          <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} />
-        ) : null}
+        {errorKey ? <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} /> : null}
         <span className="flex flex-col gap-1.5">
           {/* 12-03 迁 propel ComboboxField（标准组件库）：弹层宽度默认跟随
               触发器（anchor），超长姓名/邮箱由组件内截断承担，替换 ui-compat
@@ -257,14 +257,16 @@ export function AddMemberModal({
         </span>
         <label className="flex flex-col gap-1.5">
           <span className="text-caption-sm-medium text-secondary">{t("agent_teams_member_role_label")}</span>
-          <Input
-            mode="primary"
-            inputSize="sm"
-            className="w-full"
-            value={role}
-            onChange={(event) => setRole(event.target.value)}
-            placeholder={kind === "agent" ? "worker" : "approver"}
-          />
+          <div className="[&_input]:text-body-sm-regular">
+            <InputGroup size="2xl">
+              <PropelInput
+                size="2xl"
+                value={role}
+                onChange={(event) => setRole(event.target.value)}
+                placeholder={kind === "agent" ? "worker" : "approver"}
+              />
+            </InputGroup>
+          </div>
         </label>
         <p className="m-0 text-caption-sm-regular text-tertiary">
           {kind === "agent" ? t("agent_teams_member_agent_hint") : t("agent_teams_member_human_hint")}
