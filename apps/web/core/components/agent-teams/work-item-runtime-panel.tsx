@@ -342,7 +342,16 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
       await orchestrationService.startExecution(workspaceSlug, projectId, issueId);
       await refresh();
     } catch (error) {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: String((error as Error)?.message ?? error) });
+      // 错误面纪律：按结构化 code 映射具体人话（契约测试已保证所有 user_visible
+      // 码都有 agent_teams_error_{code} 键），不把后端英文机制文案透给用户，
+      // 也不落到「稍后重试」式糊弄文案——真失败必须说清原因。
+      const code = (error as { code?: string } | null)?.code;
+      const messageKey = code ? `agent_teams_error_${code}` : undefined;
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: t("error"),
+        message: messageKey ? t(messageKey) : String((error as Error)?.message ?? error),
+      });
     } finally {
       setStarting(false);
     }
