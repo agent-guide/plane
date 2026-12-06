@@ -168,9 +168,11 @@ function PillTriggerChrome({
  * `Select.Trigger` and the date blocks share. It renders a real `<button>`, so any base-ui popup
  * part can graft its behavior onto it via `render={<SelectTriggerChrome … />}`.
  *
- * Propel owns field, pill and breadcrumb styling. `width="fit"` removes the field's default
- * 288px floor; CE's full-width layout can then fit narrow property columns. Table cells and bare
- * icons keep their Plane-specific geometry. Existing CE size names and className stay supported.
+ * Propel owns field, pill and breadcrumb styling. `width="auto"` keeps the field's 288px floor
+ * so the trigger fills its container and the inner `truncate` clips long labels — `width="fit"`
+ * (w-fit, shrink-to-content) instead let a long option label stretch its panel, which broke the
+ * canvas「负责员工」selector (2026-12-06). Table cells and bare icons keep their Plane-specific
+ * geometry. Existing CE size names and className stay supported.
  */
 export function SelectTriggerChrome({
   variant,
@@ -192,7 +194,7 @@ export function SelectTriggerChrome({
       <ComboboxTrigger
         variant={split.variant === "select" ? "secondary" : "ghost"}
         size={split.size}
-        width="fit"
+        width="auto"
         render={(props) => (
           <button
             type="button"
