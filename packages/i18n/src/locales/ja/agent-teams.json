@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "デジタルスタッフは一時的に利用できません。しばらくしてから再試行してください",
   "agent_teams_error_gateway_rejected": "処理が完了しませんでした。管理者に連絡してください",
   "agent_teams_error_gateway_credential_pending": "デジタルスタッフとの接続はまだ準備中です。管理者に連絡してください",
-  "agent_teams_error_gateway_server_error": "サービスは一時的に利用できません。しばらくしてから再試行してください"
+  "agent_teams_error_gateway_server_error": "サービスは一時的に利用できません。しばらくしてから再試行してください",
+  "agent_teams_trace_think": "思考中…"
 }

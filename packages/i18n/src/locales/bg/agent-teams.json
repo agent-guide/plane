@@ -69,5 +69,6 @@
   "agent_teams_error_connection_contract_mismatch": "Този цифров служител е временно недостъпен. Опитайте отново по-късно",
   "agent_teams_error_gateway_rejected": "Операцията не беше завършена. Свържете се с администратор",
   "agent_teams_error_gateway_credential_pending": "Връзката с този цифров служител все още не е готова. Свържете се с администратор",
-  "agent_teams_error_gateway_server_error": "Услугата е временно недостъпна. Опитайте отново по-късно"
+  "agent_teams_error_gateway_server_error": "Услугата е временно недостъпна. Опитайте отново по-късно",
+  "agent_teams_trace_think": "Размисъл…"
 }

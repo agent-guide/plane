@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "数字员工暂时不可用，请稍后重试",
   "agent_teams_error_gateway_rejected": "操作未完成，请联系管理员处理",
   "agent_teams_error_gateway_credential_pending": "数字员工的连接尚未就绪，请联系管理员处理",
-  "agent_teams_error_gateway_server_error": "服务暂时不可用，请稍后重试"
+  "agent_teams_error_gateway_server_error": "服务暂时不可用，请稍后重试",
+  "agent_teams_trace_think": "思考中…"
 }

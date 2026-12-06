@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Acest angajat digital este temporar indisponibil. Încercați din nou mai târziu",
   "agent_teams_error_gateway_rejected": "Operațiunea nu a fost finalizată. Contactați un administrator",
   "agent_teams_error_gateway_credential_pending": "Conexiunea la acest angajat digital nu este încă pregătită. Contactați un administrator",
-  "agent_teams_error_gateway_server_error": "Serviciul este temporar indisponibil. Încercați din nou mai târziu"
+  "agent_teams_error_gateway_server_error": "Serviciul este temporar indisponibil. Încercați din nou mai târziu",
+  "agent_teams_trace_think": "Gândire…"
 }

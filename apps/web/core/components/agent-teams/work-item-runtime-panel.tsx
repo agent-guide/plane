@@ -535,7 +535,7 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
     // 结果摘要）；连发 start 去重。
     interface TraceSeg {
       key: string;
-      kind: "tool" | "gen";
+      kind: "tool" | "gen" | "think";
       startName: string;
       endName: string | null;
       text: string | null;
@@ -556,7 +556,7 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
           kind: e.k,
           startName: e.name ?? "",
           endName: null,
-          text: e.k === "gen" ? (e.text ?? null) : null,
+          text: e.k === "gen" || e.k === "think" ? (e.text ?? null) : null,
           out: null,
           input: e.input || null,
           failed: false,
@@ -678,8 +678,8 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
       // 命令行因此有了上下文）；无文字时回退「生成输出」
       const genFirstLine = ((sg.text || "").split("\n").find((l) => l.trim()) || "").trim();
       const summaryText =
-        sg.kind === "gen"
-          ? genFirstLine || t("agent_teams_trace_gen")
+        sg.kind === "gen" || sg.kind === "think"
+          ? genFirstLine || t(sg.kind === "think" ? "agent_teams_trace_think" : "agent_teams_trace_gen")
           : `${t(verbKey)}${object ? ` ${object}` : ""}${scale ? ` · ${scale}` : ""}${sg.failed ? ` · ${t("agent_teams_trace_failed")}` : ""}`;
       return (
         <div key={sg.key} className="flex flex-col gap-1 py-1">
@@ -705,8 +705,8 @@ export const WorkItemRuntimePanel = observer(function WorkItemRuntimePanel({
             </span>
             <span
               className={`min-w-0 ${
-                sg.kind === "gen"
-                  ? "whitespace-pre-wrap" // 叙述正文全文自然换行（Claude Code 正文从不折叠）
+                sg.kind === "gen" || sg.kind === "think"
+                  ? "whitespace-pre-wrap" // 叙述/思考正文全文自然换行
                   : detailExpanded
                     ? "break-all whitespace-pre-wrap"
                     : "truncate"

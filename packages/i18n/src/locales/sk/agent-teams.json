@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Tento digitálny pracovník je dočasne nedostupný. Skúste to neskôr znovu",
   "agent_teams_error_gateway_rejected": "Operácia nebola dokončená. Obráťte sa na správcu",
   "agent_teams_error_gateway_credential_pending": "Pripojenie k tomuto digitálnemu pracovníkovi ešte nie je pripravené. Obráťte sa na správcu",
-  "agent_teams_error_gateway_server_error": "Služba je dočasne nedostupná. Skúste to neskôr znovu"
+  "agent_teams_error_gateway_server_error": "Služba je dočasne nedostupná. Skúste to neskôr znovu",
+  "agent_teams_trace_think": "Premýšľanie…"
 }

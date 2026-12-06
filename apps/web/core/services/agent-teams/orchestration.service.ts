@@ -582,7 +582,7 @@ export interface OrchestrationTimelineEvent {
  * out=工具 end 帧的结果摘录。 */
 export interface OrchestrationTraceEntry {
   t: number;
-  k: "tool" | "gen";
+  k: "tool" | "gen" | "think";
   s: "start" | "touch" | "end";
   name?: string;
   ms?: number | null;

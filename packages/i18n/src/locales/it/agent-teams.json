@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",
   "agent_teams_error_gateway_rejected": "L'operazione non è stata completata. Contatta un amministratore",
   "agent_teams_error_gateway_credential_pending": "La connessione a questo lavoratore digitale non è ancora pronta. Contatta un amministratore",
-  "agent_teams_error_gateway_server_error": "Il servizio è temporaneamente non disponibile. Riprova più tardi"
+  "agent_teams_error_gateway_server_error": "Il servizio è temporaneamente non disponibile. Riprova più tardi",
+  "agent_teams_trace_think": "Pensando…"
 }

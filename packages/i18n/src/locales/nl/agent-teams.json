@@ -69,5 +69,6 @@
   "agent_teams_error_connection_contract_mismatch": "Deze digitale medewerker is tijdelijk niet beschikbaar. Probeer het later opnieuw",
   "agent_teams_error_gateway_rejected": "De bewerking kon niet worden voltooid. Neem contact op met een beheerder",
   "agent_teams_error_gateway_credential_pending": "De verbinding met deze digitale medewerker is nog niet gereed. Neem contact op met een beheerder",
-  "agent_teams_error_gateway_server_error": "De service is tijdelijk niet beschikbaar. Probeer het later opnieuw"
+  "agent_teams_error_gateway_server_error": "De service is tijdelijk niet beschikbaar. Probeer het later opnieuw",
+  "agent_teams_trace_think": "Denken…"
 }

@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_error_gateway_rejected": "İşlem tamamlanamadı. Yöneticiyle iletişime geçin",
   "agent_teams_error_gateway_credential_pending": "Bu dijital çalışanın bağlantısı henüz hazır değil. Yöneticiyle iletişime geçin",
-  "agent_teams_error_gateway_server_error": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin"
+  "agent_teams_error_gateway_server_error": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
+  "agent_teams_trace_think": "Düşünüyor…"
 }

@@ -69,5 +69,6 @@
   "agent_teams_error_connection_contract_mismatch": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
   "agent_teams_error_gateway_rejected": "ოპერაცია ვერ დასრულდა. დაუკავშირდით ადმინისტრატორს",
   "agent_teams_error_gateway_credential_pending": "ამ ციფრულ თანამშრომელთან კავშირი ჯერ არ არის მზად. დაუკავშირდით ადმინისტრატორს",
-  "agent_teams_error_gateway_server_error": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით"
+  "agent_teams_error_gateway_server_error": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
+  "agent_teams_trace_think": "ფიქრობს…"
 }

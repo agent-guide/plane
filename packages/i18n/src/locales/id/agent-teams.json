@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Pekerja digital ini sementara tidak tersedia. Coba lagi nanti",
   "agent_teams_error_gateway_rejected": "Operasi tidak dapat diselesaikan. Hubungi administrator",
   "agent_teams_error_gateway_credential_pending": "Koneksi ke pekerja digital ini belum siap. Hubungi administrator",
-  "agent_teams_error_gateway_server_error": "Layanan sementara tidak tersedia. Coba lagi nanti"
+  "agent_teams_error_gateway_server_error": "Layanan sementara tidak tersedia. Coba lagi nanti",
+  "agent_teams_trace_think": "Berpikir…"
 }

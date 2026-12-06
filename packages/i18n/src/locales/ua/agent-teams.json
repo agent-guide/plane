@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "Цифровий співробітник тимчасово недоступний. Спробуйте пізніше",
   "agent_teams_error_gateway_rejected": "Операція не була завершена. Зверніться до адміністратора",
   "agent_teams_error_gateway_credential_pending": "З'єднання з цим цифровим співробітником ще не готове. Зверніться до адміністратора",
-  "agent_teams_error_gateway_server_error": "Сервіс тимчасово недоступний. Спробуйте пізніше"
+  "agent_teams_error_gateway_server_error": "Сервіс тимчасово недоступний. Спробуйте пізніше",
+  "agent_teams_trace_think": "Розумування…"
 }

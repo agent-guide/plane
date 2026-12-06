@@ -584,5 +584,6 @@
   "agent_teams_error_connection_contract_mismatch": "This digital worker is temporarily unavailable. Please try again later",
   "agent_teams_error_gateway_rejected": "The operation could not be completed. Please contact an administrator",
   "agent_teams_error_gateway_credential_pending": "The connection to this digital worker is not ready yet. Please contact an administrator",
-  "agent_teams_error_gateway_server_error": "The service is temporarily unavailable. Please try again later"
+  "agent_teams_error_gateway_server_error": "The service is temporarily unavailable. Please try again later",
+  "agent_teams_trace_think": "Thinking…"
 }
