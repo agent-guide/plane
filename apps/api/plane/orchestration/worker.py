@@ -730,11 +730,14 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     _ask_open: set[str] = set()
     _gen_last_touch = 0.0
     _GEN_TEXT_CAP = 20000
+    _think_open = False
+    _think_buf: list[str] = []
+    _think_last_touch = 0.0
 
     def _emit(kind: str, phase: str, name: str = "", cid: str = "", out: str = "", inp: str = "") -> None:
         if trace_sink is None:
             return
-        nonlocal _gen_open, _gen_buf, _gen_last_touch
+        nonlocal _gen_open, _gen_buf, _gen_last_touch, _think_open, _think_buf, _think_last_touch
         now = time.monotonic()
         wall_ms = int(time.time() * 1000)
         if kind == "gen" and phase == "start":
@@ -761,6 +764,31 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             trace_sink({"t": wall_ms, "k": "gen", "s": "end",
                         "ms": int((now - _starts.pop("gen", now)) * 1000),
                         "text": text})
+        elif kind == "think" and phase == "start":
+            if _think_open:
+                return
+            _emit("gen", "end")
+            _think_open = True
+            _think_buf = []
+            _think_last_touch = now
+            _starts["think"] = now
+            trace_sink({"t": wall_ms, "k": "think", "s": "start", "text": ""})
+        elif kind == "think" and phase == "text":
+            if not _think_open:
+                return
+            _think_buf.append(name)
+            if now - _think_last_touch >= 2.0:
+                _think_last_touch = now
+                trace_sink({"k": "think", "s": "touch",
+                            "text": "".join(_think_buf)[:_GEN_TEXT_CAP]})
+        elif kind == "think" and phase == "end":
+            if not _think_open:
+                return
+            _think_open = False
+            text = "".join(_think_buf)[:_GEN_TEXT_CAP]
+            trace_sink({"t": wall_ms, "k": "think", "s": "end",
+                        "ms": int((now - _starts.pop("think", now)) * 1000),
+                        "text": text})
         elif kind == "tool" and phase == "start":
             # ACP 同一调用会连发多帧：pending 帧只有工具名（bash），完整
             # 命令在 in_progress 帧——已开段不重复记录，但标题就地补全
@@ -772,6 +800,7 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                     _starts[key] = (prev[0], name)
                 return
             _emit("gen", "end")
+            _emit("think", "end")
             _starts[key] = (now, name)
             trace_sink({"t": wall_ms, "k": "tool", "s": "start", "name": name, "input": inp})
         elif kind == "tool" and phase == "failed":
@@ -880,8 +909,12 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                         detail=envelope)
                 if event_type == "delta" and isinstance(envelope.get("text"), str):
                     pieces.append(envelope["text"])
+                    _emit("think", "end")
                     _emit("gen", "start")
                     _emit("gen", "text", envelope["text"])
+                elif event_type == "reasoning" and isinstance(envelope.get("text"), str):
+                    _emit("think", "start")
+                    _emit("think", "text", envelope["text"])
                 elif event_type == "done":
                     # 协议原生收口（11-25 P2 退役）：网关 done 即终止，TurnBudget
                     # 兜底跑飞。文本哨兵（FINAL_MARKER）已整体退役
