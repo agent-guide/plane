@@ -109,8 +109,6 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
 
   const containerRef = sub_group_by && scrollableContainerRef ? scrollableContainerRef : columnRef;
 
-
-
   const loadMoreIssuesInThisGroup = useCallback(() => {
     loadMoreIssues(groupId, sub_group_id === "null" ? undefined : sub_group_id);
   }, [loadMoreIssues, groupId, sub_group_id]);
@@ -284,10 +282,16 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
     <div
       id={`${groupId}__${sub_group_id}`}
       className={cn(
-        "relative h-full min-h-[120px] transition-all",
+        // px-1.5：水平内边距给选中环（box-shadow 向外 3px）留出空间——本容器
+        // overflow-y-auto 时 overflow-x 亦为 auto，卡片 w-full 贴边会把左右环裁掉
+        // （2026-12-06 看板选中态左右遮挡实证）
+        "relative h-full min-h-[120px] px-1.5 transition-all",
         { "pt-2": !sub_group_by },
         { "bg-layer-1": isDraggingOverColumn },
-        { "scrollbar-hide [scrollbar-gutter:stable_both-edges] overflow-y-auto": !sub_group_by && !shouldOverlayBeVisible }
+        {
+          "scrollbar-hide overflow-y-auto [scrollbar-gutter:stable_both-edges]":
+            !sub_group_by && !shouldOverlayBeVisible,
+        }
       )}
       ref={columnRef}
     >

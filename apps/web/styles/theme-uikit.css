@@ -270,15 +270,17 @@ html:not([data-theme]) :host {
  * 与侧栏/工具行的「墨 = 激活」同源，sage 只留给机器信号。 */
 .kanban-card.is-peeked {
   border-color: transparent;
+  /* 主题 token 化（12-06 修）：暗色下 #ffffff 白衬过亮、#101012 墨环不可见，
+     左右环露馅——衬用画布色、环用正文墨（亮=白衬+墨环，暗=暗衬+亮环）。 */
   box-shadow:
-    0 0 0 2px #ffffff,
-    0 0 0 3px #101012,
+    0 0 0 2px var(--bg-canvas),
+    0 0 0 3px var(--txt-primary),
     0 2px 4px rgba(16, 24, 40, 0.07),
     0 10px 26px rgba(16, 24, 40, 0.1);
 }
 .list-issue-row.list-row-peeked {
-  box-shadow: inset 3px 0 0 0 #101012;
-  background: rgba(16, 16, 18, 0.04);
+  box-shadow: inset 3px 0 0 0 var(--txt-primary);
+  background: var(--bg-layer-transparent-selected);
 }
 
 /* ==================== 数字排印：tabular-nums（11-30）====================
