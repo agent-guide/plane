@@ -28,10 +28,15 @@ class StateGroup(models.TextChoices):
 # the runtime's outbound projection addresses the target state by this tag.
 # Todo (unstarted) stays untagged for manual human flow; the runtime never
 # writes it.
+# 色板与前端 packages/constants STATE_GROUPS 同源（2026-11-30 新色板：backlog
+# 锌灰 / unstarted 靛 / started 琥珀 / completed 绿 / cancelled 红；Waiting=深琥珀、
+# Blocked=灰蓝为组内中间色保持列间区分）。两处默认值必须一致——守护测试
+# test_default_state_palette 把关；看板列头读 DB 行级 state.color，constants
+# 只驱动组级回退图标，任一侧漂移即新旧项目不一致。
 DEFAULT_STATES = [
     {
         "name": "Backlog",
-        "color": "#60646C",
+        "color": "#6F6F76",
         "sequence": 15000,
         "group": StateGroup.BACKLOG.value,
         "default": True,
@@ -39,61 +44,75 @@ DEFAULT_STATES = [
     },
     {
         "name": "Todo",
-        "color": "#60646C",
+        "color": "#636B9E",
         "sequence": 25000,
         "group": StateGroup.UNSTARTED.value,
     },
     {
         "name": "In Progress",
-        "color": "#F59E0B",
+        "color": "#A3803A",
         "sequence": 35000,
         "group": StateGroup.STARTED.value,
         "external_id": "running",
     },
     {
         "name": "Waiting Confirmation",
-        "color": "#A16207",
+        "color": "#8A6D3B",
         "sequence": 38000,
         "group": StateGroup.STARTED.value,
         "external_id": "waiting_human",
     },
     {
         "name": "Blocked",
-        "color": "#9AA4BC",
+        "color": "#7D8598",
         "sequence": 41000,
         "group": StateGroup.STARTED.value,
         "external_id": "blocked",
     },
     {
         "name": "Done",
-        "color": "#46A758",
+        "color": "#4C8A63",
         "sequence": 45000,
         "group": StateGroup.COMPLETED.value,
         "external_id": "completed",
     },
     {
         "name": "Failed",
-        "color": "#DC2626",
+        "color": "#AB4F48",
         "sequence": 52000,
         "group": StateGroup.CANCELLED.value,
         "external_id": "failed",
     },
     {
         "name": "Cancelled",
-        "color": "#9AA4BC",
+        "color": "#AB4F48",
         "sequence": 55000,
         "group": StateGroup.CANCELLED.value,
         "external_id": "cancelled",
     },
     {
         "name": "Triage",
-        "color": "#4E5355",
+        "color": "#3F3F46",
         "sequence": 65000,
         "group": StateGroup.TRIAGE.value,
     },
 ]
 
 EXTERNAL_STATE_SOURCE = "experts-runtime"
+
+# 旧默认色（2026-11-30 新色板之前）：按 (group, color) 精确识别未被动过的
+# 存量状态行——回填命令 align_state_palette 只改这些，用户自定义色不碰。
+LEGACY_DEFAULT_STATE_COLORS = {
+    (StateGroup.BACKLOG.value, "#60646C"): "#6F6F76",
+    (StateGroup.UNSTARTED.value, "#60646C"): "#636B9E",
+    (StateGroup.STARTED.value, "#F59E0B"): "#A3803A",
+    (StateGroup.STARTED.value, "#A16207"): "#8A6D3B",
+    (StateGroup.STARTED.value, "#9AA4BC"): "#7D8598",
+    (StateGroup.COMPLETED.value, "#46A758"): "#4C8A63",
+    (StateGroup.CANCELLED.value, "#DC2626"): "#AB4F48",
+    (StateGroup.CANCELLED.value, "#9AA4BC"): "#AB4F48",
+    (StateGroup.TRIAGE.value, "#4E5355"): "#3F3F46",
+}
 
 
 class StateManager(SoftDeletionManager):
