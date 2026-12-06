@@ -297,6 +297,52 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
     return ex, target_def
 
 
+RETURN_REASON_PREFIX = "【下游退回】"
+
+
+def on_human_return(*, execution_id: str, node_ref: str, feedback: str, event_id: str) -> tuple:
+    """人工确认「驳回=退回上游人工节点」（2026-12-06 review 回归定案）。
+
+    与 on_human_redo 对称：驳回沿上游找「最近的可重做对象」——若是人工节点，
+    退回该节点重新确认（该节点产出作废重来），执行保持 waiting_human、
+    驳回意见写进上游审批的提问正文；若是 AI/条件节点则走 redo 重跑；
+    两者都没有（单节点流程）由调用方按终止收口。
+
+    - 上游人工节点记录回 PENDING 且清空 result（重审前不得读到旧产出，
+      _ensure_pending_approval 的「前序产出」拼装同源）；
+    - 当前确认节点回 PENDING：上游重新通过后 sensor 会再次进入本节点。
+    """
+    from .models import BusinessApproval, NodeRuntimeRecord
+    ex = _load_active(execution_id)
+    from .execution_context import frozen_definition
+    definition = frozen_definition(ex)
+    nodes = definition.get("nodes") or []
+    edges = definition.get("edges") or []
+    ancestors, frontier = set(), {node_ref}
+    while frontier:
+        frontier = {e.get("source") for e in edges if e.get("target") in frontier}
+        ancestors |= frontier
+    target_def = next((n for n in reversed(nodes)
+                       if n.get("key") in ancestors and n.get("type") == "human_approval"), None)
+    if target_def is None:
+        raise TeamDomainError("redo_no_upstream", "No upstream human node to return to")
+    target = target_def["key"]
+    NodeRuntimeRecord.objects.filter(execution=ex, node_key=target).update(
+        status=NodeRuntimeRecord.Status.PENDING, result={})
+    NodeRuntimeRecord.objects.filter(execution=ex, node_key=node_ref).exclude(
+        status=NodeRuntimeRecord.Status.PENDING
+    ).update(status=NodeRuntimeRecord.Status.PENDING)
+    execution = on_human_handoff(execution_id=ex.id, event_id=event_id, member=None, node_ref=target)
+    approval = BusinessApproval.objects.filter(
+        execution=execution, node_ref=target,
+        result=BusinessApproval.Result.PENDING).order_by("-created_at").first()
+    if approval is not None and (feedback or "").strip():
+        approval.question = ((approval.question or "").rstrip()
+                             + "\n\n" + RETURN_REASON_PREFIX + feedback.strip())
+        approval.save(update_fields=["question", "updated_at"])
+    return execution, target_def
+
+
 def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: str,
                  options: list | None = None, free_text: bool = True) -> WorkItemExecution:
     """agent 能力化求助（2026-11-05 定案）：AI 节点执行中发现缺数据/有矛盾 →

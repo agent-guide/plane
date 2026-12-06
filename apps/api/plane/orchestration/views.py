@@ -1158,31 +1158,40 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             _feedback = (approval.reason or "").strip() or "请重新核对并修正。"
             if _blocks:
                 _feedback = _feedback + "\n\n" + "\n".join(_blocks)
-            # 纯人工流程（上游无 AI/条件节点）：无可重做对象——驳回即业务终态，
-            # 按「终止」收口。此前 on_human_redo 抛 redo_no_upstream 被
-            # `except: pass` 吞掉，执行永久卡在 waiting_human（12-06 回归实测）。
+            # 驳回 = 退回上游最近的可重做对象（2026-12-06 定案）：
+            # - 上游是人工节点 → 退回该节点重新确认（on_human_return）
+            # - 上游是 AI/条件节点 → 重跑该节点（on_human_redo，v2 既有语义）
+            # - 都没有（单节点流程）→ 无对象可退，按终止收口
+            # 此前无对象可退时 redo 抛错被 except: pass 吞掉，执行永久卡在
+            # waiting_human（12-06 回归实测）。
             _ancestors, _frontier = set(), {approval.node_ref}
             _edges = (_definition.get("edges") or [])
             while _frontier:
                 _frontier = {e.get("source") for e in _edges if e.get("target") in _frontier}
                 _ancestors |= _frontier
-            _has_upstream_agent = any(
-                n.get("type") in ("ai", "condition") and n.get("key") in _ancestors
-                for n in (_definition.get("nodes") or []))
-            if not _has_upstream_agent:
+            _return_target = next(
+                (n for n in reversed(_definition.get("nodes") or [])
+                 if n.get("key") in _ancestors
+                 and n.get("type") in ("human_approval", "ai", "condition")), None)
+            if _return_target is None:
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
                 except Exception:
-                    logger.exception("纯人工流程驳回后取消失败（审批记录仍成立）")
+                    logger.exception("驳回无上游可退时取消失败（审批记录仍成立）")
                 _reclaim_unlinked(approval, _merged)
                 return Response({"id": str(approval.id), "result": decision,
                                  "attachmentResults": _results,
                                  "terminal": "cancelled"})
             try:
-                _, _target_def = execution_svc.on_human_redo(
-                    execution_id=approval.execution_id, node_ref=approval.node_ref,
-                    feedback=_feedback, event_id=f"approval:{approval.id}")
+                if _return_target.get("type") == "human_approval":
+                    _, _target_def = execution_svc.on_human_return(
+                        execution_id=approval.execution_id, node_ref=approval.node_ref,
+                        feedback=_feedback, event_id=f"approval:{approval.id}")
+                else:
+                    _, _target_def = execution_svc.on_human_redo(
+                        execution_id=approval.execution_id, node_ref=approval.node_ref,
+                        feedback=_feedback, event_id=f"approval:{approval.id}")
                 # 用户回执（投影非事实源）：驳回去向一目了然——署名按上游
                 # AI 节点 expertId 对应的负责员工（非在牌/首个成员）
                 try:

@@ -177,6 +177,53 @@ class HumanRedoTests(HumanRedoTestBase):
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "cancelled")
 
+    def test_reject_returns_to_upstream_human_node(self):
+        """驳回退回上游人工节点（12-06 定案）：上游人工重开待审批、当前节点回
+        PENDING、执行保持 waiting_human，退回理由进上游审批提问。"""
+        from plane.orchestration import workflows as _wf
+        from plane.orchestration.models import NodeRuntimeRecord as NRR
+        from plane.orchestration.models import WorkflowDefinition as WD
+        proj = Project.objects.create(
+            name="two-human-p", identifier="HRTWO", workspace=self.ws, created_by=self.owner)
+        ProjectMember.objects.create(
+            workspace=self.ws, project=proj, member=self.owner, role=20, is_active=True)
+        two = {"version": 1, "nodes": [
+            {"id": "first", "type": "human_confirm", "data": {"name": "first"}},
+            {"id": "second", "type": "human_confirm", "data": {"name": "second"}},
+        ], "edges": [{"source": "first", "target": "second"}]}
+        wf = WD.objects.create(project=proj, name="two-human", created_by=self.owner)
+        _wf.update_draft(workflow=wf, user_id=self.owner.id, draft=two)
+        _wf.save_draft_version(workflow=wf, user_id=self.owner.id)
+        v = _wf.finish_publish(
+            version=_wf.start_publish(workflow=wf, user_id=self.owner.id),
+            engine_deploy_ref={"dag": "z"})
+        issue = Issue.objects.create(project=proj, name="two human card", created_by=self.owner)
+        binding = services.bind_project(
+            project=proj, team=self.team, user_id=self.owner.id, is_admin=True, workflow_version=v)
+        ex = start_execution(issue=issue, binding=binding, user_id=self.owner.id)
+        NRR.objects.create(execution=ex, node_key="first_0",
+                           status=NRR.Status.SUCCESS, attempt=1, result={"output": "v1"})
+        NRR.objects.create(execution=ex, node_key="second_1",
+                           status=NRR.Status.RUNNING, attempt=1)
+        ex.business_status = "waiting_human"
+        ex.save(update_fields=["business_status"])
+        on_human_handoff(execution_id=ex.id, event_id="handoff:first2",
+                         member=None, node_ref="second_1")
+        approval = BusinessApproval.objects.get(
+            execution=ex, node_ref="second_1", result=BusinessApproval.Result.PENDING)
+        r = self._answer(approval, "rejected", "gross weight mismatch")
+        self.assertEqual(r.status_code, 200, r.content)
+        ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "waiting_human")  # 退回后仍等人
+        first = NRR.objects.get(execution=ex, node_key="first_0")
+        self.assertEqual(first.status, NRR.Status.PENDING)
+        self.assertEqual((first.result or {}), {})  # 旧产出作废
+        second = NRR.objects.get(execution=ex, node_key="second_1")
+        self.assertEqual(second.status, NRR.Status.PENDING)
+        reopened = BusinessApproval.objects.get(
+            execution=ex, node_ref="first_0", result=BusinessApproval.Result.PENDING)
+        self.assertIn("gross weight mismatch", reopened.question or "")
+
     def test_approve_records_note_for_downstream(self):
         ex, approval = self._waiting_confirm()
         r = self._answer(approval, "approved", "confirm gross 480")
