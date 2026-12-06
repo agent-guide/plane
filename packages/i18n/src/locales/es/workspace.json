@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "p. ej. orch-prod",
     "credential": "Credencial de aplicación",
     "credential_placeholder": "Pegue la credencial emitida por la consola",
-    "hint": "El inquilino donde corren empleados digitales y flujos. No se puede cambiar tras la creación.",
+    "hint": "El inquilino donde corren empleados digitales y flujos. Las credenciales se emiten en la consola de administración en Inquilino → Aplicaciones. El inquilino no se puede cambiar una vez que existan equipos; las credenciales se pueden rotar en cualquier momento.",
     "required": "Se requieren ID de inquilino y credencial",
     "bind_failed": "Error al vincular el inquilino",
-    "label": "Inquilino"
+    "label": "Inquilino",
+    "credential_rejected": "El ID de inquilino o la credencial es incorrecto. La credencial debe pertenecer a este inquilino.",
+    "platform_unreachable": "No se puede conectar con la plataforma de ejecución ahora mismo. Inténtalo de nuevo más tarde.",
+    "tenant_locked": "Ya existen equipos; el inquilino no se puede cambiar. Gestione primero los equipos."
   }
 }

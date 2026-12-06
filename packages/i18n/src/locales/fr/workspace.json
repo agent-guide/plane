@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "ex. orch-prod",
     "credential": "Identifiant d'application",
     "credential_placeholder": "Collez l'identifiant émis par la console d'administration",
-    "hint": "Le locataire où s'exécutent employés numériques et workflows. Non modifiable après création.",
+    "hint": "Le locataire où s'exécutent employés numériques et workflows. Les identifiants sont émis dans la console d'administration sous Locataire → Applications. Le locataire ne peut plus être modifié une fois que des équipes existent ; les identifiants peuvent être renouvelés à tout moment.",
     "required": "L'ID du locataire et l'identifiant sont requis",
     "bind_failed": "Échec de la liaison du locataire",
-    "label": "Locataire"
+    "label": "Locataire",
+    "credential_rejected": "L'ID de locataire ou les identifiants sont incorrects. Les identifiants doivent appartenir à ce locataire.",
+    "platform_unreachable": "La plateforme d'exécution est momentanément inaccessible. Réessayez plus tard.",
+    "tenant_locked": "Des équipes existent ; le locataire ne peut pas être modifié. Traitez d'abord les équipes."
   }
 }

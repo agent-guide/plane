@@ -495,6 +495,8 @@
   "agent_teams_trace_title": "Work history ({count} steps)",
   "agent_teams_trace_tool": "Call {name}",
   "agent_teams_trace_verb_supp": "Checked for new supplements",
+  "agent_teams_trace_verb_upload": "Uploaded a file",
+  "agent_teams_trace_download": "Download",
   "agent_teams_trace_no_supplement": "No new supplements",
   "agent_teams_trace_verb_ask": "Received user input",
   "agent_teams_trace_verb_run": "Ran a command",
@@ -585,5 +587,7 @@
   "agent_teams_error_gateway_rejected": "The operation could not be completed. Please contact an administrator",
   "agent_teams_error_gateway_credential_pending": "The connection to this digital worker is not ready yet. Please contact an administrator",
   "agent_teams_error_gateway_server_error": "The service is temporarily unavailable. Please try again later",
-  "agent_teams_trace_think": "Thinking…"
+  "agent_teams_trace_think": "Thinking…",
+  "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
 }

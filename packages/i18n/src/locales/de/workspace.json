@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "z. B. orch-prod",
     "credential": "Anwendungs-Credential",
     "credential_placeholder": "Credential aus der Admin-Konsole einfügen",
-    "hint": "Der Mandant, in dem digitale Mitarbeiter und Workflows laufen. Nach Erstellung nicht änderbar.",
+    "hint": "Der Mandant, in dem digitale Mitarbeiter und Workflows laufen. Anmeldedaten werden in der Verwaltung unter Mandant → Anwendungen ausgestellt. Der Mandant kann nicht geändert werden, sobald Teams bestehen; Anmeldedaten können jederzeit rotiert werden.",
     "required": "Mandant-ID und Credential sind erforderlich",
     "bind_failed": "Mandant-Bindung fehlgeschlagen",
-    "label": "Mandant"
+    "label": "Mandant",
+    "credential_rejected": "Mandanten-ID oder Anmeldedaten sind falsch. Die Anmeldedaten müssen zu diesem Mandanten gehören.",
+    "platform_unreachable": "Die Ausführungsplattform ist derzeit nicht erreichbar. Bitte später erneut versuchen.",
+    "tenant_locked": "Es existieren Teams; der Mandant kann nicht geändert werden. Bitte zuerst die Teams auflösen."
   }
 }

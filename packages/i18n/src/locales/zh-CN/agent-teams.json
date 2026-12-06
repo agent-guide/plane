@@ -495,6 +495,8 @@
   "agent_teams_trace_title": "工作过程（{count} 段）",
   "agent_teams_trace_tool": "调用 {name}",
   "agent_teams_trace_verb_supp": "查看了补充资料",
+  "agent_teams_trace_verb_upload": "上传了产出文件",
+  "agent_teams_trace_download": "下载",
   "agent_teams_trace_no_supplement": "无新补充",
   "agent_teams_trace_verb_ask": "收到用户补充",
   "agent_teams_trace_verb_run": "运行了命令",
@@ -585,5 +587,7 @@
   "agent_teams_error_gateway_rejected": "操作未完成，请联系管理员处理",
   "agent_teams_error_gateway_credential_pending": "数字员工的连接尚未就绪，请联系管理员处理",
   "agent_teams_error_gateway_server_error": "服务暂时不可用，请稍后重试",
-  "agent_teams_trace_think": "思考中…"
+  "agent_teams_trace_think": "思考中…",
+  "agent_teams_error_binding_credentials_rejected": "租户 ID 或应用凭据不正确，请核对后重试（凭据需属于该租户）",
+  "agent_teams_error_binding_probe_unreachable": "暂时无法连接执行平台，请稍后重试"
 }

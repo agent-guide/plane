@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "如 orch-prod",
     "credential": "應用憑證",
     "credential_placeholder": "貼上管理端簽發的應用憑證",
-    "hint": "數位員工與流程運行的租戶環境，建立後不可更改。憑證在管理端「租戶 → 應用」中簽發。",
+    "hint": "數字員工與流程運行的租戶環境。憑證在管理端「租戶 → 應用」中簽發；已有團隊後租戶不可更改，換憑證隨時可用。",
     "required": "請填寫租戶 ID 與應用憑證",
     "bind_failed": "租戶綁定失敗，請檢查憑證後重試",
-    "label": "租戶"
+    "label": "租戶",
+    "credential_rejected": "租戶 ID 或應用憑證不正確，請核對後重試（憑證需屬於該租戶）",
+    "platform_unreachable": "暫時無法連線執行平台，請稍後重試",
+    "tenant_locked": "已有團隊，租戶不可更改；如需更換請先處理團隊"
   }
 }

@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "如 orch-prod",
     "credential": "应用凭据",
     "credential_placeholder": "粘贴管理端签发的应用凭据",
-    "hint": "数字员工与流程运行的租户环境，创建后不可更改。凭据在管理端「租户 → 应用」中签发。",
+    "hint": "数字员工与流程运行的租户环境。凭据在管理端「租户 → 应用」中签发；已有团队后租户不可更改，换凭据随时可用。",
     "required": "请填写租户 ID 与应用凭据",
     "bind_failed": "租户绑定失败，请检查凭据后重试",
-    "label": "租户"
+    "label": "租户",
+    "credential_rejected": "租户 ID 或应用凭据不正确，请核对后重试（凭据需属于该租户）",
+    "platform_unreachable": "暂时无法连接执行平台，请稍后重试",
+    "tenant_locked": "已有团队，租户不可更改；如需更换请先处理团队"
   }
 }

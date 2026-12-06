@@ -391,9 +391,12 @@
     "tenant_id_placeholder": "e.g. orch-prod",
     "credential": "Application credential",
     "credential_placeholder": "Paste the credential issued by the admin console",
-    "hint": "The tenant where digital workers and workflows run. Cannot be changed after creation. Credentials are issued under Tenant → Applications.",
+    "hint": "The tenant environment for digital employees and workflows. Credentials are issued in the admin console under Tenant → Applications. The tenant cannot be changed once teams exist; credentials can be rotated anytime.",
     "required": "Tenant ID and application credential are required",
     "bind_failed": "Failed to bind tenant; check the credential and retry",
-    "label": "Tenant"
+    "label": "Tenant",
+    "credential_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
+    "platform_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+    "tenant_locked": "Teams already exist; the tenant cannot be changed. Please handle the teams first."
   }
 }
