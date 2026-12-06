@@ -29,27 +29,32 @@ EXPECTED_GROUP_COLORS = {
     StateGroup.TRIAGE.value: "#3f3f46",
 }
 
+# 状态级精确锚点（12-06 定稿 =「物流通关演示」走查手调版：子状态独立色相
+# ——等待确认青蓝 / 受阻紫 / 取消锌灰降权，与主状态色系拉开）
+EXPECTED_STATE_COLORS = {
+    "Backlog": "#6F6F76",
+    "Todo": "#636B9E",
+    "In Progress": "#A3803A",
+    "Waiting Confirmation": "#3D7E8E",
+    "Blocked": "#9D6390",
+    "Done": "#4C8A63",
+    "Failed": "#AB4F48",
+    "Cancelled": "#6F6F76",
+    "Triage": "#3F3F46",
+}
+
 CONSTANTS_STATE_TS = (
     Path(__file__).resolve().parents[5] / "packages/constants/src/state.ts")
 
 
 class DefaultStatePaletteTests(PlainTestCase):
     def test_template_colors_match_constants_palette(self):
-        """DEFAULT_STATES 每个状态的色 == 其 group 在 constants 的组级色，
-        或组内中间色（Waiting 深琥珀 / Blocked 灰蓝）——漂移即失败。"""
-        group_members = {}
+        """DEFAULT_STATES 与状态级锚点逐一相等（12-06 定稿：子状态独立色相）。"""
         for state in DEFAULT_STATES:
-            group_members.setdefault(state["group"], []).append(state["color"])
-        for group, expected in EXPECTED_GROUP_COLORS.items():
-            colors = group_members.get(group, [])
-            self.assertTrue(colors, f"{group} 无模板状态")
-            for color in colors:
-                same = color.lower() == expected.lower()
-                derivative = group == StateGroup.STARTED.value and color.lower() in (
-                    "#8a6d3b", "#7d8598")  # 组内中间色（列间区分）
-                self.assertTrue(same or derivative,
-                                f"{group} 模板色 {color} 偏离 constants 色板 {expected}"
-                                "——改色板须两处同步（见 state.py 头注）")
+            expected = EXPECTED_STATE_COLORS.get(state["name"])
+            self.assertIsNotNone(expected, f"模板状态 {state['name']} 不在锚点表")
+            self.assertEqual(state["color"].lower(), expected.lower(),
+                             f"{state['name']} 色 {state['color']} ≠ 定稿 {expected}")
 
     def test_constants_ts_palette_unchanged(self):
         """constants STATE_GROUPS 组级色与锚点一致（前端单独改色也拦）。

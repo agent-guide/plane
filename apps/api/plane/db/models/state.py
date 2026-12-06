@@ -57,14 +57,14 @@ DEFAULT_STATES = [
     },
     {
         "name": "Waiting Confirmation",
-        "color": "#8A6D3B",
+        "color": "#3D7E8E",
         "sequence": 38000,
         "group": StateGroup.STARTED.value,
         "external_id": "waiting_human",
     },
     {
         "name": "Blocked",
-        "color": "#7D8598",
+        "color": "#9D6390",
         "sequence": 41000,
         "group": StateGroup.STARTED.value,
         "external_id": "blocked",
@@ -85,7 +85,7 @@ DEFAULT_STATES = [
     },
     {
         "name": "Cancelled",
-        "color": "#AB4F48",
+        "color": "#6F6F76",
         "sequence": 55000,
         "group": StateGroup.CANCELLED.value,
         "external_id": "cancelled",
@@ -112,6 +112,10 @@ LEGACY_DEFAULT_STATE_COLORS = {
     (StateGroup.CANCELLED.value, "#DC2626"): "#AB4F48",
     (StateGroup.CANCELLED.value, "#9AA4BC"): "#AB4F48",
     (StateGroup.TRIAGE.value, "#4E5355"): "#3F3F46",
+    # 12-06 过渡版（当日二版前的中间色，重跑命令即可对齐最终版）
+    (StateGroup.STARTED.value, "#8A6D3B"): "#3D7E8E",
+    (StateGroup.STARTED.value, "#7D8598"): "#9D6390",
+    (StateGroup.CANCELLED.value, "#AB4F48"): "#6F6F76",
 }
 
 

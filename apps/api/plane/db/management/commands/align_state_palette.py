@@ -33,15 +33,22 @@ class Command(BaseCommand):
         for (group, old_color), new_color in LEGACY_DEFAULT_STATE_COLORS.items():
             match_q |= Q(group=group, color__iexact=old_color)
         rows = list(State.objects.filter(match_q))
-        # (group, color) 对号入座（iexact 匹配后以字典精确键回查）
+        # (group, color) 对号入座（iexact 匹配后以字典精确键回查）。
+        # 同组同色的歧义对（cancelled+#AB4F48 = Failed 与 Cancelled）按名称
+        # 区分：Failed 保持红，Cancelled 降为锌灰。
         to_update = []
         for state in rows:
             key = next((k for k in LEGACY_DEFAULT_STATE_COLORS
                         if k[0] == state.group and k[1].lower() == state.color.lower()), None)
             if key is None:
                 continue
-            to_update.append((state, LEGACY_DEFAULT_STATE_COLORS[key]))
-            updates[state.id] = LEGACY_DEFAULT_STATE_COLORS[key]
+            new_color = LEGACY_DEFAULT_STATE_COLORS[key]
+            if state.group == "cancelled" and state.color.lower() == "#ab4f48":
+                if state.name == "Failed":
+                    continue  # Failed 保持红（已是定稿色，无需动）
+                new_color = "#6F6F76"
+            to_update.append((state, new_color))
+            updates[state.id] = new_color
 
         if not to_update:
             self.stdout.write("无旧默认色状态行，已是新色板（幂等通过）。")
