@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Ľudia-členovia",
   "agent_teams_member_pick_label": "Vybrať člena",
   "agent_teams_member_pick_placeholder": "Vyberte člena *",
-  "agent_teams_member_no_experts": "Zatiaľ žiadni publikovaní digitálni zamestnanci",
+  "agent_teams_member_no_experts": "Nie sú k dispozícii žiadni členovia",
   "agent_teams_member_no_humans": "Žiadni dostupní ľudia-členovia",
   "agent_teams_member_agent_hint": "Digitálni zamestnanci vykonávajú kroky procesu; najprv ich publikujte v konzole",
   "agent_teams_member_human_hint": "Ľudia-členovia schvaľujú v krokoch potvrdenia",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Služba je dočasne nedostupná. Skúste to neskôr znovu",
   "agent_teams_trace_think": "Premýšľanie…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Táto aplikácia zatiaľ nemá žiadne autorizované nasadenia. Vydajte pre ňu v administrácii dátový kľúč — vydanie zároveň vytvorí autorizáciu nasadenia."
 }

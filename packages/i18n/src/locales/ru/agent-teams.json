@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Люди-участники",
   "agent_teams_member_pick_label": "Выбор участника",
   "agent_teams_member_pick_placeholder": "Выберите участника *",
-  "agent_teams_member_no_experts": "Опубликованных агентов пока нет",
+  "agent_teams_member_no_experts": "Нет доступных участников",
   "agent_teams_member_no_humans": "Нет доступных людей-участников",
   "agent_teams_member_agent_hint": "Агенты выполняют шаги процесса; сначала опубликуйте их в консоли",
   "agent_teams_member_human_hint": "Люди-участники утверждают на шагах подтверждения",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Сервис временно недоступен. Повторите попытку позже",
   "agent_teams_trace_think": "Размышление…",
   "agent_teams_error_binding_credentials_rejected": "ID тенанта или учётные данные указаны неверно. Учётные данные должны принадлежать этому тенанту.",
-  "agent_teams_error_binding_probe_unreachable": "Платформа выполнения сейчас недоступна. Повторите попытку позже."
+  "agent_teams_error_binding_probe_unreachable": "Платформа выполнения сейчас недоступна. Повторите попытку позже.",
+  "agent_teams_member_no_experts_hint": "У этого приложения пока нет авторизованных развёртываний. Выдайте для него ключ данных в консоли управления — выдача также создаёт авторизацию развёртывания."
 }

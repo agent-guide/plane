@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Membros humanos",
   "agent_teams_member_pick_label": "Selecionar membro",
   "agent_teams_member_pick_placeholder": "Selecione um membro *",
-  "agent_teams_member_no_experts": "Nenhum agente publicado ainda",
+  "agent_teams_member_no_experts": "Nenhum membro disponível",
   "agent_teams_member_no_humans": "Nenhum membro humano disponível",
   "agent_teams_member_agent_hint": "Agentes executam etapas do fluxo; publique-os antes no console",
   "agent_teams_member_human_hint": "Membros humanos aprovam nas etapas de confirmação",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "O serviço está temporariamente indisponível. Tente novamente mais tarde",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Este aplicativo ainda não possui implantações autorizadas. Emita uma credencial de dados para ele no console de administração — a emissão também cria a autorização da implantação."
 }

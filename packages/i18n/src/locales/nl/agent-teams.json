@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Menselijke leden",
   "agent_teams_member_pick_label": "Lid selecteren",
   "agent_teams_member_pick_placeholder": "Kies een lid voor het team *",
-  "agent_teams_member_no_experts": "Nog geen gepubliceerde agents",
+  "agent_teams_member_no_experts": "Geen leden beschikbaar",
   "agent_teams_member_no_humans": "Geen beschikbare menselijke leden",
   "agent_teams_member_agent_hint": "Agents voeren workflowstappen uit; publiceer ze eerst in de beheerconsole",
   "agent_teams_member_human_hint": "Menselijke leden keuren goed bij bevestigingsstappen",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "De service is tijdelijk niet beschikbaar. Probeer het later opnieuw",
   "agent_teams_trace_think": "Denken…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Deze applicatie heeft nog geen geautoriseerde deployments. Geef er een datacredential voor uit in de beheerconsole — uitgifte maakt ook de deployment-autorisatie aan."
 }

@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Thành viên con người",
   "agent_teams_member_pick_label": "Chọn thành viên",
   "agent_teams_member_pick_placeholder": "Chọn một thành viên *",
-  "agent_teams_member_no_experts": "Chưa có agent nào được xuất bản",
+  "agent_teams_member_no_experts": "Không có thành viên khả dụng",
   "agent_teams_member_no_humans": "Không có thành viên con người khả dụng",
   "agent_teams_member_agent_hint": "Agent thực hiện các bước quy trình; xuất bản trước trong bảng quản trị",
   "agent_teams_member_human_hint": "Thành viên con người phê duyệt tại các bước xác nhận",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau",
   "agent_teams_trace_think": "Đang suy nghĩ…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Ứng dụng này chưa có triển khai nào được cấp quyền. Hãy phát hành thông tin xác thực dữ liệu cho nó trong bảng điều khiển quản trị — việc phát hành cũng tạo quyền triển khai."
 }

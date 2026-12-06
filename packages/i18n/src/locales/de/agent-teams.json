@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Menschliche Mitglieder",
   "agent_teams_member_pick_label": "Mitglied auswählen",
   "agent_teams_member_pick_placeholder": "Mitglied auswählen *",
-  "agent_teams_member_no_experts": "Noch keine veröffentlichten Agenten",
+  "agent_teams_member_no_experts": "Keine Mitglieder verfügbar",
   "agent_teams_member_no_humans": "Keine verfügbaren menschlichen Mitglieder",
   "agent_teams_member_agent_hint": "Agent führen Workflowschritte aus; zuerst in der Konsole veröffentlichen",
   "agent_teams_member_human_hint": "Menschliche Mitglieder genehmigen an Bestätigungsschritten",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Der Dienst ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
   "agent_teams_trace_think": "Denken…",
   "agent_teams_error_binding_credentials_rejected": "Mandanten-ID oder Anmeldedaten sind falsch. Die Anmeldedaten müssen zu diesem Mandanten gehören.",
-  "agent_teams_error_binding_probe_unreachable": "Die Ausführungsplattform ist derzeit nicht erreichbar. Bitte später erneut versuchen."
+  "agent_teams_error_binding_probe_unreachable": "Die Ausführungsplattform ist derzeit nicht erreichbar. Bitte später erneut versuchen.",
+  "agent_teams_member_no_experts_hint": "Diese Anwendung hat noch keine autorisierten Deployments. Stellen Sie in der Verwaltung ein Datenzugang-Zertifikat für sie aus – die Ausstellung erstellt zugleich die Deployment-Autorisierung."
 }

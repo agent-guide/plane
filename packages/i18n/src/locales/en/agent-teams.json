@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Human members",
   "agent_teams_member_pick_label": "Select member",
   "agent_teams_member_pick_placeholder": "Pick a member to join *",
-  "agent_teams_member_no_experts": "No published agents yet",
+  "agent_teams_member_no_experts": "No members available",
   "agent_teams_member_no_humans": "No available human members",
   "agent_teams_member_agent_hint": "Agents execute workflow steps; publish them in the admin console first",
   "agent_teams_member_human_hint": "Human members approve at human-confirmation steps",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "The service is temporarily unavailable. Please try again later",
   "agent_teams_trace_think": "Thinking…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "This application has no authorized deployments yet. Issue a data credential for it in the admin console — issuance also creates the deployment grant."
 }

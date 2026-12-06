@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "人間メンバー",
   "agent_teams_member_pick_label": "メンバー選択",
   "agent_teams_member_pick_placeholder": "追加するメンバーを選択 *",
-  "agent_teams_member_no_experts": "公開済みのAgentはまだいません",
+  "agent_teams_member_no_experts": "選択できるメンバーがいません",
   "agent_teams_member_no_humans": "追加できる人間メンバーはいません",
   "agent_teams_member_agent_hint": "Agentはワークフロー工程を実行します。先に管理コンソールで公開してください",
   "agent_teams_member_human_hint": "人間メンバーは承認工程で承認します",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "サービスは一時的に利用できません。しばらくしてから再試行してください",
   "agent_teams_trace_think": "思考中…",
   "agent_teams_error_binding_credentials_rejected": "テナント ID またはアプリ資格情報が正しくありません。資格情報はこのテナントに所属している必要があります。",
-  "agent_teams_error_binding_probe_unreachable": "現在、実行プラットフォームに接続できません。しばらくしてからもう一度お試しください。"
+  "agent_teams_error_binding_probe_unreachable": "現在、実行プラットフォームに接続できません。しばらくしてからもう一度お試しください。",
+  "agent_teams_member_no_experts_hint": "このアプリケーションにはまだ認可されたデプロイがありません。管理コンソールでデータクレデンシャルを発行してください（発行時にデプロイ認可も作成されます）。"
 }

@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Lidští členové",
   "agent_teams_member_pick_label": "Vybrat člena",
   "agent_teams_member_pick_placeholder": "Vyberte člena *",
-  "agent_teams_member_no_experts": "Zatím žádní publikovaní agenti",
+  "agent_teams_member_no_experts": "Nejsou k dispozici žádní členové",
   "agent_teams_member_no_humans": "Žádní dostupní lidští členové",
   "agent_teams_member_agent_hint": "Agenti vykonávají kroky procesu; nejprve je publikujte v konzoli",
   "agent_teams_member_human_hint": "Lidští členové schvalují v krocích potvrzení",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Služba je dočasně nedostupná. Zkuste to později znovu",
   "agent_teams_trace_think": "Přemýšlení…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Tato aplikace zatím nemá žádná autorizovaná nasazení. Vydělte pro ni v administraci datový klíč — vydání zároveň vytvoří autorizaci nasazení."
 }

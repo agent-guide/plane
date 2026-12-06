@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "人類成員",
   "agent_teams_member_pick_label": "選擇成員",
   "agent_teams_member_pick_placeholder": "選擇要加入團隊的成員 *",
-  "agent_teams_member_no_experts": "暫無已發布的Agent",
+  "agent_teams_member_no_experts": "暫無可選成員",
   "agent_teams_member_no_humans": "暫無可加入的人類成員",
   "agent_teams_member_agent_hint": "Agent執行流程環節；需先在管理端發布",
   "agent_teams_member_human_hint": "人類成員在人工確認環節審批",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "服務暫時不可用，請稍後重試",
   "agent_teams_trace_think": "思考中…",
   "agent_teams_error_binding_credentials_rejected": "租戶 ID 或應用憑證不正確，請核對後重試（憑證需屬於該租戶）",
-  "agent_teams_error_binding_probe_unreachable": "暫時無法連線執行平台，請稍後重試"
+  "agent_teams_error_binding_probe_unreachable": "暫時無法連線執行平台，請稍後重試",
+  "agent_teams_member_no_experts_hint": "此應用尚未被授權任何已部署的成員。請在管理端為它簽發資料憑證（簽發會同時建立部署授權）。"
 }

@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Membri umani",
   "agent_teams_member_pick_label": "Seleziona membro",
   "agent_teams_member_pick_placeholder": "Seleziona un membro *",
-  "agent_teams_member_no_experts": "Nessun agente pubblicato",
+  "agent_teams_member_no_experts": "Nessun membro disponibile",
   "agent_teams_member_no_humans": "Nessun membro umano disponibile",
   "agent_teams_member_agent_hint": "I agenti eseguono i passaggi; pubblicali prima nella console",
   "agent_teams_member_human_hint": "I membri umani approvano ai passaggi di conferma",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Il servizio è temporaneamente non disponibile. Riprova più tardi",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Questa applicazione non ha ancora deployment autorizzati. Emetti per essa una credenziale dati nella console di amministrazione: l'emissione crea anche l'autorizzazione al deployment."
 }

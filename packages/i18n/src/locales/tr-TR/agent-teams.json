@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "İnsan üyeler",
   "agent_teams_member_pick_label": "Üye seç",
   "agent_teams_member_pick_placeholder": "Bir üye seçin *",
-  "agent_teams_member_no_experts": "Henüz yayınlanmış agent yok",
+  "agent_teams_member_no_experts": "Kullanılabilir üye yok",
   "agent_teams_member_no_humans": "Uygun insan üye yok",
   "agent_teams_member_agent_hint": "Agentlar iş akışı adımlarını yürütür; önce konsolda yayınlayın",
   "agent_teams_member_human_hint": "İnsan üyeler onay adımlarında onaylar",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_trace_think": "Düşünüyor…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Bu uygulamanın henüz yetkilendirilmiş dağıtımı yok. Yönetim konsolunda bunun için bir veri kimlik bilgisi düzenleyin — düzenleme aynı zamanda dağıtım yetkisini de oluşturur."
 }

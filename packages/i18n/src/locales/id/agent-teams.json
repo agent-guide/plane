@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Anggota manusia",
   "agent_teams_member_pick_label": "Pilih anggota",
   "agent_teams_member_pick_placeholder": "Pilih anggota *",
-  "agent_teams_member_no_experts": "Belum ada agent yang dipublikasikan",
+  "agent_teams_member_no_experts": "Tidak ada anggota tersedia",
   "agent_teams_member_no_humans": "Tidak ada anggota manusia yang tersedia",
   "agent_teams_member_agent_hint": "Agent menjalankan langkah alur; publikasikan dulu di konsol",
   "agent_teams_member_human_hint": "Anggota manusia menyetujui pada langkah konfirmasi",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Layanan sementara tidak tersedia. Coba lagi nanti",
   "agent_teams_trace_think": "Berpikir…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Aplikasi ini belum memiliki deployment yang diotorisasi. Terbitkan kredensial data untuknya di konsol admin — penerbitan juga membuat otorisasi deployment."
 }

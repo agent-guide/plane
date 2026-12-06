@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Membri umani",
   "agent_teams_member_pick_label": "Selectați membrul",
   "agent_teams_member_pick_placeholder": "Alegeți un membru *",
-  "agent_teams_member_no_experts": "Niciun agent publicat",
+  "agent_teams_member_no_experts": "Nu există membri disponibili",
   "agent_teams_member_no_humans": "Niciun membru uman disponibil",
   "agent_teams_member_agent_hint": "Agenții execută pașii fluxului; publicați-i întâi în consolă",
   "agent_teams_member_human_hint": "Membrii umani aprobă la pașii de confirmare",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Serviciul este temporar indisponibil. Încercați din nou mai târziu",
   "agent_teams_trace_think": "Gândire…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Această aplicație nu are încă implementări autorizate. Emiteți o credențială de date pentru ea în consola de administrare — emiterea creează și autorizarea implementării."
 }

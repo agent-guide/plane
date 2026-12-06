@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Учасники-люди",
   "agent_teams_member_pick_label": "Вибір учасника",
   "agent_teams_member_pick_placeholder": "Виберіть учасника *",
-  "agent_teams_member_no_experts": "Опублікованих агентів ще немає",
+  "agent_teams_member_no_experts": "Немає доступних учасників",
   "agent_teams_member_no_humans": "Немає доступних учасників-людей",
   "agent_teams_member_agent_hint": "Агенти виконують кроки процесу; спочатку опублікуйте їх у консолі",
   "agent_teams_member_human_hint": "Учасники-люди затверджують на кроках підтвердження",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Сервіс тимчасово недоступний. Спробуйте пізніше",
   "agent_teams_trace_think": "Розумування…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Цей застосунок ще не має авторизованих розгортань. Видайте для нього ключ даних у консолі адміністрування — видача також створює авторизацію розгортання."
 }

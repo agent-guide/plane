@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Membres humains",
   "agent_teams_member_pick_label": "Choisir un membre",
   "agent_teams_member_pick_placeholder": "Choisir un membre *",
-  "agent_teams_member_no_experts": "Aucun agent publié pour le moment",
+  "agent_teams_member_no_experts": "Aucun membre disponible",
   "agent_teams_member_no_humans": "Aucun membre humain disponible",
   "agent_teams_member_agent_hint": "Les agents exécutent les étapes ; publiez-les d'abord dans la console",
   "agent_teams_member_human_hint": "Les membres humains approuvent aux étapes de confirmation",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Le service est temporairement indisponible. Réessayez plus tard",
   "agent_teams_trace_think": "Réflexion…",
   "agent_teams_error_binding_credentials_rejected": "L'ID de locataire ou les identifiants sont incorrects. Les identifiants doivent appartenir à ce locataire.",
-  "agent_teams_error_binding_probe_unreachable": "La plateforme d'exécution est momentanément inaccessible. Réessayez plus tard."
+  "agent_teams_error_binding_probe_unreachable": "La plateforme d'exécution est momentanément inaccessible. Réessayez plus tard.",
+  "agent_teams_member_no_experts_hint": "Cette application n'a encore aucun déploiement autorisé. Émettez-lui un identifiant de données dans la console d'administration — l'émission crée aussi l'autorisation de déploiement."
 }

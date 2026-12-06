@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
+import { Banner } from "@makeplane/propel/components/banner";
 import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EModalPosition, EModalWidth, Input, ModalCore, TextArea } from "@/core/ui-compat";
 import { ComboboxField } from "@makeplane/propel/components/combobox-field";
@@ -47,9 +48,7 @@ export function TeamSettingsModal({
       <div className="flex flex-col gap-4 p-5">
         <h3 className="text-body-lg-medium m-0 text-primary">{t("agent_teams_settings_title")}</h3>
         {errorKey ? (
-          <p className="border-danger-primary/30 m-0 rounded-md border bg-danger-primary/5 px-3 py-2 text-body-xs-regular text-danger-primary">
-            {t(errorKey)}
-          </p>
+          <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} />
         ) : null}
         <label className="flex flex-col gap-1.5">
           <span className="text-caption-sm-medium text-secondary">{t("agent_teams_create_name_label")}</span>
@@ -209,9 +208,7 @@ export function AddMemberModal({
           </button>
         </div>
         {errorKey ? (
-          <p className="border-danger-primary/30 m-0 rounded-md border bg-danger-primary/5 px-3 py-2 text-body-xs-regular text-danger-primary">
-            {t(errorKey)}
-          </p>
+          <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} />
         ) : null}
         <span className="flex flex-col gap-1.5">
           {/* 12-03 迁 propel ComboboxField（标准组件库）：弹层宽度默认跟随
@@ -247,6 +244,14 @@ export function AddMemberModal({
                 }
                 empty={kind === "agent" ? t("agent_teams_member_no_experts") : t("agent_teams_member_no_humans")}
               />
+              {/* 空态成因就地说明（反馈状态规范）：列表内短文案=空态本身，
+                  成因/操作紧随其下；不用 toast——toast 会消失，而用户正对着
+                  空列表需要它。加载失败另走上方 danger 条，与此互不替代。 */}
+              {kind === "agent" && !loading && !errorKey && candidates.length === 0 && (
+                <p className="m-0 mt-1.5 text-caption-sm-regular text-tertiary">
+                  {t("agent_teams_member_no_experts_hint")}
+                </p>
+              )}
             </div>
           )}
         </span>

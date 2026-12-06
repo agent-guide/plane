@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "ადამიანი წევრი",
   "agent_teams_member_pick_label": "აირჩიეთ წევრი",
   "agent_teams_member_pick_placeholder": "აირჩიეთ გუნდში დასამატებელი წევრი *",
-  "agent_teams_member_no_experts": "გამოქვეყნებული Agent არ არის",
+  "agent_teams_member_no_experts": "ხელმისაწვდომი წევრები არ არის",
   "agent_teams_member_no_humans": "დასამატებელი ადამიანი წევრი არ არის",
   "agent_teams_member_agent_hint": "Agent ასრულებს პროცესის ეტაპებს; ჯერ ადმინისტრაციის მხარეს უნდა გამოქვეყნდეს",
   "agent_teams_member_human_hint": "ადამიანი წევრი დადასტურების ეტაპზე გადაწყვეტილებას იღებს",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
   "agent_teams_trace_think": "ფიქრობს…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "ამ აპლიკაციას ჯერ არ აქვს ავტორიზებული განლაგებები. გამოსცადეთ მისთვის მონაცემთა სერტიფიკატი ადმინის კონსოლში — გაცემა ასევე ქმნის განლაგების ავტორიზაციას."
 }

@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Miembros humanos",
   "agent_teams_member_pick_label": "Seleccionar miembro",
   "agent_teams_member_pick_placeholder": "Selecciona un miembro *",
-  "agent_teams_member_no_experts": "Aún no hay agentes publicados",
+  "agent_teams_member_no_experts": "No hay miembros disponibles",
   "agent_teams_member_no_humans": "No hay miembros humanos disponibles",
   "agent_teams_member_agent_hint": "Los agentes ejecutan pasos del flujo; publícalos primero en la consola",
   "agent_teams_member_human_hint": "Los miembros humanos aprueban en los pasos de confirmación",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "El servicio no está disponible temporalmente. Inténtelo de nuevo más tarde",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "El ID de inquilino o la credencial es incorrecto. La credencial debe pertenecer a este inquilino.",
-  "agent_teams_error_binding_probe_unreachable": "No se puede conectar con la plataforma de ejecución ahora mismo. Inténtalo de nuevo más tarde."
+  "agent_teams_error_binding_probe_unreachable": "No se puede conectar con la plataforma de ejecución ahora mismo. Inténtalo de nuevo más tarde.",
+  "agent_teams_member_no_experts_hint": "Esta aplicación aún no tiene ningún despliegue autorizado. Emita una credencial de datos para ella en la consola de administración: la emisión también crea la autorización del despliegue."
 }

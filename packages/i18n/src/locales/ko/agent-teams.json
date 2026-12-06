@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "사람 멤버",
   "agent_teams_member_pick_label": "멤버 선택",
   "agent_teams_member_pick_placeholder": "추가할 멤버 선택 *",
-  "agent_teams_member_no_experts": "게시된 Agent이 아직 없습니다",
+  "agent_teams_member_no_experts": "선택 가능한 멤버가 없습니다",
   "agent_teams_member_no_humans": "추가할 수 있는 사람 멤버가 없습니다",
   "agent_teams_member_agent_hint": "Agent은 워크플로 단계를 실행합니다. 먼저 관리 콘솔에서 게시하세요",
   "agent_teams_member_human_hint": "사람 멤버는 확인 단계에서 승인합니다",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요",
   "agent_teams_trace_think": "생각 중…",
   "agent_teams_error_binding_credentials_rejected": "테넌트 ID 또는 자격 증명이 올바르지 않습니다. 자격 증명은 해당 테넌트 소속이어야 합니다.",
-  "agent_teams_error_binding_probe_unreachable": "현재 실행 플랫폼에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."
+  "agent_teams_error_binding_probe_unreachable": "현재 실행 플랫폼에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "agent_teams_member_no_experts_hint": "이 애플리케이션에는 아직 승인된 배포가 없습니다. 관리 콘솔에서 데이터 자격 증명을 발급하세요(발급 시 배포 권한도 함께 생성됩니다)."
 }

@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Członkowie-ludzie",
   "agent_teams_member_pick_label": "Wybierz członka",
   "agent_teams_member_pick_placeholder": "Wybierz członka *",
-  "agent_teams_member_no_experts": "Brak opublikowanych cyfrowych pracowników",
+  "agent_teams_member_no_experts": "Brak dostępnych członków",
   "agent_teams_member_no_humans": "Brak dostępnych członków-ludzi",
   "agent_teams_member_agent_hint": "Cyfrowi pracownicy wykonują kroki procesu; najpierw opublikuj ich w konsoli",
   "agent_teams_member_human_hint": "Członkowie-ludzie zatwierdzają na krokach potwierdzenia",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Usługa jest chwilowo niedostępna. Spróbuj ponownie później",
   "agent_teams_trace_think": "Myślenie…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Ta aplikacja nie ma jeszcze autoryzowanych wdrożeń. Wydaj dla niej klucz danych w konsoli administracyjnej — wydanie tworzy również autoryzację wdrożenia."
 }

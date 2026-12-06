@@ -292,7 +292,7 @@
   "agent_teams_member_kind_human": "Членове-хора",
   "agent_teams_member_pick_label": "Избор на член",
   "agent_teams_member_pick_placeholder": "Изберете член, който да се присъедини *",
-  "agent_teams_member_no_experts": "Все още няма публикувани агенти",
+  "agent_teams_member_no_experts": "Няма налични членове",
   "agent_teams_member_no_humans": "Няма налични членове-хора",
   "agent_teams_member_agent_hint": "Агентите изпълняват стъпките от работния процес; първо ги публикувайте в административната конзола",
   "agent_teams_member_human_hint": "Членовете-хора одобряват на стъпките с човешко потвърждение",
@@ -589,5 +589,6 @@
   "agent_teams_error_gateway_server_error": "Услугата е временно недостъпна. Опитайте отново по-късно",
   "agent_teams_trace_think": "Размисъл…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
-  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later."
+  "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
+  "agent_teams_member_no_experts_hint": "Това приложение все още няма оторизирани разгръщания. Издайте за него ключ за данни в административната конзола — издаването създава и оторизация за разгръщане."
 }
