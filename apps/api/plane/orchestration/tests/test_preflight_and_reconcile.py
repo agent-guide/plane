@@ -52,6 +52,27 @@ class PreflightDeploymentTests(StartExecutionTestBase):
             ex = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
         self.assertEqual(ex.business_status, "queued")
 
+    def test_preflight_scoped_to_workflow_agents_only(self):
+        """预检只校验流程引用的 agent（12-06 修复）：团队里另有未部署的 agent
+        不应阻断本流程（每卡流程可不同）。"""
+        from plane.orchestration import services as _svc
+        # 团队加一个流程未引用的 agent（无部署）
+        _svc.add_member(team=self.team, user_id=self.owner.id, is_admin=True,
+                        kind="agent", role="analyst", agent_definition_id="agent:t1:unused")
+        captured = {}
+
+        def capture(ids, ws_id):
+            captured["ids"] = list(ids)
+            return set()
+
+        with mock.patch(
+            "plane.orchestration.agent_directory.missing_deployments", side_effect=capture
+        ):
+            ex = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
+        self.assertEqual(ex.business_status, "queued")
+        # 只含流程引用的 agent，不含团队里的 unused
+        self.assertEqual(captured["ids"], [AGENT])
+
 
 class ReconcileFrozenVersionTests(StartExecutionTestBase):
     """对账按 frozen 版本拼 dag_id（不查 binding 当前版本）。"""

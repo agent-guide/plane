@@ -615,15 +615,19 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     # 成员收敛 §3.2 fail-closed 兜底：名册在绑定后可能漂移（禁用/移除），启动按当前名册复核
     from .services import _validate_version_roster
     _validate_version_roster(version, team)
-    # 部署预检（错误面设计 §4.2 fail-fast，12-03 事故入口修复）：名册 agent
-    # 必须已有网关 active 部署——当场拦（not_deployed，user_action=admin），
-    # 不再等执行 33 秒静默失败。网关不可达时 missing_deployments 返回 None
-    # 降级放行（预检不得成为启动新单点；运行期 not_deployed 兜底仍在）。
+    # 部署预检（错误面设计 §4.2 fail-fast，12-03 事故入口修复）：**只校验当前
+    # 流程节点引用的 agent**（每卡流程可不同，团队里其它 agent 未部署不应阻断
+    # 本流程）——名册校验已保证引用的 agent 在团队内。当场拦 not_deployed
+    # （user_action=admin），不再等执行 33 秒静默失败。网关不可达时
+    # missing_deployments 返回 None 降级放行（预检不得成为启动新单点）。
     from .agent_directory import missing_deployments, resolve_agent_names
     _ws_id = str(binding.project.workspace_id)
-    _agent_ids = list(team.members.filter(
-        kind="agent", enabled=True).values_list("agent_definition_id", flat=True))
-    _missing = missing_deployments(_agent_ids, _ws_id)
+    _agent_ids = {
+        node.get("expertId")
+        for node in ((version.definition or {}).get("nodes") or [])
+        if node.get("type") in ("ai", "condition") and node.get("expertId")
+    }
+    _missing = missing_deployments(list(_agent_ids), _ws_id)
     if _missing:
         _names = resolve_agent_names(_missing, _ws_id)
         raise TeamDomainError(

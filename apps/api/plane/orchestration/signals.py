@@ -18,6 +18,10 @@ from plane.db.models.issue import Issue
 
 from .models import ProjectTeamBinding
 
+import logging
+
+logger = logging.getLogger("plane.orchestration.signals")
+
 # 单卡流程覆盖（11-23 确认卡升级）：确认端点自己带 override 版本启动，
 # 须抑制 signal 默认启动（否则默认版先占 EXECUTION_CONFLICT，覆盖永不可达）
 _suppress_auto_start: ContextVar[bool] = ContextVar("suppress_auto_start", default=False)
@@ -48,4 +52,9 @@ def auto_start_execution(sender, instance, created, **kwargs):
     try:
         execution_svc.start_execution(issue=instance, binding=binding, user_id=instance.created_by_id)
     except Exception:
-        pass  # 校验链失败不阻塞创建（等价旧「启动失败仅记录」语义）——面板可见可重试
+        # 校验链失败不阻塞创建（等价旧「启动失败仅记录」语义）——但必须留痕：
+        # 自动启动无请求可回错误，面板只能看到 pendingStart，日志是唯一定位
+        # 手段（错误面纪律：任何失败必须被看见，禁止 except:pass 无痕）。
+        logger.exception(
+            "建卡自动启动失败 issue=%s binding=%s（卡片将停留 pendingStart 可手动重试）",
+            instance.id, binding.id)
