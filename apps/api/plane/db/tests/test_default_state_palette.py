@@ -65,6 +65,22 @@ class DefaultStatePaletteTests(PlainTestCase):
                 f"constants {group} 组级色不再是 {expected}——若刻意换色板，"
                 "须同步 DEFAULT_STATES 与本测试锚点（三处一批）")
 
+    def test_icon_fallback_palettes_aligned(self):
+        """图标默认色板（blocks + plane-compat 两份 STATE_GROUP_COLORS）与
+        锚点一致——组头图标不传 color 时走这层默认（12-06 状态列表旧色
+        的第二漏点）。"""
+        web_root = Path(__file__).resolve().parents[5]
+        for rel in ("packages/blocks/src/icons/state/helper.tsx",
+                    "apps/web/core/plane-compat/propel-icons/state/helper.tsx"):
+            f = web_root / rel
+            self.assertTrue(f.is_file(), f"缺 {f}")
+            src = f.read_text(encoding="utf-8")
+            for group, expected in EXPECTED_GROUP_COLORS.items():
+                pattern = rf'{group}: "#{expected[1:].upper()}"|{group}: "#{expected[1:].lower()}"'
+                self.assertRegex(
+                    src, pattern,
+                    f"{rel} 的 {group} 默认色偏离 {expected}——色板必须全部源同步")
+
 
     def test_legacy_map_covers_all_template_groups(self):
         """legacy 映射覆盖每个模板 group（回填命令的识别面完整）。"""

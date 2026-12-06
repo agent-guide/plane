@@ -10,7 +10,7 @@ export type CancelledGroupIconProps = React.ComponentPropsWithoutRef<"svg">;
 
 export function CancelledGroupIcon({
   className = "",
-  color = "#9AA4BC",
+  color = "#AB4F48",
   height = "20",
   width = "20",
   ...rest

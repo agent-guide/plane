@@ -15,7 +15,7 @@ export function UnstartedGroupIcon({
   width = "20",
   height = "20",
   className,
-  color = "#F59E0B",
+  color = "#636B9E",
   percentage = 100,
 }: ISvgIcons) {
   // Ensure percentage is between 0 and 100

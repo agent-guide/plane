@@ -28,14 +28,14 @@ export type TStateGroups = "backlog" | "unstarted" | "started" | "completed" | "
 export const STATE_GROUP_COLORS: {
   [key in TStateGroups]: string;
 } = {
-  backlog: "#60646C",
-  unstarted: "#60646C",
-  started: "#F59E0B",
-  completed: "#46A758",
-  cancelled: "#9AA4BC",
+  backlog: "#6F6F76",
+  unstarted: "#636B9E",
+  started: "#A3803A",
+  completed: "#4C8A63",
+  cancelled: "#AB4F48",
 };
 
-export const INTAKE_STATE_GROUP_COLORS: { [key in TIntakeStateGroups]: string } = { triage: "#4E5355" };
+export const INTAKE_STATE_GROUP_COLORS: { [key in TIntakeStateGroups]: string } = { triage: "#3F3F46" };
 
 export const STATE_GROUP_SIZES: {
   [key in EIconSize]: string;

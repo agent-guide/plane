@@ -10,7 +10,7 @@ import { DashedCircle } from "./dashed-circle";
 
 export type BacklogGroupIconProps = React.ComponentPropsWithoutRef<"svg">;
 
-export function BacklogGroupIcon({ width = "20", height = "20", className, color = "#60646C" }: BacklogGroupIconProps) {
+export function BacklogGroupIcon({ width = "20", height = "20", className, color = "#6F6F76" }: BacklogGroupIconProps) {
   // SVG parameters
   const viewBoxSize = 16;
   const center = viewBoxSize / 2;

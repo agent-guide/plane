@@ -8,7 +8,7 @@ import * as React from "react";
 
 export type TriageGroupIconProps = React.ComponentPropsWithoutRef<"svg">;
 
-export function TriageGroupIcon({ width = "20", height = "20", className, color = "#4E5355" }: TriageGroupIconProps) {
+export function TriageGroupIcon({ width = "20", height = "20", className, color = "#3F3F46" }: TriageGroupIconProps) {
   const clipPathId = React.useId();
   // SVG parameters
   const viewBoxSize = 16;
