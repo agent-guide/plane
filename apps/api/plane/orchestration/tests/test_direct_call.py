@@ -138,6 +138,36 @@ class ClaimCredentialTests(TestCase):
         # 持久化失败不留半行（update_or_create 抛错即无落库）
         self.assertFalse(DirectCallCredential.objects.filter(deployment_id="d2").exists())
 
+    def test_first_claim_by_deployment_when_no_binding(self):
+        """首跑死锁修复（12-06 实测）：无 bindingId 时按部署领取（v30 端点）。"""
+        calls = []
+
+        def fake_open(req, timeout=0):
+            calls.append(req.full_url)
+            return self._claim_response()
+
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=fake_open):
+            bearer = claim_credential(CONN, str(self.workspace.id), "d9")
+        self.assertEqual(bearer, "vk-1")
+        self.assertTrue(any("/consumer/deployments/d9/credentials" in u for u in calls), calls)
+        from plane.orchestration.models import DirectCallCredential
+        row = DirectCallCredential.objects.get(workspace_id=self.workspace.id, deployment_id="d9")
+        self.assertEqual(row.binding_id, "")  # 按部署领取不产生 bindingId
+
+    def test_first_claim_old_gateway_reports_pending(self):
+        """旧网关（无按部署领取路由）首次使用：报 gateway_credential_pending
+        并带升级指引，不静默重试。"""
+        import urllib.error
+
+        from plane.orchestration.direct_call import DirectCallError
+        err = urllib.error.HTTPError("u", 404, "nf", None, None)
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=err), \
+             mock.patch.object(err, "read", return_value=b'{"error":"API route not found","code":"not_found"}'):
+            with self.assertRaises(DirectCallError) as ctx:
+                claim_credential(CONN, str(self.workspace.id), "d10")
+        self.assertEqual(ctx.exception.code, "gateway_credential_pending")
+        self.assertIn("v30", ctx.exception.message)
+
 
 class BindingErrorMappingTests(TestCase):
     """错误处理评审（12-05）补测：缺绑定/解密失败、响应非 JSON 均须映射专属码，

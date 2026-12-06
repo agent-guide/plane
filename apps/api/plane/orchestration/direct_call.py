@@ -234,6 +234,41 @@ def _claim_via_api(conn, binding_id: str) -> tuple[str, str, float]:
         raise _map_consumer_error(exc, "credential claim") from exc
     except OSError as exc:
         raise DirectCallError("gateway_unreachable", f"credential claim unreachable: {exc}") from exc
+    return _parse_claim_payload(payload)
+
+
+def _claim_by_deployment_via_api(conn, deployment_id: str) -> tuple[str, str, float] | None:
+    """POST consumer/deployments/{deploymentId}/credentials——按部署一次性领取
+    （agwmngr v30+ 新端点，2026-12-06）。
+
+    为什么需要它：旧端点 `external-access/{bindingId}/credentials` 需要
+    bindingId，而全链唯一取 bindingId 的 connection 接口又要求「凭据已交付」
+    ——新租户首跑死锁。上游 v30 增加按部署领取闭环。
+    网关尚无该路由（旧版本 404 route not found）→ 返回 None，调用方回退旧路径。
+    """
+    url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
+           f"/consumer/deployments/{deployment_id}/credentials")
+    req = urllib.request.Request(url, method="POST", data=b"{}",
+                                 headers={"Authorization": f"Bearer {conn.token}",
+                                          "Content-Type": "application/json"})
+    try:
+        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+            payload = _parse_json_response(response.read())
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode(errors="replace")[:200]
+        except OSError:
+            pass
+        if exc.code == 404 and "API route not found" in detail:
+            return None  # 旧网关无此路由 → 回退旧路径（会按 pending 报出真实状态）
+        raise _map_consumer_error(exc, "credential claim (by deployment)") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"credential claim unreachable: {exc}") from exc
+    return _parse_claim_payload(payload)
+
+
+def _parse_claim_payload(payload: dict) -> tuple[str, str, float]:
     bearer = str(payload.get("bearer") or "")
     if not bearer:
         raise DirectCallError("connection_contract_mismatch",
@@ -254,10 +289,15 @@ def _claim_via_api(conn, binding_id: str) -> tuple[str, str, float]:
     return bearer, credential_id, expires_epoch
 
 
-def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: str,
+def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: str | None = None,
                      *, force_refresh: bool = False) -> str:
     """取该 (workspace, deployment) 的 VK：库内有效→解密返回；否则领取+持久化。
 
+    领取路径（12-06 首次死锁修复）：
+    - **无 binding_id 时**先按部署领取（v30 新端点）——首次使用的唯一通路：
+      旧端点需 bindingId，而 bindingId 只能从 connection 取，connection 又要求
+      凭据已交付，新租户首跑必死锁。
+    - 旧网关（404 路由）→ 回退绑定路径，由调用方先取 connection 拿 bindingId。
     持久化失败：照用内存值（宁可轮换不可丢钥），error 日志留痕。
     force_refresh：直调收到 401 后调用——标记旧记录失效重领一次（管理员轮换后
     新版本可领；仍失败则按过期报错，不烧重试）。
@@ -275,12 +315,29 @@ def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: st
         except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
             logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
 
-    bearer, credential_id, expires_epoch = _claim_via_api(conn, binding_id)
+    # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径；首次使用
+    # （无 bindingId）必须走按部署领取——这是 v30 才有的唯一首跑通路。
+    if not binding_id and row and row.binding_id:
+        binding_id = row.binding_id
+    claimed = None
+    if not binding_id:
+        claimed = _claim_by_deployment_via_api(conn, deployment_id)
+        if claimed is None:
+            raise DirectCallError(
+                "gateway_credential_pending",
+                "首次领取需要按部署领取端点（agwmngr v30+）；当前网关无此路由"
+                "——请升级网关或由管理员完成首次凭据交付")
+    if claimed is not None:
+        bearer, credential_id, expires_epoch = claimed
+        stored_binding = ""
+    else:
+        bearer, credential_id, expires_epoch = _claim_via_api(conn, binding_id)
+        stored_binding = binding_id
     try:
         expires_dt = dj_tz.make_aware(dj_tz.datetime.fromtimestamp(expires_epoch)) if expires_epoch else None
         DirectCallCredential.objects.update_or_create(
             workspace_id=workspace_id, deployment_id=deployment_id,
-            defaults={"binding_id": binding_id, "credential_id": credential_id,
+            defaults={"binding_id": stored_binding or "", "credential_id": credential_id,
                       "bearer_encrypted": encrypt_data(bearer),
                       "expires_at": expires_dt})
     except Exception as exc:  # noqa: BLE001 —— 持久化失败照用（设计 §三：宁可轮换不可丢钥）

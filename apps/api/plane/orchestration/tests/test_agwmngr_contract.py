@@ -128,6 +128,66 @@ class CatalogFilterTests(unittest.TestCase):
     def test_consumer_unreachable_returns_none(self):
         self.assertIsNone(self._list_catalog(None))
 
+    def test_agent_names_resolve_via_consumer(self):
+        """名字解析同走 consumer（12-06 实测：管理面 /agents 对应用令牌 403，
+        成员显示名回退成定义 ID）。"""
+        from plane.orchestration import agent_directory as ad
+
+        class _Resp:
+            def __init__(self, body):
+                self._body = json.dumps(body).encode()
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        called = []
+
+        def fake_open(req, timeout=0):
+            called.append(req.full_url)
+            assert "/consumer/agents" in req.full_url, f"不该打管理面: {req.full_url}"
+            return _Resp(self.CONSUMER_BODY)
+
+        with mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant")), \
+             mock.patch.object(ad, "_opener") as opener:
+            opener.open.side_effect = fake_open
+            names = ad.resolve_agent_names({"agent:demo:deployed", "agent:demo:gone"}, "ws")
+        self.assertEqual(names, {"agent:demo:deployed": "已部署"})
+        self.assertTrue(called and all("/consumer/agents" in u for u in called))
+
+    def test_active_deployments_derived_from_consumer(self):
+        """活跃部署解析同走 consumer（deployments[].desiredState）。"""
+        from plane.orchestration import agent_directory as ad
+
+        class _Resp:
+            def __init__(self, body):
+                self._body = json.dumps(body).encode()
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        body = {"items": [
+            {"definitionId": "agent:demo:live", "name": "A", "deployments": [{"desiredState": "active"}]},
+            {"definitionId": "agent:demo:pending", "name": "B", "deployments": [{"desiredState": "ready_to_apply"}]},
+            {"definitionId": "agent:demo:none", "name": "C", "deployments": []},
+        ]}
+
+        with mock.patch.object(ad, "_opener") as opener:
+            opener.open.return_value = _Resp(body)
+            active = ad._active_deployment_ids("http://mgr", "t", "tenant")
+        self.assertEqual(active, {"agent:demo:live"})
+
 
 class LiveContractTests(unittest.TestCase):
     """真机对拍（可选）：AGWMNGR_CONTRACT_BASE_URL + _TOKEN 指向运行中的 agwmngr。"""

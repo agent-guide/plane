@@ -35,8 +35,27 @@ def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
     return conn.base_url, conn.token, conn.tenant_id
 
 
+def _consumer_agents(base: str, token: str, tenant: str) -> list | None:
+    """应用凭据可读的消费者目录（管理面 /agents、/deployments 对应用令牌 403）。
+
+    2026-12-06 统一：此前只把 list_catalog 迁到 consumer，名字解析与活跃
+    部署解析仍打管理面——生产（应用凭据绑定）必然 403 静默降级，表现为
+    agent 成员显示名回退成定义 ID（E2E 实测）。
+    失败返回 None，调用方按各自语义降级。
+    """
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/consumer/agents?limit=100",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            return json.loads(response.read() or b"{}").get("items") or []
+    except Exception as exc:
+        logger.debug("消费者目录解析降级（tenant=%s）: %s", tenant, exc)
+        return None
+
+
 def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict[str, str]:
-    """批量取 agent 显示名（definition id → draft.name，缺名回退 slug）。
+    """批量取 agent 显示名（definition id → 发布快照 name，缺名回退定义 ID）。
 
     未配置或 agwmngr 不可达 → 空映射（调用方自行降级）。
     """
@@ -47,45 +66,35 @@ def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict
     if cfg is None:
         return {}
     base, token, tenant = cfg
-    try:
-        req = urllib.request.Request(
-            f"{base}/api/platform/v1/tenants/{tenant}/agents",
-            headers={"Authorization": f"Bearer {token}"})
-        with _opener.open(req, timeout=5) as response:
-            items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception as exc:
-        logger.debug("名字解析降级（返回空映射，tenant=%s）: %s", tenant, exc)
+    items = _consumer_agents(base, token, tenant)
+    if items is None:
         return {}
     names: dict[str, str] = {}
     for item in items:
-        agent_id = item.get("id")
-        if agent_id in ids:
-            draft = item.get("draft") or {}
-            names[agent_id] = draft.get("name") or item.get("slug") or agent_id
+        agent_id = item.get("definitionId")
+        if agent_id in ids and item.get("name"):
+            names[agent_id] = item["name"]
     return names
 
 
 def _active_deployment_ids(base: str, token: str, tenant: str) -> set[str] | None:
-    """租户内 lifecycleState=active 的部署所绑定的 agent 定义 id 集合。
+    """有 active 部署的 agent 定义 id 集合（消费者目录口径：应用已获授权的
+    部署）。未部署的 agent 不进入加成员候选（选中后运行时必不可用）。
 
-    与运行时解析同款口径（chat/worker 的 deployments ∩ definitionId 匹配）：
-    目录只回「有活跃部署」的定义，对齐「已发布专家目录」文案——未部署的
-    agent 不再进入加成员候选（选中后运行时必 not_deployed，失败后置给用户）。
-    拉取失败返回 None（调用方降级为不过滤，避免 deployments 接口抖动清空目录）。
+    口径说明：consumer 只列「授权给本应用」的部署——未授权的定义在此视为
+    不可用，与运行时可调用面一致（应用本来也调不到）。拉取失败返回 None
+    （调用方降级为不过滤，避免接口抖动清空目录）。
     """
-    try:
-        req = urllib.request.Request(
-            f"{base}/api/platform/v1/tenants/{tenant}/deployments",
-            headers={"Authorization": f"Bearer {token}"})
-        with _opener.open(req, timeout=5) as response:
-            items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception as exc:
-        logger.debug("活跃部署解析降级（tenant=%s）: %s", tenant, exc)
+    items = _consumer_agents(base, token, tenant)
+    if items is None:
         return None
-    return {
-        d.get("definitionId") for d in (items or [])
-        if str(d.get("lifecycleState", "")).lower() == "active"
-    }
+    active: set[str] = set()
+    for item in items:
+        for d in item.get("deployments") or []:
+            if str(d.get("desiredState", "")).lower() == "active":
+                active.add(item.get("definitionId"))
+                break
+    return active
 
 
 def missing_deployments(definition_ids, workspace_id: str | None = None) -> set[str] | None:

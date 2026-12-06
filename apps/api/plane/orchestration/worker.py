@@ -680,8 +680,11 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     _gw = None  # (DirectConnection, bearer)
     if _gateway_mode:
         try:
+            # 顺序（12-06 首跑死锁修复）：先取 VK 再取 connection——connection
+            # 要求「凭据已交付且已验证」，而它又是 bindingId 的来源；首次使用
+            # 只能按部署领取（claim_credential 无 bindingId 时走 v30 新端点）。
+            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), str(deployment["id"]))
             _info = direct_call_svc.connection_info(_conn, str(deployment["id"]), workspace_key=str(workspace_id))
-            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), str(deployment["id"]), _info.binding_id)
             _gw = (_info, _bearer)
         except direct_call_svc.DirectCallError as exc:
             raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
