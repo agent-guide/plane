@@ -119,6 +119,36 @@ done
 section 7 "版本与卫生"
 _v=$(cat /opt/plane/DEPLOYED 2>/dev/null)
 [ -n "$_v" ] && ok "部署版本：$_v" || bad "DEPLOYED 文件缺失"
+
+section 8 "直调凭据（VK 到期预警）"
+# 查 DirectCallCredential 表：到期天数 + 绑定存在性
+# 过期 → ✘（直调已断）；<7 天 → ⚠（请轮换）；正常 → ✔ 剩余天数
+_vk_info=$(podman exec plane-api python manage.py shell -c "
+from plane.orchestration.models import DirectCallCredential
+from django.utils import timezone as dj_tz
+from datetime import timedelta
+rows = DirectCallCredential.objects.exclude(expires_at__isnull=True)
+if not rows.exists():
+    print('NO_CRED')
+else:
+    nearest = min(r.expires_at for r in rows)
+    days = (nearest - dj_tz.now()).days
+    print(f'{days}|{nearest.strftime(\"%Y-%m-%d\")}')
+" 2>/dev/null | tail -1)
+case "$_vk_info" in
+  NO_CRED|"")
+    warn "无 VK 凭据记录（直调未使用或凭据未领取）" ;;
+  *)
+    _vk_days="${_vk_info%%|*}"
+    _vk_date="${_vk_info##*|}"
+    if [ "$_vk_days" -le 0 ]; then
+      bad "VK 已过期（到期 $_vk_date）——直调已断，请管理员立即轮换"
+    elif [ "$_vk_days" -le 7 ]; then
+      warn "VK 将于 ${_vk_days} 天后到期（$_vk_date）——请管理员提前轮换"
+    else
+      ok "VK 凭据有效期剩 ${_vk_days} 天（到期 $_vk_date）"
+    fi ;;
+esac
 _dir=$(cd /opt/plane && git rev-parse --short HEAD 2>/dev/null)
 [ "$_v" = "$_dir" ] && ok "工作区与部署版本一致" || warn "工作区($_dir) ≠ 部署($_v)——有未部署变更"
 _rec=$(podman system df 2>/dev/null | awk '/^Images/{gsub(/[^0-9]/,"",$5); print $5}' )
