@@ -17,6 +17,47 @@ from django.db import models
 from django.utils import timezone
 
 
+class AttemptReason:
+    """agent 节点重跑原因（attempt+1 的触发，展示层据此区分轮次形态）。
+
+    只有「人参与」或「失败自动重试」会 attempt+1；人工节点退回（on_human_return）
+    是审批轮（BusinessApproval 多条），不记 attempt、不进 attempts 快照。
+    """
+
+    ASK_ANSWER = "ask_answer"      # 求助答复后重跑（人参与）
+    REDO_REJECT = "redo_reject"    # 驳回后重跑（人参与）
+    FAILURE_RETRY = "failure_retry"  # 失败自动重试（机器内部）
+
+
+def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
+    """重跑前快照当前轮，并 reset 主行 trace/result/status 准备新轮。
+
+    返回新 attempt 序号。只改内存，调用方负责 save（save 须带 attempts/trace/
+    attempt/status/result 字段，保证快照与 reset 同一次落库）。
+
+    每轮快照：{attempt, status, output, trace, reason, trigger, finished_at}
+    - reason = 当前轮结束后触发下一轮的原因（AttemptReason 之一）
+    - trigger = 触发下一轮的内容（答复原文 / 驳回意见），截断 2000
+    """
+    attempts = list(record.attempts or [])
+    attempts.append({
+        "attempt": record.attempt or 1,
+        "status": record.status,
+        "output": ((record.result or {}).get("output") or "")[:4000],
+        "trace": list(record.trace or []),
+        "reason": reason,
+        "trigger": (trigger or "")[:2000],
+        "finished_at": timezone.now().isoformat(),
+    })
+    record.attempts = attempts
+    new_attempt = (record.attempt or 1) + 1
+    record.attempt = new_attempt
+    record.status = NodeRuntimeRecord.Status.RUNNING
+    record.trace = []
+    record.result = {}
+    return new_attempt
+
+
 class NodeRuntimeRecord(models.Model):
     """单节点执行记录（run_ref + node_key 唯一；状态含 skipped 条件剪枝）。"""
 
@@ -50,7 +91,11 @@ class NodeRuntimeRecord(models.Model):
     # 的起止与耗时，只追加。worker 边执行边写（节流+上限+写失败不影响执行），
     # 完成后永久保留——用户完整知道做了什么、时间花在哪。
     # 条目：{"t": epoch_ms, "k": "tool"|"gen", "s": "start"|"end", "name": str, "ms": int}
+    # 12-07 语义修正：trace 只存「当前轮」（重跑 reset），历史轮进 attempts。
     trace = models.JSONField(default=list, blank=True)
+    # 每轮快照（12-07 执行看板消息流）：重跑前由 snapshot_attempt 追加。
+    # 条目见 snapshot_attempt 文档。主行字段恒为「当前轮」，attempts 为历史轮。
+    attempts = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

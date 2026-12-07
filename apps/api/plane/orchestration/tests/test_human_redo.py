@@ -120,6 +120,11 @@ class HumanRedoTests(HumanRedoTestBase):
         self.assertEqual(upstream.attempt, 2)
         self.assertEqual(upstream.failure_retries, 0)
         self.assertIn("480", upstream.human_answer)
+        # 12-07 消息流：驳回重跑快照了第 1 轮（reason=redo_reject、trigger=驳回意见）
+        self.assertEqual(len(upstream.attempts), 1)
+        self.assertEqual(upstream.attempts[0]["attempt"], 1)
+        self.assertEqual(upstream.attempts[0]["reason"], "redo_reject")
+        self.assertIn("480", upstream.attempts[0]["trigger"])
         confirm = NodeRuntimeRecord.objects.get(execution=ex, node_key="confirm_1")
         self.assertEqual(confirm.status, NodeRuntimeRecord.Status.PENDING)
         from .conftest import DEFERRED

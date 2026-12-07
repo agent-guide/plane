@@ -270,11 +270,14 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
     if not feedback.startswith(REDO_FEEDBACK_PREFIX):
         feedback = f"{REDO_FEEDBACK_PREFIX}{feedback}"
     upstream, _ = NodeRuntimeRecord.objects.get_or_create(execution=ex, node_key=target)
-    attempt = (upstream.attempt or 0) + 1
-    NodeRuntimeRecord.objects.filter(id=upstream.id).update(
-        status=NodeRuntimeRecord.Status.RUNNING, attempt=attempt,
-        failure_retries=0, human_answer=feedback,
-        result={})  # 清旧产出：重跑前 prior 查询不得读到旧版
+    # 快照当前轮（含 trace/产出），reset 后开始新轮（12-07 消息流按轮回放）
+    from .node_runtime import AttemptReason, snapshot_attempt
+    attempt = snapshot_attempt(upstream, reason=AttemptReason.REDO_REJECT,
+                               trigger=feedback.removeprefix(REDO_FEEDBACK_PREFIX).strip())
+    upstream.failure_retries = 0
+    upstream.human_answer = feedback
+    upstream.save(update_fields=["attempts", "attempt", "status", "trace", "result",
+                                 "failure_retries", "human_answer", "updated_at"])
     # 确认节点回 PENDING（sensor 下一 poke 重建审批）
     NodeRuntimeRecord.objects.filter(execution=ex, node_key=node_ref).exclude(
         status=NodeRuntimeRecord.Status.PENDING

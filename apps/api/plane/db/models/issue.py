@@ -475,6 +475,9 @@ class IssueComment(ChangeTrackerMixin, ProjectBaseModel):
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="parent_issue_comment"
     )
+    # agent 首次读到本条评论的时间（12-07 插话回执）：supplements 消费点落库，
+    # null = 尚未被 agent 读到。展示「✓ 员工已读 HH:MM」。
+    agent_read_at = models.DateTimeField(null=True, blank=True)
 
     TRACKED_FIELDS = ["comment_stripped", "comment_json", "comment_html"]
 

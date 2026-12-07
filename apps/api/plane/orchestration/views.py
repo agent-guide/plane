@@ -1056,11 +1056,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 return Response({"id": str(approval.id), "result": decision})
             execution_svc.on_ask_answered(
                 execution_id=approval.execution_id, event_id=f"approval:{approval.id}")
-            from .node_runtime import NodeRuntimeRecord
+            from .node_runtime import AttemptReason, NodeRuntimeRecord, snapshot_attempt
             record = NodeRuntimeRecord.objects.filter(
                 execution=approval.execution, node_key=approval.node_ref).first()
-            attempt = (record.attempt + 1) if record else 1
             human_answer = (approval.reason or "").strip() or "已确认，按你的判断继续。"
+            attempt = (record.attempt + 1) if record else 1
             # 答复附件（2026-11-14）：agent 问「要文档」而文本框答不了——答复面板
             # 可传附件，服务端用评论附件同源管线解析成文本并入重跑 prompt。
             # approval.reason 保持纯手输文本（展示面不掺解析内容）。
@@ -1079,9 +1079,13 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 # 终态。B1（2026-11-14）：人工答复=新一轮——failure_retries 清零
                 #（失败重派预算不与问询-答答复共线），答复落 human_answer 供后续
                 # 失败自动重派随行携带。
-                NodeRuntimeRecord.objects.filter(id=record.id).update(
-                    status=NodeRuntimeRecord.Status.RUNNING, attempt=attempt,
-                    failure_retries=0, human_answer=human_answer)
+                # 快照当前轮（含 trace/产出），reset 后开始新轮（12-07 消息流按轮回放）
+                attempt = snapshot_attempt(record, reason=AttemptReason.ASK_ANSWER,
+                                           trigger=human_answer)
+                record.failure_retries = 0
+                record.human_answer = human_answer
+                record.save(update_fields=["attempts", "attempt", "status", "trace", "result",
+                                           "failure_retries", "human_answer", "updated_at"])
             payload = {
                 "executionId": approval.execution_id, "nodeKey": approval.node_ref,
                 "attempt": attempt,
@@ -1787,7 +1791,7 @@ class DagNodeView(DagNodeRuntimeBase):
 
 class DagNodeStartView(DagNodeRuntimeBase):
     def post(self, request, run_ref, node_key):
-        from .node_runtime import NodeRuntimeRecord
+        from .node_runtime import AttemptReason, NodeRuntimeRecord, snapshot_attempt
         if not self._auth(request):
             return self._denied()
         execution = self._execution(run_ref)
@@ -1819,7 +1823,10 @@ class DagNodeStartView(DagNodeRuntimeBase):
         if _failed_like or _key_exists:
             if _failed_like:
                 record.failure_retries += 1
-            record.attempt = record.attempt + 1
+                # 失败自动重试：快照失败轮（12-07 消息流按轮回放），reason=failure_retry
+                snapshot_attempt(record, reason=AttemptReason.FAILURE_RETRY)
+            else:
+                record.attempt = record.attempt + 1  # 幂等防重（命令已投递），非重跑，不快照
         # 剪枝闸门：条件已选别的分支时 start 直接判 skipped（handoff/命令都不发）
         if self._prune_if_unreachable(execution, definition, node_key):
             record.refresh_from_db()

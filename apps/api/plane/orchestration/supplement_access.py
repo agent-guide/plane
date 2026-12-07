@@ -56,6 +56,8 @@ def supplement_entries(issue, after_dt=None) -> list[dict]:
     if after_dt is not None:
         qs = qs.filter(created_at__gt=after_dt)
     items = []
+    read_ids = []  # 本次查询读到的评论（12-07 插话回执：标记 agent_read_at）
+    now = timezone.now()
     for c in qs:
         text = (c.comment_stripped or _plain_description(c.comment_html)).strip()
         blocks = _attachment_texts(c)
@@ -71,4 +73,14 @@ def supplement_entries(issue, after_dt=None) -> list[dict]:
             "text": text,
             "attachments": blocks,
         })
+        if c.agent_read_at is None:
+            read_ids.append(c.id)
+    if read_ids:
+        # 标记已读（首次读到才落库；批量 update，失败不阻断补料返回——回执非事实源）
+        try:
+            from plane.db.models.issue import IssueComment
+            IssueComment.objects.filter(id__in=read_ids, agent_read_at__isnull=True).update(
+                agent_read_at=now)
+        except Exception:  # noqa: BLE001 —— 已读回执非事实源，写失败静默
+            pass
     return items
