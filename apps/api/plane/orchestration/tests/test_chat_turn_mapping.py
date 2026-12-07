@@ -75,9 +75,13 @@ class StreamAgentTurnMappingTests(TestCase):
 
     def _run(self, opener):
         events = []
+        # 本组测试契约是 agwmngr 帧映射；call_mode 必须钉死 agwmngr，否则
+        # 环境 ORCHESTRATION_AGENT_CALL_MODE=gateway 时走进直调分支（要工作区
+        # 绑定）假红——测试与传输模式解耦（gateway 路径有 test_direct_call 覆盖）
         with patch("plane.orchestration.chat._local_opener", opener), \
              patch("plane.orchestration.chat._agwmngr_base", return_value="http://mgr"), \
-             patch("plane.orchestration.chat._agwmngr_headers", return_value={}):
+             patch("plane.orchestration.chat._agwmngr_headers", return_value={}), \
+             patch("plane.orchestration.direct_call.call_mode", return_value="agwmngr"):
             for ev in stream_agent_turn(agent_definition_id="agent:t1:analyst",
                                         prompt="hi", session_hint="s1"):
                 events.append(ev)
