@@ -40,7 +40,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // 错误面契约（error-surfacing-design §3.3）：code 作为结构化属性附带，
     // 不再拼进 message 文本——消费者按 code 匹配，禁止正则解析消息字符串。
     throw Object.assign(new Error(detail), {
-      status: response.status, code, userAction, retryable, errorId,
+      status: response.status,
+      code,
+      userAction,
+      retryable,
+      errorId,
     });
   }
   if (response.status === 204) return undefined as T;
@@ -575,6 +579,27 @@ export interface OrchestrationTimelineEvent {
   errorDetail?: string | null;
   /** 工作过程留痕（11-24）：agent turn 内工具调用/生成段起止与耗时；空=无留痕。 */
   trace?: OrchestrationTraceEntry[] | null;
+  /** 当前轮序号（12-07 消息流）：attempt=总运行序号，含失败重试。 */
+  attempt?: number;
+  /** 有序轮次（12-07 消息流）：主行 + attempts 重建，每轮独立 trace/output
+   * 与 reason/trigger，供消息流逐轮铺气泡。单轮节点=长度 1。 */
+  rounds?: OrchestrationRound[];
+}
+
+/** 一轮节点执行（12-07 消息流）：agent turn 的一次运行，含本轮完整过程留痕。 */
+export interface OrchestrationRound {
+  attempt: number;
+  /** 本轮因何开始：initial（首次）| ask_answer | redo_reject | failure_retry。 */
+  reason: string;
+  /** 触发本轮的内容（答复原文/驳回意见），initial 为 null。 */
+  trigger: string | null;
+  status: string;
+  output: string;
+  trace: OrchestrationTraceEntry[];
+  /** 本轮结束时刻（历史轮有；当前轮进行中为 null）。 */
+  finishedAt: string | null;
+  /** 当前轮的失败错误码（历史轮快照不存错误码）。 */
+  errorCode?: AgentErrorCode | null;
 }
 
 /** 工作过程留痕条目：t=epoch ms；k=tool|gen；s=start|touch|end；ms=该段

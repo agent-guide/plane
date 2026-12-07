@@ -1582,6 +1582,7 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             error_code = normalized_error.get("code") if isinstance(normalized_error, dict) else None
             error_detail = normalized_error.get("detail") if isinstance(normalized_error, dict) else None
             node_output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
+            from .node_runtime import rounds_json
             events.append({
                 "id": f"node:{n.id}:{n.status}", "kind": "node",
                 "status": "running" if is_retrying else n.status, "nodeKey": n.node_key,
@@ -1593,6 +1594,10 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                 "errorDetail": None if is_retrying else ((error_detail or "")[:4000] or None),
                 # 工作过程留痕（11-24）：工具调用/生成段起止与耗时；空=无留痕
                 "trace": n.trace or None,
+                # 多轮（12-07 消息流）：当前轮序号 + 有序轮次（含历史轮独立
+                # trace/output、每轮 reason/trigger），供消息流逐轮铺气泡
+                "attempt": n.attempt,
+                "rounds": rounds_json(n),
             })
         for a in execution.approvals.order_by("created_at"):
             events.append({

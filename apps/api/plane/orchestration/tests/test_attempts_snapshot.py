@@ -19,7 +19,7 @@ from plane.db.models.workspace import Workspace
 from plane.db.models.project import Project
 from plane.db.models.issue import Issue, IssueComment
 from plane.orchestration.node_runtime import (
-    AttemptReason, NodeRuntimeRecord, snapshot_attempt)
+    AttemptReason, NodeRuntimeRecord, rounds_json, snapshot_attempt)
 
 User = get_user_model()
 
@@ -66,6 +66,64 @@ class SnapshotAttemptTests(TestCase):
         self.assertEqual([s["reason"] for s in rec.attempts],
                          [AttemptReason.ASK_ANSWER, AttemptReason.REDO_REJECT])
         self.assertEqual(rec.attempt, 3)
+
+
+class RoundsJsonTests(TestCase):
+    """rounds_json：把主行 + attempts 重建为有序轮次（消息流逐轮铺气泡）。"""
+
+    def _record(self, **kw):
+        return NodeRuntimeRecord(
+            execution_id=kw.get("execution_id"),
+            node_key="n_1",
+            attempt=kw.get("attempt", 1),
+            status=kw.get("status", NodeRuntimeRecord.Status.SUCCESS),
+            result=kw.get("result", {"output": "第一轮产出"}),
+            trace=kw.get("trace", [{"k": "gen", "text": "第一轮"}]),
+            attempts=kw.get("attempts", []),
+        )
+
+    def test_single_round_no_attempts(self):
+        rec = self._record()
+        rounds = rounds_json(rec)
+        self.assertEqual(len(rounds), 1)
+        r = rounds[0]
+        self.assertEqual(r["attempt"], 1)
+        self.assertEqual(r["reason"], "initial")
+        self.assertIsNone(r["trigger"])
+        self.assertEqual(r["output"], "第一轮产出")
+        self.assertEqual(r["trace"], [{"k": "gen", "text": "第一轮"}])
+        self.assertIsNone(r["finishedAt"])
+
+    def test_multi_round_reconstructs_order_and_reasons(self):
+        rec = self._record()
+        # 第 1 轮跑完，被驳回重跑（reason 归第 2 轮）
+        snapshot_attempt(rec, reason=AttemptReason.REDO_REJECT, trigger="驳回1")
+        rec.result = {"output": "第二轮产出"}
+        rec.trace = [{"k": "gen", "text": "第二轮"}]
+        rec.status = NodeRuntimeRecord.Status.SUCCESS
+        # 第 2 轮跑完，被驳回重跑（reason 归第 3 轮）
+        snapshot_attempt(rec, reason=AttemptReason.REDO_REJECT, trigger="驳回2")
+        rec.result = {"output": "第三轮产出"}
+        rec.trace = [{"k": "gen", "text": "第三轮"}]
+        rec.status = NodeRuntimeRecord.Status.SUCCESS
+
+        rounds = rounds_json(rec)
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual([r["attempt"] for r in rounds], [1, 2, 3])
+        # 每轮 reason = 因何开始：第 1 轮 initial，第 2/3 轮来自上一轮快照
+        self.assertEqual([r["reason"] for r in rounds],
+                         ["initial", AttemptReason.REDO_REJECT, AttemptReason.REDO_REJECT])
+        self.assertEqual([r["trigger"] for r in rounds], [None, "驳回1", "驳回2"])
+        # 每轮独立 trace/output
+        self.assertEqual(rounds[0]["output"], "第一轮产出")
+        self.assertEqual(rounds[1]["output"], "第二轮产出")
+        self.assertEqual(rounds[2]["output"], "第三轮产出")
+        self.assertEqual(rounds[1]["trace"], [{"k": "gen", "text": "第二轮"}])
+        self.assertEqual(rounds[2]["trace"], [{"k": "gen", "text": "第三轮"}])
+        # 历史轮有 finishedAt，当前轮无
+        self.assertIsNotNone(rounds[0]["finishedAt"])
+        self.assertIsNotNone(rounds[1]["finishedAt"])
+        self.assertIsNone(rounds[2]["finishedAt"])
 
 
 class CommentReadMarkTests(TestCase):

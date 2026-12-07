@@ -58,6 +58,53 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
     return new_attempt
 
 
+def rounds_json(record) -> list[dict]:
+    """把节点记录重建成有序轮次（12-07 执行看板消息流 · 阶段 3）。
+
+    attempts 存「历史轮」快照（snapshot_attempt 追加），主行存「当前轮」。
+    重建规则：
+    - 第 1..N-1 轮 = attempts[0..N-2]（历史轮，各带独立 trace/output）
+    - 第 N 轮（当前轮）= 主行 trace + result
+    - 每轮 reason/trigger 表示「这一轮因何开始」：
+      · 第 1 轮 reason = initial（首次运行）
+      · 第 N(>1) 轮 reason = attempts[N-2].reason（上一轮快照时记录的重跑原因），
+        trigger 同理——snapshot_attempt 把「当前轮为何被重跑」写进快照，
+        它正是「下一轮为何开始」。
+    """
+    snaps = list(record.attempts or [])
+    rounds = []
+    for i, s in enumerate(snaps):
+        reason = snaps[i - 1].get("reason") if i > 0 else "initial"
+        trigger = (snaps[i - 1].get("trigger") or None) if i > 0 else None
+        rounds.append({
+            "attempt": s.get("attempt") or (i + 1),
+            "reason": reason,
+            "trigger": trigger,
+            "status": s.get("status"),
+            "output": (s.get("output") or "")[:4000],
+            "trace": s.get("trace") or [],
+            "finishedAt": s.get("finished_at"),
+        })
+    # 当前轮（主行）：最后一轮，reason 来自最后一条快照（无快照 = 从未重跑）
+    current_reason = snaps[-1].get("reason") if snaps else "initial"
+    current_trigger = (snaps[-1].get("trigger") or None) if snaps else None
+    raw_result = record.result or {}
+    normalized = raw_result.get("error_normalized") or {}
+    error_code = normalized.get("code") if isinstance(normalized, dict) else None
+    output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
+    rounds.append({
+        "attempt": record.attempt or 1,
+        "reason": current_reason,
+        "trigger": current_trigger,
+        "status": record.status,
+        "output": output[:4000],
+        "errorCode": error_code,
+        "trace": record.trace or [],
+        "finishedAt": None,
+    })
+    return rounds
+
+
 class NodeRuntimeRecord(models.Model):
     """单节点执行记录（run_ref + node_key 唯一；状态含 skipped 条件剪枝）。"""
 
