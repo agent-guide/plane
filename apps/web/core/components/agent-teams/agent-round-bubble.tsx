@@ -178,7 +178,12 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
           )}
         </div>
         {/* 内联过程流：工具行/思考折叠/叙述正文 */}
-        <AgentTurnStream trace={round.trace} isCurrent={isCurrentRound} nowTick={nowTick} />
+        <AgentTurnStream
+          trace={round.trace}
+          isCurrent={isCurrentRound}
+          nowTick={nowTick}
+          showGen={isCurrentRound || !body}
+        />
         {/* 结论正文（失败=人话错误文案 + 配置类失败给团队页引导） */}
         {failed ? (
           <div className="mt-1 min-w-0">

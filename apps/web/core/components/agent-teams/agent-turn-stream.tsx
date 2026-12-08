@@ -82,10 +82,13 @@ interface AgentTurnStreamProps {
   isCurrent: boolean;
   /** 父组件秒级心跳（进行中时每秒刷新一次）。 */
   nowTick: number;
+  /** 是否渲染 gen 叙述正文段（正文有 round.output 时交由其 Markdown 渲染，
+      此处传 false 避免同源重复；流式态/求助空产出轮传 true）。 */
+  showGen?: boolean;
 }
 
 /** 气泡内内联过程流：gen=正文段、think=💭 折叠、tool=常显工具行。 */
-export const AgentTurnStream = ({ trace, isCurrent, nowTick }: AgentTurnStreamProps) => {
+export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: AgentTurnStreamProps) => {
   const { t } = useTranslation();
   // 各工具行详情展开（sg.key = `${kind}:${name}:${startMs}`，跨实例唯一）
   const [expandedTexts, setExpandedTexts] = useState<Set<string>>(new Set());
@@ -269,6 +272,11 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick }: AgentTurnStreamPr
       const text = (sg.text || "").trim();
       if (sg.kind === "gen") {
         if (!text) return null;
+        // gen 叙述与 round.output 同源（worker 把最终 reply 同时写进 trace gen
+        // 段与 result.output）——有 output 时正文交给 round.output 的 Markdown
+        // 渲染（表格不再裸 |），gen 只在「流式态（当前轮）或本轮无 output（求助
+        // 轮空产出）」时作为正文显示。
+        if (!showGen) return null;
         return (
           <div key={sg.key} className="text-body-xs-regular leading-5 whitespace-pre-wrap text-secondary">
             {text}
