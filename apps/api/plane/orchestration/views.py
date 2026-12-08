@@ -1559,8 +1559,11 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                 # 已作答时 reason=所选选项文案（叙事流状态位显示它而非裸枚举）
                 "output": (a.reason if a.result != "pending" else None),
                 # in-turn 求助（request_human_input）vs 人工确认节点（§4.2/§4.3
-                # 两类审批区分）：前端据此渲染「答复了 XX」还是「通过/驳回」
+                # 两类审批区分）：前端据此渲染「答复了 XX」还是「通过/驳回」。
+                # 12-08 补：on_agent_ask 建的审批未标 in_turn，改按节点类型判
+                # agentAsk（AI/条件节点上的审批=agent 发起求助）——语义更准。
                 "inTurn": a.in_turn,
+                "agentAsk": (definition_nodes.get(a.node_ref) or {}).get("type") in ("ai", "condition"),
                 "attachments": answer_attachments,
             })
         if execution.business_status in TERMINAL_STATUSES and execution.completed_at:

@@ -71,7 +71,9 @@ function foldRounds(rounds: NonNullable<OrchestrationTimelineEvent["rounds"]>): 
   let humanIndex = 0;
   for (let i = 0; i < rounds.length; i++) {
     const next = rounds[i + 1];
-    if (rounds[i].status === "failed" && next && next.reason === "failure_retry") {
+    // retrying = 失败但重试额度未尽（11-24 状态机中间态）——同为机器内部失败
+    const failedLike = rounds[i].status === "failed" || rounds[i].status === "retrying";
+    if (failedLike && next && next.reason === "failure_retry") {
       pending += 1; // 本轮失败被自动重试，折叠进下一轮
       continue;
     }
@@ -279,9 +281,12 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
           continue; // 待审批卡按 pendingApproval 单独提升渲染（见下）
         }
         // 已作答审批 = 协作流里人的消息（§4.2 三类区分）：
-        // in-turn 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）
+        // 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）。
+        // 12-08：按节点类型判 agentAsk——on_agent_ask 建的审批未标 in_turn，
+        // 原 inTurn 判据失真（求助答复被显示成「已确认」）
         const askNodeName = event.nodeName || event.nodeKey || "";
-        if (event.inTurn) {
+        const agentAsk = event.agentAsk ?? event.inTurn ?? false;
+        if (agentAsk) {
           items.push({
             key: event.id,
             ts,
@@ -329,13 +334,16 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
       const folded = foldRounds(rounds);
       folded.forEach(({ round, autoRetries, humanIndex }, index) => {
         const isLatest = index === folded.length - 1;
-        // 轮次定位到「开始时刻」（trace 首条时间戳）：in-turn 答复发生在轮中，
-        // 若按完成时刻（updated_at）定位，答复会排在轮次之前（先答后问）
+        // 轮次定位回退链：开始时刻（trace 首条）→ 结束时刻（finishedAt）→ 节点事件。
+        // in-turn 答复发生在轮中，若按完成时刻定位会先答后问；而 trace 缺失的轮
+        // （失败重试轮不记 trace）只有 finishedAt，回退到节点事件又必然错位
+        const finishedMs = round.finishedAt ? new Date(round.finishedAt).getTime() : null;
         const startMs = round.trace?.[0]?.t;
-        const at = startMs ? new Date(startMs).toISOString() : event.createdAt;
+        const positionedMs = startMs ?? finishedMs ?? new Date(event.createdAt).getTime();
+        const at = startMs ? new Date(startMs).toISOString() : (round.finishedAt ?? event.createdAt);
         items.push({
           key: `${event.id}:${round.attempt}`,
-          ts: startMs ?? new Date(event.createdAt).getTime(),
+          ts: positionedMs,
           prio: 2,
           node: (
             <AgentRoundBubble
