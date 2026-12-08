@@ -315,7 +315,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         // 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）。
         // 12-08：按节点类型判 agentAsk——on_agent_ask 建的审批未标 in_turn，
         // 原 inTurn 判据失真（求助答复被显示成「已确认」）
-        const askNodeName = event.nodeName || event.nodeKey || "";
+        // 「答复了 XX」的 XX = 发起求助的员工名（memberName），非节点名（§10.2）
+        const askNodeName = event.memberName || event.nodeName || event.nodeKey || "";
         const agentAsk = event.agentAsk ?? event.inTurn ?? false;
         // 右=我作答的决策，左=他人作答（ answered_by 判「我 vs 他人」，§10.2）
         const mine = !!event.answeredById && event.answeredById === currentUser?.id;

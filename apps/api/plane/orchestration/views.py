@@ -1555,7 +1555,10 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             events.append({
                 "id": f"approval:{a.id}:{a.result}", "kind": "approval",
                 "status": a.result, "nodeKey": a.node_ref,
-                "nodeName": node_names.get(a.node_ref, a.node_ref), "memberName": None,
+                "nodeName": node_names.get(a.node_ref, a.node_ref),
+                # 发起求助的「员工名」（AI 节点上的审批=该节点 agent 发起，§10.2
+                # 用 agent 显示名而非节点名）；人工节点审批此值为 None
+                "memberName": _node_member_name(a.node_ref),
                 "createdAt": (a.answered_at or a.created_at).isoformat(),
                 # 已作答时 reason=所选选项文案（叙事流状态位显示它而非裸枚举）
                 "output": (a.reason if a.result != "pending" else None),
