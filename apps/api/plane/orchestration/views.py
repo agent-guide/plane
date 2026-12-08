@@ -1008,7 +1008,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         approval.result = decision
         approval.reason = request.data.get("reason", "")
         approval.answered_at = timezone.now()
-        approval.save(update_fields=["result", "reason", "answered_at"])
+        approval.answered_by = request.user
+        approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
         from . import execution as execution_svc
         # agent 求助单（AI 节点发起，能力化人工介入）：答复 = 补充资料 →
         # 同节点重跑（attempt+1，prompt 注入答复）；拒绝 = 终止执行。
@@ -1564,6 +1565,12 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                 # agentAsk（AI/条件节点上的审批=agent 发起求助）——语义更准。
                 "inTurn": a.in_turn,
                 "agentAsk": (definition_nodes.get(a.node_ref) or {}).get("type") in ("ai", "condition"),
+                # 实际作答人显示名（12-08：决策气泡显成员名/判「我 vs 他人」）
+                "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
+                "answeredByName": (
+                    getattr(a.answered_by, "display_name", None)
+                    or getattr(a.answered_by, "email", None)
+                ) if a.answered_by_id else None,
                 "attachments": answer_attachments,
             })
         if execution.business_status in TERMINAL_STATUSES and execution.completed_at:

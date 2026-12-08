@@ -115,26 +115,29 @@ function MarkerRow({ tone, children }: { tone?: "danger"; children: React.ReactN
   );
 }
 
-/** 人气泡（右对齐，复用共享 ChatBubble——设计稿人的消息形态）：
-    决策/答复/驳回渲染在此形态（tone 区分驳回红标，仅文字红不换底）；
-    评论因复用 CommentCard 全能力保持卡片形。label=动作标注（「答复了 XX」/
-    「已确认」/「已驳回」），body=答复/理由正文。 */
+/** 人气泡（复用共享 ChatBubble——人的消息形态）：自己的消息右对齐（sage 底）、
+    他人的左对齐（侧由调用方按 answered_by/actor 判定）。meta 两行＝
+    成员名·时间（右）+ 动作标注；body=答复/理由正文；答复附件挂下载。 */
 function HumanBubble({
   label,
   body,
   at,
   tone,
+  member,
   attachments,
   workspaceSlug,
   projectId,
+  mine = true,
 }: {
   label: React.ReactNode;
   body: string;
   at: string;
   tone?: "danger";
+  member?: string | null;
   attachments?: Array<{ id: string; name: string }>;
   workspaceSlug: string;
   projectId: string;
+  mine?: boolean;
 }) {
   const timeText = (() => {
     const ts = new Date(at).getTime();
@@ -142,15 +145,16 @@ function HumanBubble({
   })();
   const danger = tone === "danger";
   return (
-    <div className="mt-3 max-w-[72%] self-end">
-      <ChatBubble side="user">
+    <div className={mine ? "mt-3 max-w-[72%] self-end" : "mt-3 max-w-[min(85%,72ch)] self-start"}>
+      <ChatBubble side={mine ? "user" : "agent"}>
         <div
-          className={`mb-0.5 flex items-center gap-2 text-caption-sm-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}
+          className={`mb-0.5 flex items-baseline gap-2 text-caption-sm-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}
         >
-          <span className="font-semibold">{label}</span>
-          {timeText && <span className="tabular-nums">{timeText}</span>}
+          {member && <span className="font-semibold text-secondary">{member}</span>}
+          {timeText && <span className="ml-auto flex-shrink-0 tabular-nums">{timeText}</span>}
         </div>
-        {body && <div className={`break-all ${danger ? "text-danger-primary" : "text-primary"}`}>{body}</div>}
+        <div className={danger ? "text-danger-primary" : "text-tertiary"}>{label}</div>
+        {body && <div className={`mt-0.5 break-all ${danger ? "text-danger-primary" : "text-primary"}`}>{body}</div>}
         {attachments?.length ? (
           <div className="mt-1 flex flex-wrap gap-1.5">
             {attachments.map((a) => (
@@ -286,6 +290,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         // 原 inTurn 判据失真（求助答复被显示成「已确认」）
         const askNodeName = event.nodeName || event.nodeKey || "";
         const agentAsk = event.agentAsk ?? event.inTurn ?? false;
+        // 右=我作答的决策，左=他人作答（ answered_by 判「我 vs 他人」，§10.2）
+        const mine = !!event.answeredById && event.answeredById === currentUser?.id;
         if (agentAsk) {
           items.push({
             key: event.id,
@@ -294,6 +300,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             node: (
               <HumanBubble
                 at={event.createdAt}
+                mine={mine}
+                member={event.answeredByName}
                 label={t("agent_teams_decision_answered", { name: askNodeName })}
                 body={event.output ?? ""}
                 attachments={event.attachments}
@@ -311,6 +319,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             node: (
               <HumanBubble
                 at={event.createdAt}
+                mine={mine}
+                member={event.answeredByName}
                 tone={rejected ? "danger" : undefined}
                 label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
                 body={event.output ?? ""}

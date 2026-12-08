@@ -238,6 +238,9 @@ class HumanRedoTests(HumanRedoTestBase):
         # 12-08 单一真值：答复不再投影成评论（拍板备注落节点 output 供下游）
         self.assertFalse(IssueComment.objects.filter(
             issue=ex.issue, actor=self.owner, comment_stripped__contains="gross 480").exists())
+        # 作答人落事实源（决策气泡显成员名/判「我 vs 他人」）
+        approval.refresh_from_db()
+        self.assertEqual(approval.answered_by, self.owner)
 
     def test_start_human_waits_while_upstream_running(self):
         """驳回重做期间 sensor 重打 start：上游在跑不重建审批，确认节点回 PENDING。"""

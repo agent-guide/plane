@@ -589,6 +589,9 @@ export interface OrchestrationTimelineEvent {
   /** agent 发起求助的审批（AI/条件节点上创建，§4.2）——展示层判
    * 「答复了 XX」vs「已确认/已驳回」用它（审批创建未标 in_turn）。 */
   agentAsk?: boolean;
+  /** 实际作答人 id/显示名（12-08 answered_by：决策气泡显成员名、判「我 vs 他人」）。 */
+  answeredById?: string | null;
+  answeredByName?: string | null;
   /** 节点类型（definition 快照：ai / human_approval / condition…）。
    * 消息流只对 ai 节点铺 agent 气泡；人工节点由审批卡+决策承载。 */
   nodeType?: string | null;

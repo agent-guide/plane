@@ -247,6 +247,12 @@ class BusinessApproval(OrchestrationBaseModel):
     result = models.CharField(max_length=16, choices=Result.choices, default=Result.PENDING)
     reason = models.TextField(blank=True, default="")
     answered_at = models.DateTimeField(null=True, blank=True)
+    # 实际作答人（12-08 单一真值：答复不再投影评论，答者身份落到事实源——
+    # 消息流决策气泡显成员名/判「我 vs 他人」靠它。assignee 是目标审批人，
+    # 未指派时任何人可答，二者不同）
+    answered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        related_name="business_approvals_answered", null=True, blank=True)
     # 答复附件挂载（C7，2026-11-15）：作答前随传随挂到审批——刷新不丢，
     # 作答时与请求附件合并；未认领（没挂上评论）的由作答/终态路径回收。
     attachment_ids = models.JSONField(default=list, blank=True)
