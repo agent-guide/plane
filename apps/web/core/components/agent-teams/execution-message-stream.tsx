@@ -321,6 +321,10 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         // 右=我作答的决策，左=他人作答（ answered_by 判「我 vs 他人」，§10.2）
         const mine = !!event.answeredById && event.answeredById === currentUser?.id;
         if (agentAsk) {
+          // agent 求助的 rejected = 终止执行（取消），不是「答复」也不是「驳回重做」
+          // ——由终态印记「执行已取消」承载，这里不渲染成「答复了/驳回」气泡
+          //（否则取消被显示成答复、且无作答人）
+          if (event.status !== "approved") continue;
           items.push({
             key: event.id,
             ts,
