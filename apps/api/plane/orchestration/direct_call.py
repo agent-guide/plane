@@ -88,6 +88,7 @@ class DirectConnection:
     base_url: str      # 网关数据面地址（含协议）
     route_path: str    # agent 路由前缀
     binding_id: str    # 外部访问绑定（VK 领取用）
+    application_id: str      # 应用 id（自助签发 members/applications/{appId} 路径用）
     expires_at: float  # 情报有效期（monotonic 不可靠跨进程，存 wall epoch）
 
 
@@ -103,18 +104,22 @@ def invalidate_connection_cache(workspace_key: str | None = None) -> None:
             _CONN_CACHE.pop(workspace_key, None)
 
 
-def connection_info(conn, deployment_id: str, *, workspace_key: str = "") -> DirectConnection:
+def connection_info(conn, deployment_id: str, *, workspace_key: str = "", force: bool = False) -> DirectConnection:
     """直连情报（GET consumer/deployments/{id}/connection，4 分钟进程内缓存）。
 
     契约原因映射：not_authorized→绑定失效；deployment_not_ready→可重试；
     key_unavailable→密钥不可用（均设计文档 §六）。
+
+    force=True：绕过缓存强制重取——撤销/删除要拿最新 configurationVersion，
+    吃缓存会撞版本冲突（12-08 凭据自助）。
     """
     key = f"{workspace_key}:{deployment_id}"
     now = time.time()
-    with _CONN_LOCK:
-        hit = _CONN_CACHE.get(key)
-        if hit and now - hit[0] < CONNECTION_CACHE_TTL:
-            return hit[1]
+    if not force:
+        with _CONN_LOCK:
+            hit = _CONN_CACHE.get(key)
+            if hit and now - hit[0] < CONNECTION_CACHE_TTL:
+                return hit[1]
 
     url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
            f"/consumer/deployments/{deployment_id}/connection")
@@ -130,12 +135,13 @@ def connection_info(conn, deployment_id: str, *, workspace_key: str = "") -> Dir
     base_url = str(payload.get("baseUrl") or "").rstrip("/")
     route_path = str(payload.get("routePath") or "")
     binding_id = str(payload.get("bindingId") or "")
+    application_id = str(payload.get("applicationId") or "")
     if not (base_url.startswith("http://") or base_url.startswith("https://")) or not route_path or not binding_id:
         # 契约漂移 fail-loud：响应形状与 ExternalConnection DTO 不符
         raise DirectCallError("connection_contract_mismatch",
                               f"connection payload missing baseUrl/routePath/bindingId: {str(payload)[:200]}")
     info = DirectConnection(base_url=base_url, route_path=route_path, binding_id=binding_id,
-                            expires_at=now + CONNECTION_CACHE_TTL)
+                            application_id=application_id, expires_at=now + CONNECTION_CACHE_TTL)
     with _CONN_LOCK:
         _CONN_CACHE[key] = (now, info)
     return info
@@ -314,6 +320,15 @@ def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: st
             return decrypt_data(row.bearer_encrypted)
         except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
             logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
+
+    # 自助签发（12-08 凭据自助）：新实例（无历史凭证）→ 先自助签发再领取。
+    # 幂等：deterministic request_key（同 deployment 重放同一次签发）。
+    if not binding_id and not row and conn.application_id:
+        from .credential_lifecycle import issue_credential
+        expires_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30 * 86400))
+        new_binding = issue_credential(conn, conn.application_id, deployment_id,
+                                       expires_at, f"issue:{deployment_id}")
+        binding_id = str(new_binding.get("id") or "")
 
     # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径；首次使用
     # （无 bindingId）必须走按部署领取——这是 v30 才有的唯一首跑通路。

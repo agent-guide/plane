@@ -52,6 +52,10 @@ class WorkspaceOrchestrationBinding(OrchestrationBaseModel):
                                      related_name="orchestration_binding")
     tenant_id = models.CharField(max_length=64, default="")
     token_encrypted = models.TextField(help_text="应用凭据（Fernet 加密，只写不读）", default="")
+    # 应用 id（12-08 凭据自助）：自助签发走 members/applications/{appId} 路径，
+    # 需知道应用 id——与 tenant_id/token 一起在创建时填写（application_id 稳定
+    # 不敏感，明文存即可，与 token 的 Fernet 加密不同）。
+    application_id = models.CharField(max_length=128, default="")
     token_expires_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                    null=True, related_name="orchestration_bindings")

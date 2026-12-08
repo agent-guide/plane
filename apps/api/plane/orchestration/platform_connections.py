@@ -25,6 +25,7 @@ class TenantConnection:
     base_url: str
     tenant_id: str
     token: str
+    application_id: str = ""  # 自助签发用（12-08）
 
 
 _MISSING_HINT = (
@@ -86,7 +87,8 @@ def resolve_connection(workspace_id: str | None) -> TenantConnection:
             f"（tenant_id/token 缺失）——请检查绑定数据或重跑回填命令")
     conn = TenantConnection(base_url=_base_url(),
                             tenant_id=binding.tenant_id,
-                            token=_decrypted_token(binding))
+                            token=_decrypted_token(binding),
+                            application_id=binding.application_id)
     with _CACHE_LOCK:
         _CACHE[key] = (now, conn)
     return conn

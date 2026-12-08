@@ -51,6 +51,16 @@ class ResolutionTests(TestCase):
         binding = self._bind(token="secret-token")
         self.assertNotIn("secret-token", binding.token_encrypted)
 
+    def test_bound_workspace_resolves_application_id(self):
+        """12-08 凭据自助：application_id 随绑定落库、resolve_connection 透出。"""
+        binding = self._bind(tenant="orch-prod", token="secret-token")
+        binding.application_id = "app-123"
+        binding.save()
+        pc.invalidate_cache()
+        with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
+            conn = pc.resolve_connection(str(self.ws.id))
+        self.assertEqual(conn.application_id, "app-123")
+
     def test_cache_invalidated_on_rotation(self):
         self._bind(token="old")
         with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
@@ -93,6 +103,16 @@ class BindingEndpointTests(TestCase):
         with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
             conn = pc.resolve_connection(str(self.ws.id))
         self.assertEqual(conn.token, "t2")
+
+    def test_create_and_rotate_stores_application_id(self):
+        """12-08 凭据自助：绑定创建/轮换都收 applicationId 落库。"""
+        r1 = self._put({"tenantId": "orch-a", "token": "t1", "applicationId": "app-1"})
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(WorkspaceOrchestrationBinding.objects.get(workspace=self.ws).application_id, "app-1")
+        # 轮换时更新 application_id
+        r2 = self._put({"tenantId": "orch-a", "token": "t2", "applicationId": "app-2"})
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(WorkspaceOrchestrationBinding.objects.get(workspace=self.ws).application_id, "app-2")
 
     def test_rebind_different_tenant_allowed_without_teams(self):
         """改绑逃生口（12-06）：无团队时可换租户——绑错租户的工作区可自救。"""
@@ -172,3 +192,27 @@ class BackfillCommandTests(TestCase):
         self.assertEqual(binding.tenant_id, "orch-legacy")
         with mock.patch.dict(os.environ, {"AGWMNGR_BASE_URL": "http://x:3300"}, clear=False):
             self.assertEqual(pc.resolve_connection(str(ws.id)).token, "legacy-token")
+
+    def test_backfill_application_id_for_existing_bindings(self):
+        """12-08 凭据自助：回填已有绑定但 application_id 空的（历史补齐），幂等非空跳过。"""
+        from django.contrib.auth import get_user_model
+        from django.core.management import call_command
+        from plane.db.models.workspace import Workspace
+        user = get_user_model().objects.create_user(email="bf2@test.io", username="bf2")
+        ws = Workspace.objects.create(name="bfws2", slug="bfws2-orch", owner=user)
+        # 模拟历史数据：绑定已存在但 application_id 空
+        binding = WorkspaceOrchestrationBinding(workspace=ws, tenant_id="orch-legacy", created_by=user)
+        pc.write_binding_token(binding, "legacy-token")
+        binding.save()
+        self.assertEqual(binding.application_id, "")
+        env = {"AGWMNGR_TENANT_ID": "orch-legacy", "AGWMNGR_TENANT_TOKEN": "legacy-token",
+               "AGWMNGR_APPLICATION_ID": "app-legacy"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            call_command("backfill_workspace_bindings")
+        binding.refresh_from_db()
+        self.assertEqual(binding.application_id, "app-legacy")
+        # 幂等：再跑不改非空（不被覆盖）
+        with mock.patch.dict(os.environ, {**env, "AGWMNGR_APPLICATION_ID": "app-other"}, clear=False):
+            call_command("backfill_workspace_bindings")
+        binding.refresh_from_db()
+        self.assertEqual(binding.application_id, "app-legacy")

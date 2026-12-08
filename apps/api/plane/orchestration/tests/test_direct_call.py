@@ -25,7 +25,7 @@ from plane.orchestration.platform_connections import TenantConnection
 
 CONN = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token")
 INFO = direct_call.DirectConnection(base_url="http://gw", route_path="/agents/a1",
-                                    binding_id="b1", expires_at=0.0)
+                                    binding_id="b1", application_id="app1", expires_at=0.0)
 
 
 def _http_error(code: int, body: dict | str = ""):
@@ -167,6 +167,36 @@ class ClaimCredentialTests(TestCase):
                 claim_credential(CONN, str(self.workspace.id), "d10")
         self.assertEqual(ctx.exception.code, "gateway_credential_pending")
         self.assertIn("v30", ctx.exception.message)
+
+    def test_self_issue_for_new_deployment(self):
+        """12-08 凭据自助：新实例（无历史凭证）且绑定有 application_id →
+        自助签发（issue_credential）→ 领取，签发返回的 binding id 用于 claim。"""
+        from plane.orchestration.models import DirectCallCredential
+        conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token",
+                                application_id="app1")
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
+             mock.patch("plane.orchestration.credential_lifecycle.issue_credential",
+                        return_value={"id": "new-binding-1"}) as mock_issue:
+            bearer = claim_credential(conn, str(self.workspace.id), "d20")
+        self.assertEqual(bearer, "vk-1")
+        # 自助签发被调用：conn + application_id + deployment_id + 幂等 request_key
+        mock_issue.assert_called_once()
+        args = mock_issue.call_args.args
+        self.assertEqual(args[0], conn)
+        self.assertEqual(args[1], "app1")
+        self.assertEqual(args[2], "d20")
+        self.assertEqual(args[4], "issue:d20")  # deterministic request_key（幂等）
+        # 领取后落库 binding_id = 签发返回的 binding id
+        row = DirectCallCredential.objects.get(workspace_id=self.workspace.id, deployment_id="d20")
+        self.assertEqual(row.binding_id, "new-binding-1")
+
+    def test_no_self_issue_without_application_id(self):
+        """application_id 缺失时不自助签发，走原按部署领取路径（向后兼容）。"""
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
+             mock.patch("plane.orchestration.credential_lifecycle.issue_credential") as mock_issue:
+            bearer = claim_credential(CONN, str(self.workspace.id), "d21")  # CONN.application_id == ""
+        self.assertEqual(bearer, "vk-1")
+        mock_issue.assert_not_called()  # 空 application_id → 不签发
 
 
 class BindingErrorMappingTests(TestCase):

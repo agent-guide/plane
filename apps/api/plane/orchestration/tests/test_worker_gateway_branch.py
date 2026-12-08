@@ -52,7 +52,7 @@ class _MockSSE:
 
 
 _CONN = dc.DirectConnection(base_url="http://gw", route_path="/agents/a1",
-                            binding_id="b1", expires_at=0.0)
+                            binding_id="b1", application_id="app1", expires_at=0.0)
 
 _SETUP = {
     "plane.orchestration.direct_call.call_mode": "gateway",

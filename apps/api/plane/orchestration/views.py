@@ -480,6 +480,7 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
             return Response({"error": "workspace not found"}, status=404)
         tenant_id = str(request.data.get("tenantId") or "").strip()
         token = str(request.data.get("token") or "").strip()
+        application_id = str(request.data.get("applicationId") or "").strip()
         if not tenant_id or not token:
             return Response(error_payload("binding_fields_required"), status=400)
         expires_raw = str(request.data.get("tokenExpiresAt") or "").strip() or None
@@ -497,13 +498,16 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
             # 同租户：凭据轮换豁免；改绑（无团队逃生口）：连租户一起换
             binding.tenant_id = tenant_id
             write_binding_token(binding, token)
+            if application_id:
+                binding.application_id = application_id
             if expires_raw:
                 from django.utils.dateparse import parse_datetime
                 parsed = parse_datetime(expires_raw)
                 if parsed is None:
                     return Response(error_payload("binding_bad_expiry"), status=400)
                 binding.token_expires_at = parsed
-            binding.save(update_fields=["tenant_id", "token_encrypted", "token_expires_at", "updated_at"])
+            binding.save(update_fields=["tenant_id", "token_encrypted", "application_id",
+                                        "token_expires_at", "updated_at"])
             invalidate_cache(str(ws.id))
             return Response({"tenantId": tenant_id, "rotated": True})
         if AgentTeam.objects.filter(workspace=ws).exists():
@@ -513,7 +517,8 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
         if expires_raw and parsed is None:
             return Response(error_payload("binding_bad_expiry"), status=400)
         binding = WorkspaceOrchestrationBinding(
-            workspace=ws, tenant_id=tenant_id, token_expires_at=parsed, created_by=request.user)
+            workspace=ws, tenant_id=tenant_id, application_id=application_id,
+            token_expires_at=parsed, created_by=request.user)
         write_binding_token(binding, token)
         binding.save()
         invalidate_cache(str(ws.id))

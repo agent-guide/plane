@@ -30,6 +30,7 @@ class Command(BaseCommand):
         dry_run = options["dry_run"]
         tenant = os.environ.get("AGWMNGR_TENANT_ID", "").strip()
         token = os.environ.get("AGWMNGR_TENANT_TOKEN", "").strip()
+        application_id = os.environ.get("AGWMNGR_APPLICATION_ID", "").strip()
         if not tenant or not token:
             self.stderr.write("env 缺 AGWMNGR_TENANT_ID/AGWMNGR_TENANT_TOKEN——无法回填")
             raise SystemExit(1)
@@ -45,14 +46,27 @@ class Command(BaseCommand):
                 created += 1
                 continue
             binding = WorkspaceOrchestrationBinding(
-                workspace=ws, tenant_id=tenant, created_by=None)
+                workspace=ws, tenant_id=tenant, application_id=application_id, created_by=None)
             write_binding_token(binding, token)
             binding.save()
             self.stdout.write(f"已为 {ws.slug} 绑定租户 {tenant}")
             created += 1
+
+        # 12-08 凭据自助：已有绑定但 application_id 空的，回填 application_id
+        # （新增字段的历史补齐；幂等——非空跳过）
+        backfilled = 0
+        if application_id:
+            for b in WorkspaceOrchestrationBinding.objects.filter(application_id="").iterator():
+                if dry_run:
+                    self.stdout.write(f"[dry-run] 将回填 {b.workspace.slug} 的 application_id")
+                else:
+                    b.application_id = application_id
+                    b.save(update_fields=["application_id", "updated_at"])
+                backfilled += 1
+
         invalidate_cache()
         # dry-run 只计数不落库——跳过数以执行前的既有绑定数为准（曾按
         # 「库内总数−新建数」倒算，dry-run 时得出负数）
         self.stdout.write(self.style.SUCCESS(
-            f"完成：新建绑定 {created}{'（dry-run 未落库）' if dry_run else ''}"
-            f"，已有绑定跳过 {existing_before}"))
+            f"完成：新建绑定 {created}、回填 application_id {backfilled}"
+            f"{'（dry-run 未落库）' if dry_run else ''}，已有绑定跳过 {existing_before}"))
