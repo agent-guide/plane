@@ -517,14 +517,16 @@ def _issue_tool_grant(execution_id: str, node_key: str) -> str:
 def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
     """平台工具纪律段（11-25 终态）：求助/查补料走结构化工具。
 
-    对标 Claude AskUserQuestion（工具求助）——过渡期 NEED_INPUT 文本协议
-    并存兜底（员工未获平台工具集时），工具路径稳定后退役。
+    对标 Claude AskUserQuestion（工具求助）。12-08 收紧：工具已稳定可用，
+    NEED_INPUT 文本协议降为「仅工具调用报错」的兜底——模型此前把文本兜底
+    当正常手段（不调 request_human_input 直接写 NEED_INPUT），导致求助走
+    审批卡语义、confirm/choice 类型错配，故把工具调用定为强制主路径。
     """
     ticket = _issue_tool_grant(execution_id, node_key)
     return (
-        "\n\n【平台工具】本环境提供以下平台工具（已自动配置，直接调用）：\n"
+        "\n\n【平台工具】本环境提供以下平台工具（已自动配置，直接调用，**必须调用**）：\n"
         "- **request_human_input**（请求人工输入）：缺少必要数据、或遇到必须"
-        "用户拍板的矛盾（不确认就会做错）时调用，参数 question=要问什么"
+        "用户拍板的矛盾（不确认就会做错）时**必须调用本工具**，参数 question=要问什么"
         "（业务语言）、ticket=" + ticket + "。调用后会阻塞等待用户答复，"
         "答复会直接返回给你——拿到后继续完成任务，不要重新开始。\n"
         "- **request_supplements**（查补充资料）：每完成一个主要阶段调用一次，"
@@ -533,8 +535,10 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
         "- **upload_file**（上传产出文件）：生成文件（如报表/单据）供用户下载时调用，"
         "参数 ticket=" + ticket + "（同上）。上传后在回复中提及文件名即可，"
         "用户可在卡片附件区下载；上传失败时把内容以文本形式直接输出。\n"
-        "工具不可用（未列出/调用报错）时回退：求助用 NEED_INPUT 文本行，"
+        "**仅当工具调用报错时**才允许回退：求助改在回复末尾写一行 `NEED_INPUT: 你的问题`"
+        "（工具可用却用文本求助、或求助写成 confirm/choice 外的格式都属违规）；"
         "补料在产出中注明未查成——不阻断任务。")
+
 
 
 def _select_deployment(items: list, agent_definition_id: str) -> dict:
