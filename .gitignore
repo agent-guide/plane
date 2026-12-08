@@ -120,6 +120,7 @@ scripts/*
 !scripts/bootstrap-platform-tools.sh
 !scripts/bootstrap-tools.sh
 !scripts/bind-platform-tools.sh
+!scripts/deploy-bundles.sh
 !scripts/bootstrap-minio-plane.sh
 !scripts/bootstrap-plane-secrets.sh
 !scripts/bootstrap-agwmngr-tenant.sh

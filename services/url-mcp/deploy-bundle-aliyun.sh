@@ -8,9 +8,13 @@ set -euo pipefail
 
 echo "==== [1/5] 凭据与环境 ===="
 AGWMNGR="${AGWMNGR:-http://127.0.0.1:19000}"
-# 管理员账密（正式环境从 secret/env 读，此处交互输入不落盘）
-read -r -p "agwmngr 平台管理员用户名: " MGR_USER
-read -r -s -p "密码: " MGR_PASS && echo
+# 管理员账密（正式环境从 secret/env 读；统一入口注入 MGR_USER/MGR_PASS 时不再交互）
+if [ -n "${MGR_USER:-}" ] && [ -n "${MGR_PASS:-}" ]; then
+  echo "  使用注入凭据（$MGR_USER）"
+else
+  read -r -p "agwmngr 平台管理员用户名: " MGR_USER
+  read -r -s -p "密码: " MGR_PASS && echo
+fi
 TENANT="${TENANT:-orch-v2}"
 BUNDLE="${1:-/tmp/url-reader-bundle.zip}"
 [ -f "$BUNDLE" ] || { echo "✘ 找不到 bundle：$BUNDLE（先在 Mac 上构建并 scp 过来）"; exit 1; }

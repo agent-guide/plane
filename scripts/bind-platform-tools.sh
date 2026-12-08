@@ -11,8 +11,15 @@ set -euo pipefail
 AGWMNGR="${AGWMNGR:-http://127.0.0.1:3300}"
 GW_ID="${GW_ID:-agw-local}"
 TENANT="${TENANT:-orch-v2}"
-ADMIN_USER="${ADMIN_USER:-v2admin}"
-ADMIN_PASS="${ADMIN_PASS:-OrchV2Admin!}"
+# 账密：优先环境变量 MGR_USER/MGR_PASS（统一入口 deploy-bundles.sh 注入），
+# 否则交互输入——不硬编码默认账密（本地栈由 provision.sh 显式传 MGR_USER/MGR_PASS）
+if [ -n "${MGR_USER:-}" ] && [ -n "${MGR_PASS:-}" ]; then
+  ADMIN_USER="$MGR_USER"
+  ADMIN_PASS="$MGR_PASS"
+else
+  read -r -p "agwmngr 平台管理员用户名: " ADMIN_USER
+  read -r -s -p "密码: " ADMIN_PASS && echo
+fi
 api() { curl -sf -H "Authorization: Bearer $TOKEN" "$@"; }
 jsonget() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
 status() { echo "  [$1] $2"; }
