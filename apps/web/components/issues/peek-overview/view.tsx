@@ -23,7 +23,7 @@ import useKeypress from "@/hooks/use-keypress";
 import usePeekOverviewOutsideClickDetector from "@/hooks/use-peek-overview-outside-click";
 // local imports
 import type { TIssueOperations } from "../issue-detail";
-import { IssueActivity } from "../issue-detail/issue-activity";
+import { ExecutionMessageStream } from "@/core/components/agent-teams/execution-message-stream";
 import { IssueDetailWidgets } from "../issue-detail-widgets";
 import { IssuePeekOverviewError } from "./error";
 import type { TPeekModes } from "./header";
@@ -243,7 +243,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                       disabled={disabled || is_archived}
                     />
 
-                    <IssueActivity
+                    <ExecutionMessageStream
                       workspaceSlug={workspaceSlug}
                       projectId={projectId}
                       issueId={issueId}
@@ -276,7 +276,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           />
                         </div>
 
-                        <IssueActivity
+                        <ExecutionMessageStream
                           workspaceSlug={workspaceSlug}
                           projectId={projectId}
                           issueId={issueId}

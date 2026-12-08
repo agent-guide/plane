@@ -33,7 +33,8 @@ import { PeekOverviewProperties } from "../peek-overview/properties";
 import { IssueTitleInput } from "../title-input";
 import { DescriptionOverflow } from "./description-overflow";
 import { IssueDetailMetaRow } from "./detail-meta-row";
-import { IssueActivity } from "./issue-activity";
+// components
+import { ExecutionMessageStream } from "@/core/components/agent-teams/execution-message-stream";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
 import type { TIssueOperations } from "./root";
@@ -242,7 +243,14 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
         />
       )}
 
-      <IssueActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={isArchived} />
+      {/* 执行协作消息流（12-07 消息流重构）：评论 + agent 过程 + 审批合流；
+          未绑定团队的卡内部回退渲染既有 IssueActivity，行为不变 */}
+      <ExecutionMessageStream
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        issueId={issueId}
+        disabled={isArchived}
+      />
     </>
   );
 });

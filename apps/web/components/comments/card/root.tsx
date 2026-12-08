@@ -24,6 +24,10 @@ type TCommentCard = {
   enableReplies: boolean;
   disabled?: boolean;
   projectId?: string;
+  /** 气泡态（12-07 消息流合流）：评论作为消息流里的人消息气泡。 */
+  variant?: "card" | "bubble";
+  /** 当前登录用户 id（气泡态判定「自己的评论右对齐」用）。 */
+  currentUserId?: string;
 };
 
 export const CommentCard = observer(function CommentCard(props: TCommentCard) {
@@ -37,6 +41,8 @@ export const CommentCard = observer(function CommentCard(props: TCommentCard) {
     showCopyLinkOption,
     disabled = false,
     projectId,
+    variant = "card",
+    currentUserId,
   } = props;
   // states
   const [isEditing, setIsEditing] = useState(false);
@@ -61,6 +67,8 @@ export const CommentCard = observer(function CommentCard(props: TCommentCard) {
       isEditing={isEditing}
       setIsEditing={setIsEditing}
       showConnector={ends !== "bottom"}
+      variant={variant}
+      currentUserId={currentUserId}
       renderQuickActions={() => (
         <CommentQuickActions
           activityOperations={activityOperations}

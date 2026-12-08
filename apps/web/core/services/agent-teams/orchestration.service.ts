@@ -584,6 +584,13 @@ export interface OrchestrationTimelineEvent {
   /** 有序轮次（12-07 消息流）：主行 + attempts 重建，每轮独立 trace/output
    * 与 reason/trigger，供消息流逐轮铺气泡。单轮节点=长度 1。 */
   rounds?: OrchestrationRound[];
+  /** 审批事件是否 in-turn 求助（request_human_input，§4.2/§4.3 两类区分）。 */
+  inTurn?: boolean;
+  /** 节点类型（definition 快照：ai / human_approval / condition…）。
+   * 消息流只对 ai 节点铺 agent 气泡；人工节点由审批卡+决策承载。 */
+  nodeType?: string | null;
+  /** 已作答答复附件（12-08 单一真值：不再投影成评论，随审批事件出）。 */
+  attachments?: Array<{ id: string; name: string }>;
 }
 
 /** 一轮节点执行（12-07 消息流）：agent turn 的一次运行，含本轮完整过程留痕。 */
@@ -600,6 +607,8 @@ export interface OrchestrationRound {
   finishedAt: string | null;
   /** 当前轮的失败错误码（历史轮快照不存错误码）。 */
   errorCode?: AgentErrorCode | null;
+  /** 执行者显示名（§11.2 I 名字冻结：历史回放用当时名）。 */
+  memberName?: string | null;
 }
 
 /** 工作过程留痕条目：t=epoch ms；k=tool|gen；s=start|touch|end；ms=该段

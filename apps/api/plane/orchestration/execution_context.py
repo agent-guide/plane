@@ -249,8 +249,6 @@ def reclaim_approval_assets(approval, *, keep_asset_ids=()):
     """
     from plane.db.models import FileAsset
     doomed = [i for i in (approval.attachment_ids or []) if str(i) not in set(map(str, keep_asset_ids))]
-    if not doomed:
-        return
     for asset in FileAsset.objects.filter(id__in=doomed, comment__isnull=True, issue__isnull=True):
         try:
             storage_path = asset.asset.name
@@ -262,6 +260,9 @@ def reclaim_approval_assets(approval, *, keep_asset_ids=()):
                 s3.delete_object(Bucket=bucket, Key=storage_path)
         except Exception:
             continue
+    # 12-08 单一真值：attachment_ids 恒等于本次认领集（含请求直传附件），
+    # 消息流据此序列化答复附件。旧早退 `if not doomed: return` 会让请求直传
+    # 附件不落 attachment_ids、变孤儿。
     approval.attachment_ids = list(keep_asset_ids)
     approval.save(update_fields=["attachment_ids", "updated_at"])
 

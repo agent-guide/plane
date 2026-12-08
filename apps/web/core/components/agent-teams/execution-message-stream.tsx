@@ -1,0 +1,650 @@
+/**
+ * Copyright © 2026 agent-guide contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * 执行协作消息流（12-07 执行看板消息流 · 对齐设计稿
+ * execution-timeline-optimized.html + 方案 §三/§四）：
+ * 顶部状态条 banner（组名 · 已进行 · 状态徽标 · 步骤箭头导航）+ 一条时间序
+ * 对话流——agent 逐轮气泡（sage 头像 + 气泡卡，AgentRoundBubble）、人的
+ * 消息**右对齐**人气泡（决策/答复/驳回；评论复用 CommentCard 全能力）、
+ * 节点分隔线、流内审批卡（提升）、底部留言输入框。
+ * 未绑定团队的卡回退渲染既有 IssueActivity（行为不变，不建第二套评论区）。
+ */
+import { Fragment, useEffect, useMemo } from "react";
+import { observer } from "mobx-react";
+import { createPortal } from "react-dom";
+// plane imports
+import { Button } from "@makeplane/propel/components/button";
+import { E_SORT_ORDER } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
+import { EModalWidth, ModalCore } from "@/core/ui-compat";
+import { getEditorAssetDownloadSrc } from "@plane/utils";
+// icons
+import { ChevronRight, Clock } from "lucide-react";
+import Link from "next/link";
+// components
+import { CommentCard } from "@/components/comments/card/root";
+import { CommentCreate } from "@/components/comments/comment-create";
+import { AgentRunSummaryCard, isRunSummaryComment } from "@/components/agent-teams/agent-run-summary-card";
+import { AgentRoundBubble } from "@/components/agent-teams/agent-round-bubble";
+import { ApprovalInlineCard } from "@/components/agent-teams/approval-inline-card";
+import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
+import { durationText } from "@/components/agent-teams/agent-turn-stream";
+import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
+import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
+import { IssueActivity } from "@/components/issues/issue-detail/issue-activity/root";
+import { IssueActivityItem } from "@/components/issues/issue-detail/issue-activity/activity/activity-list";
+import { useWorkItemCommentOperations } from "@/components/issues/issue-detail/issue-activity/helper";
+// hooks
+import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import { useProject } from "@/hooks/store/use-project";
+import { useUser } from "@/hooks/store/user";
+// services
+import type { OrchestrationTimelineEvent } from "@/services/agent-teams/orchestration.service";
+
+type Props = {
+  workspaceSlug: string;
+  projectId: string;
+  issueId: string;
+  disabled?: boolean;
+};
+
+/** 流内一条消息：时间戳排序 + 同刻优先级（印记 < 决策/评论 < 气泡）。 */
+interface StreamEntry {
+  key: string;
+  ts: number;
+  prio: number;
+  node: React.ReactNode;
+}
+
+/** 失败自动重试折叠（§4.5）：机器内部失败不铺独立气泡——status=failed 且
+    下一轮 reason=failure_retry 的轮折叠，计数记到存活轮（「系统自动重试 N 次」）。
+    有人的重跑（ask_answer/redo_reject）照常逐轮铺气泡（对话的延续）。
+    humanIndex = 人可见轮序号（1 起，机器重试不占号）——设计稿「第3轮（自动重试1次）」。 */
+function foldRounds(rounds: NonNullable<OrchestrationTimelineEvent["rounds"]>): Array<{
+  round: NonNullable<OrchestrationTimelineEvent["rounds"]>[number];
+  autoRetries: number;
+  humanIndex: number;
+}> {
+  const out: Array<{ round: (typeof rounds)[number]; autoRetries: number; humanIndex: number }> = [];
+  let pending = 0;
+  let humanIndex = 0;
+  for (let i = 0; i < rounds.length; i++) {
+    const next = rounds[i + 1];
+    if (rounds[i].status === "failed" && next && next.reason === "failure_retry") {
+      pending += 1; // 本轮失败被自动重试，折叠进下一轮
+      continue;
+    }
+    humanIndex += 1;
+    out.push({ round: rounds[i], autoRetries: pending, humanIndex });
+    pending = 0;
+  }
+  return out;
+}
+
+/** 同一节点事件的 rounds 兜底：旧数据无 rounds 时由事件本身合成单轮。 */
+function roundsOf(event: OrchestrationTimelineEvent): NonNullable<OrchestrationTimelineEvent["rounds"]> {
+  if (event.rounds?.length) return event.rounds;
+  return [
+    {
+      attempt: event.attempt ?? 1,
+      reason: "initial",
+      trigger: null,
+      status: event.status,
+      output: event.output ?? "",
+      trace: event.trace ?? [],
+      finishedAt: null,
+    },
+  ];
+}
+
+/** 时间印记分隔线：节点切换/终态（低价值信息折叠成细线，不与消息混排）。 */
+function MarkerRow({ tone, children }: { tone?: "danger"; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 py-1.5">
+      <span className={`h-px flex-1 ${tone === "danger" ? "bg-danger-subtle" : "bg-subtle"}`} aria-hidden />
+      <span
+        className={`flex-shrink-0 text-caption-sm-regular ${tone === "danger" ? "text-danger-primary" : "text-placeholder"}`}
+      >
+        {children}
+      </span>
+      <span className={`h-px flex-1 ${tone === "danger" ? "bg-danger-subtle" : "bg-subtle"}`} aria-hidden />
+    </div>
+  );
+}
+
+/** 人气泡（右对齐，复用共享 ChatBubble——设计稿人的消息形态）：
+    决策/答复/驳回渲染在此形态（tone 区分驳回红标，仅文字红不换底）；
+    评论因复用 CommentCard 全能力保持卡片形。label=动作标注（「答复了 XX」/
+    「已确认」/「已驳回」），body=答复/理由正文。 */
+function HumanBubble({
+  label,
+  body,
+  at,
+  tone,
+  attachments,
+  workspaceSlug,
+  projectId,
+}: {
+  label: React.ReactNode;
+  body: string;
+  at: string;
+  tone?: "danger";
+  attachments?: Array<{ id: string; name: string }>;
+  workspaceSlug: string;
+  projectId: string;
+}) {
+  const timeText = (() => {
+    const ts = new Date(at).getTime();
+    return Number.isNaN(ts) ? "" : new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  })();
+  const danger = tone === "danger";
+  return (
+    <div className="mt-3 max-w-[72%] self-end">
+      <ChatBubble side="user">
+        <div
+          className={`mb-0.5 flex items-center gap-2 text-caption-sm-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}
+        >
+          <span className="font-semibold">{label}</span>
+          {timeText && <span className="tabular-nums">{timeText}</span>}
+        </div>
+        {body && <div className={`break-all ${danger ? "text-danger-primary" : "text-primary"}`}>{body}</div>}
+        {attachments?.length ? (
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {attachments.map((a) => (
+              <a
+                key={a.id}
+                href={getEditorAssetDownloadSrc({ assetId: a.id, workspaceSlug, projectId }) ?? "#"}
+                download={a.name}
+                className="rounded bg-layer-3/60 px-1.5 py-0.5 text-caption-sm-regular text-secondary transition-colors hover:bg-layer-3 hover:text-accent-primary"
+              >
+                📎 {a.name}
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </ChatBubble>
+    </div>
+  );
+}
+
+/** 执行状态徽标（banner 右侧）：状态 → 文案 + 语义色。 */
+function StatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const map: Record<string, { key: string; cls: string }> = {
+    running: { key: "agent_teams_status_running", cls: "bg-accent-subtle text-accent-primary" },
+    waiting_human: { key: "agent_teams_status_waiting_human", cls: "bg-warning-subtle text-warning-primary" },
+    completed: { key: "agent_teams_status_completed", cls: "bg-success-subtle text-success-primary" },
+    failed: { key: "agent_teams_status_failed", cls: "bg-danger-subtle text-danger-primary" },
+    cancelled: { key: "agent_teams_status_cancelled", cls: "bg-layer-2 text-tertiary" },
+    queued: { key: "agent_teams_status_queued", cls: "bg-layer-2 text-tertiary" },
+  };
+  const hit = map[status] ?? map.queued;
+  return <span className={`flex-shrink-0 rounded px-2 py-0.5 text-caption-sm-medium ${hit.cls}`}>{t(hit.key)}</span>;
+}
+
+export const ExecutionMessageStream = observer(function ExecutionMessageStream(props: Props) {
+  const { workspaceSlug, projectId, issueId, disabled = false } = props;
+  const { t } = useTranslation();
+  const { agentTeamDetailPath } = useAgentTeamsLinks();
+  const runtime = useWorkItemRuntime(workspaceSlug, projectId, issueId);
+  const {
+    summary,
+    timeline,
+    steps: navSteps,
+    currentStepKey,
+    pendingStart,
+    loading,
+    isTerminal,
+    nowTick,
+    answering,
+    textAnswer,
+    setTextAnswer,
+    answerAttachments,
+    setAnswerAttachments,
+    handleAnswer,
+    starting,
+    handleStart,
+    cancelling,
+    handleCancel,
+    retryConfirmOpen,
+    setRetryConfirmOpen,
+    retrying,
+    retryError,
+    retryFromRestart,
+    setRetryFromRestart,
+    handleRetry,
+    retryNodeName,
+    retryCanResume,
+  } = runtime;
+
+  // 评论/活动：与 IssueActivity 同源同 store（复用渲染组件，不建第二套评论区）
+  const {
+    activity: { getActivityAndCommentsByIssueId },
+    comment: { getCommentById },
+    fetchIssue,
+    fetchActivities,
+  } = useIssueDetail();
+  const activityOperations = useWorkItemCommentOperations(workspaceSlug, projectId, issueId);
+  const { getProjectById } = useProject();
+  const { data: currentUser } = useUser();
+  const project = getProjectById(projectId);
+  const activityAndComments = getActivityAndCommentsByIssueId(issueId, E_SORT_ORDER.ASC);
+
+  // Runtime 进度也落到原生 Plane 状态与活动流，两者不自行刷新——运行时视图推进时
+  // 拉一次（唯一收口在消息流；进度导航只读 runtime 摘要，不触发此同步）
+  const runtimeSignature = [summary?.businessStatus ?? "", summary?.currentMemberName ?? "", timeline.length].join("|");
+  useEffect(() => {
+    if (!summary) return;
+    void fetchIssue(workspaceSlug, projectId, issueId);
+    void fetchActivities(workspaceSlug, projectId, issueId);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- signature 是唯一触发键
+  }, [runtimeSignature]);
+
+  // 自动滚动到当前节点（消息流滚动，nearest 不惊动页面）
+  useEffect(() => {
+    if (!currentStepKey) return;
+    document.getElementById(`exec-node-${currentStepKey}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [currentStepKey]);
+
+  /** 合流：runtime 事件（逐轮气泡/决策人气泡/审批卡/终态印记/节点分隔线）与
+      评论区（评论 + 变更活动）按时间序归并。 */
+  const entries = useMemo<StreamEntry[]>(() => {
+    if (!summary?.timeline) return [];
+    const items: StreamEntry[] = [];
+
+    for (const event of timeline) {
+      const ts = new Date(event.createdAt).getTime();
+      if (event.kind === "execution") {
+        if (event.status !== "queued") {
+          // 终态印记（开始时刻由 banner 承载，不重复占一条流）
+          items.push({
+            key: event.id,
+            ts,
+            prio: 0,
+            node: (
+              <MarkerRow tone={event.status === "failed" ? "danger" : undefined}>
+                {t(`agent_teams_stream_end_${event.status}`)}
+                {event.status === "completed" && summary.durationSeconds != null
+                  ? ` · ${durationText(summary.durationSeconds)}`
+                  : ""}
+              </MarkerRow>
+            ),
+          });
+        }
+        continue;
+      }
+      if (event.kind === "approval") {
+        if (event.status === "pending") {
+          continue; // 待审批卡按 pendingApproval 单独提升渲染（见下）
+        }
+        // 已作答审批 = 协作流里人的消息（§4.2 三类区分）：
+        // in-turn 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）
+        const askNodeName = event.nodeName || event.nodeKey || "";
+        if (event.inTurn) {
+          items.push({
+            key: event.id,
+            ts,
+            prio: 1,
+            node: (
+              <HumanBubble
+                at={event.createdAt}
+                label={t("agent_teams_decision_answered", { name: askNodeName })}
+                body={event.output ?? ""}
+                attachments={event.attachments}
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+              />
+            ),
+          });
+        } else {
+          const rejected = event.status === "rejected";
+          items.push({
+            key: event.id,
+            ts,
+            prio: 1,
+            node: (
+              <HumanBubble
+                at={event.createdAt}
+                tone={rejected ? "danger" : undefined}
+                label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
+                body={event.output ?? ""}
+                attachments={event.attachments}
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+              />
+            ),
+          });
+        }
+        continue;
+      }
+      // 人工/条件节点不铺 agent 气泡：人工步骤由审批卡 + 决策气泡承载，
+      // 条件分支对用户不可见——否则会出现「审批人 admin 的空 agent 气泡」这类假消息
+      if (event.nodeType === "human_approval" || event.nodeType === "condition") continue;
+
+      // node 事件 → 逐轮气泡。节点上下文由气泡头部统一承载（成员名·节点名），
+      // 不再另插「节点开始」分隔线（同信息两遍、且细线印记不可见——12-08 定案去掉）
+      const rounds = roundsOf(event);
+      const isCurrentNode = event.nodeKey === currentStepKey;
+      const folded = foldRounds(rounds);
+      folded.forEach(({ round, autoRetries, humanIndex }, index) => {
+        const isLatest = index === folded.length - 1;
+        // 轮次定位到「开始时刻」（trace 首条时间戳）：in-turn 答复发生在轮中，
+        // 若按完成时刻（updated_at）定位，答复会排在轮次之前（先答后问）
+        const startMs = round.trace?.[0]?.t;
+        const at = startMs ? new Date(startMs).toISOString() : event.createdAt;
+        items.push({
+          key: `${event.id}:${round.attempt}`,
+          ts: startMs ?? new Date(event.createdAt).getTime(),
+          prio: 2,
+          node: (
+            <AgentRoundBubble
+              nodeKey={event.nodeKey ?? ""}
+              nodeName={event.nodeName || event.nodeKey || ""}
+              memberName={event.memberName ?? null}
+              round={round}
+              isCurrentRound={isCurrentNode && isLatest && round.finishedAt == null}
+              isLatestRound={isLatest}
+              at={at}
+              errorCode={isLatest ? event.errorCode : null}
+              errorDetail={isLatest ? event.errorDetail : null}
+              teamId={summary.teamId}
+              nowTick={nowTick}
+              autoRetries={autoRetries}
+              totalRounds={folded.length}
+              displayAttempt={humanIndex}
+            />
+          ),
+        });
+      });
+    }
+
+    // 待审批卡提升：位置=该审批建立时刻（在流里等人的那一刻）
+    const pendingEvent = timeline.find((e) => e.kind === "approval" && e.status === "pending");
+    if (summary.pendingApproval) {
+      items.push({
+        key: `pending-approval:${summary.pendingApproval.id}`,
+        ts: new Date(pendingEvent?.createdAt ?? Date.now()).getTime(),
+        prio: 1,
+        node: (
+          <ApprovalInlineCard
+            approval={summary.pendingApproval}
+            workspaceSlug={workspaceSlug}
+            answering={answering}
+            textAnswer={textAnswer}
+            onTextChange={setTextAnswer}
+            attachments={answerAttachments}
+            onAttachmentsChange={setAnswerAttachments}
+            onAnswer={handleAnswer}
+          />
+        ),
+      });
+    }
+
+    // 作答投影评论去重：_write_answer_comment 把审批 reason 投影成一条同文评论
+    // （投影非事实源），与审批「答复了/已确认」决策气泡重复——按 reason 文本去重
+    const answerOutputs = new Set(
+      timeline
+        .filter((e) => e.kind === "approval" && e.status !== "pending")
+        .map((e) => (e.output || "").trim())
+        .filter(Boolean)
+    );
+
+    // 评论区合流：评论（CommentCard 全能力复用）+ 变更活动（细线印记）
+    for (const item of activityAndComments ?? []) {
+      const ts = new Date(item.created_at || 0).getTime();
+      if (item.activity_type === "COMMENT") {
+        const comment = getCommentById(item.id);
+        if (!comment) continue;
+        // 空评论（无正文、无附件）是作答回写留下的空壳，与决策气泡重复——跳过
+        if (!comment.comment_stripped?.trim() && !(comment.attachments?.length ?? 0)) continue;
+        // 作答投影评论（正文 == 审批 reason）与「答复了/已确认」决策气泡重复——跳过
+        if (answerOutputs.has((comment.comment_stripped || "").trim())) continue;
+        items.push({
+          key: `comment:${item.id}`,
+          ts,
+          prio: 1,
+          node:
+            comment.actor_detail?.is_bot && isRunSummaryComment(comment) ? (
+              <AgentRunSummaryCard
+                ends={undefined}
+                comment={comment}
+                issueId={issueId}
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+              />
+            ) : (
+              <CommentCard
+                ends={undefined}
+                variant="bubble"
+                currentUserId={currentUser?.id}
+                workspaceSlug={workspaceSlug}
+                entityId={issueId}
+                comment={comment}
+                activityOperations={activityOperations}
+                showAccessSpecifier={!!project?.anchor}
+                showCopyLinkOption
+                disabled={disabled}
+                projectId={projectId}
+                enableReplies
+              />
+            ),
+        });
+      } else {
+        // 变更活动（状态/字段/附件）：折叠成时间印记（§12.1 定案 C）
+        items.push({
+          key: `activity:${item.id}`,
+          ts,
+          prio: 0,
+          node: (
+            <div className="py-0.5 text-caption-sm-regular text-placeholder">
+              <IssueActivityItem activityId={item.id} ends={undefined} />
+            </div>
+          ),
+        });
+      }
+    }
+
+    return items.toSorted((a, b) => a.ts - b.ts || a.prio - b.prio);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 全部派生自两个整体引用
+  }, [summary, activityAndComments, currentStepKey, nowTick]);
+
+  // 未绑定（无执行记录、无绑定信号）：回退既有活动区，行为不变
+  if (!loading && !summary && !pendingStart) {
+    return <IssueActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />;
+  }
+
+  return (
+    <div className="py-8" data-issue-id={issueId}>
+      <div className="flex flex-col gap-4">
+        {/* 顶部状态条 banner（设计稿 §顶部状态条）：组名 + 状态徽标 + 已进行 +
+            员工 + 步骤箭头导航——纯导航，不承载过程细节 */}
+        <div className="rounded-lg border border-subtle bg-layer-1 px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            {summary?.teamName ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-body-sm-medium text-primary">
+                {t("agent_teams_panel_executed_by_prefix")}
+                <Link
+                  href={agentTeamDetailPath(summary.teamId)}
+                  className="hover:text-accent-hover truncate text-accent-primary"
+                >
+                  {summary.teamName}
+                </Link>
+                {t("agent_teams_panel_executed_by_suffix")}
+              </span>
+            ) : (
+              <span className="text-body-sm-medium text-primary">{t("agent_teams_panel_title")}</span>
+            )}
+            {!pendingStart && summary?.businessStatus && <StatusBadge status={summary.businessStatus} />}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-caption-sm-regular text-placeholder">
+            {summary?.durationSeconds != null && (
+              <>
+                <Clock className="size-3" aria-hidden />
+                {t("agent_teams_banner_duration", { duration: durationText(summary.durationSeconds) })}
+              </>
+            )}
+          </div>
+          {/* 步骤箭头导航：✓a → ●b → ○c（点击滚动到流内对应气泡；未来步 ○ 待开始） */}
+          {(navSteps.length > 0 || (summary?.upcomingSteps ?? []).length > 0) && (
+            <div className="mt-2 flex flex-wrap items-center gap-1 text-caption-sm-regular">
+              {navSteps.map((step, index) => {
+                const isCurrent = step.key === currentStepKey;
+                const done = step.status === "success";
+                return (
+                  <span key={step.key} className="flex items-center gap-1">
+                    {index > 0 && <ChevronRight className="size-3 text-placeholder" aria-hidden />}
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        document
+                          .getElementById(`exec-node-${step.key}`)
+                          ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+                      }
+                      className={`rounded px-1 py-px transition-colors hover:bg-layer-transparent-hover disabled:cursor-default ${
+                        isCurrent
+                          ? "font-semibold text-accent-primary"
+                          : done
+                            ? "font-medium text-success-primary"
+                            : "text-placeholder"
+                      }`}
+                    >
+                      {done ? "✓ " : isCurrent ? "● " : ""}
+                      {step.name}
+                    </button>
+                  </span>
+                );
+              })}
+              {(summary?.upcomingSteps ?? []).map((name) => (
+                <span key={`upcoming-${name}`} className="flex items-center gap-1">
+                  <ChevronRight className="size-3 text-placeholder" aria-hidden />
+                  <span className="text-placeholder">○ {name}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {pendingStart && (
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-body-sm-regular text-placeholder">{t("agent_teams_nav_queued")}</span>
+              <button
+                type="button"
+                disabled={starting || disabled}
+                onClick={() => void handleStart()}
+                className="hover:text-accent-hover text-body-xs-medium text-accent-primary disabled:opacity-60"
+              >
+                {starting ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col">
+          {loading ? (
+            <div className="py-1.5 text-body-sm-regular text-placeholder">{t("agent_teams_inbox_loading")}</div>
+          ) : (
+            !pendingStart && (
+              <>
+                {/* 合流消息流（flex 列 + 气泡 self-start/self-end 对齐） */}
+                {entries.map((entry) => (
+                  <Fragment key={entry.key}>{entry.node}</Fragment>
+                ))}
+
+                {/* 唯一输入框 = 原评论输入框前移（§4.4）：写入仍是同一条评论，
+                    走补料通道被员工读到；已读回执展示归阶段 6 */}
+                {!disabled && (
+                  <div className="mt-4">
+                    <CommentCreate
+                      workspaceSlug={workspaceSlug}
+                      entityId={issueId}
+                      activityOperations={activityOperations}
+                      projectId={projectId}
+                    />
+                    <p className="mt-1 text-caption-sm-regular text-placeholder">{t("agent_teams_composer_hint")}</p>
+                  </div>
+                )}
+
+                {/* 次要操作行：取消（进行中）/ 重新运行（终态可重试） */}
+                {summary && (!isTerminal || summary.retryable) && (
+                  <div className="mt-3 flex items-center justify-end border-t border-subtle pt-2">
+                    {!isTerminal ? (
+                      <button
+                        type="button"
+                        disabled={cancelling || disabled}
+                        onClick={() => void handleCancel()}
+                        className="text-body-xs-regular text-tertiary hover:text-danger-primary disabled:opacity-60"
+                      >
+                        {t("agent_teams_panel_cancel")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setRetryFromRestart(false);
+                          setRetryConfirmOpen(true);
+                        }}
+                        className="hover:text-accent-hover text-body-xs-medium text-accent-primary disabled:opacity-60"
+                      >
+                        {t("agent_teams_panel_retry")}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </div>
+      </div>
+
+      {/* 重新运行确认——平台模态（ModalCore）+ 外点保护（流在工作项 peek 内） */}
+      {createPortal(
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events jsx-a11y/no-static-element-interactions
+        <div data-prevent-outside-click onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          <ModalCore isOpen={retryConfirmOpen} handleClose={() => setRetryConfirmOpen(false)} width={EModalWidth.SM}>
+            <div className="flex flex-col gap-4 p-6">
+              <h3 className="text-base-medium text-primary">{t("agent_teams_panel_retry")}</h3>
+              <p className="text-body-sm-regular text-secondary">
+                {t("agent_teams_panel_retry_node", { node: retryNodeName ?? "" })}
+              </p>
+              {retryCanResume ? null : (
+                <p className="text-body-xs-regular text-placeholder">{t("agent_teams_panel_retry_no_checkpoint")}</p>
+              )}
+              <button
+                type="button"
+                onClick={() => setRetryFromRestart((v) => !v)}
+                className="self-start text-left text-body-xs-medium text-tertiary transition-colors hover:text-accent-primary"
+              >
+                {retryFromRestart ? "◉" : "○"} {t("agent_teams_panel_retry_full")}
+              </button>
+              {retryError && (
+                <p className="rounded bg-danger-subtle px-2.5 py-1.5 text-body-xs-medium text-danger-primary">
+                  {retryError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRetryConfirmOpen(false)}
+                  disabled={retrying}
+                  label={t("agent_teams_panel_cancel")}
+                />
+                <Button
+                  stretch="auto"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleRetry(retryFromRestart ? "restart" : "resume")}
+                  disabled={retrying}
+                  label={retrying ? t("agent_teams_panel_retrying_text") : t("agent_teams_panel_retry")}
+                />
+              </div>
+            </div>
+          </ModalCore>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+});

@@ -235,8 +235,8 @@ class HumanRedoTests(HumanRedoTestBase):
         self.assertEqual(r.status_code, 200, r.content)
         confirm = NodeRuntimeRecord.objects.get(execution=ex, node_key="confirm_1")
         self.assertIn("gross 480", (confirm.result or {}).get("output", ""))
-        # 作答回写评论
-        self.assertTrue(IssueComment.objects.filter(
+        # 12-08 单一真值：答复不再投影成评论（拍板备注落节点 output 供下游）
+        self.assertFalse(IssueComment.objects.filter(
             issue=ex.issue, actor=self.owner, comment_stripped__contains="gross 480").exists())
 
     def test_start_human_waits_while_upstream_running(self):

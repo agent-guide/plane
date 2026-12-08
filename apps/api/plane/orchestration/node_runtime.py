@@ -58,7 +58,7 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
     return new_attempt
 
 
-def rounds_json(record) -> list[dict]:
+def rounds_json(record, member_name: str | None = None) -> list[dict]:
     """把节点记录重建成有序轮次（12-07 执行看板消息流 · 阶段 3）。
 
     attempts 存「历史轮」快照（snapshot_attempt 追加），主行存「当前轮」。
@@ -70,6 +70,8 @@ def rounds_json(record) -> list[dict]:
       · 第 N(>1) 轮 reason = attempts[N-2].reason（上一轮快照时记录的重跑原因），
         trigger 同理——snapshot_attempt 把「当前轮为何被重跑」写进快照，
         它正是「下一轮为何开始」。
+    - 每轮 memberName = 执行者显示名（§11.2 I 名字冻结：历史回放用当时名，
+      由调用方传入 agent 目录显示名）
     """
     snaps = list(record.attempts or [])
     rounds = []
@@ -84,6 +86,7 @@ def rounds_json(record) -> list[dict]:
             "output": (s.get("output") or "")[:4000],
             "trace": s.get("trace") or [],
             "finishedAt": s.get("finished_at"),
+            "memberName": member_name,
         })
     # 当前轮（主行）：最后一轮，reason 来自最后一条快照（无快照 = 从未重跑）
     current_reason = snaps[-1].get("reason") if snaps else "initial"
@@ -101,6 +104,7 @@ def rounds_json(record) -> list[dict]:
         "errorCode": error_code,
         "trace": record.trace or [],
         "finishedAt": None,
+        "memberName": member_name,
     })
     return rounds
 

@@ -240,6 +240,7 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
     """C2/C3（2026-11-15）：答答回写卡评论（团队可见）+ 重跑后 bot 采纳回执。"""
 
     def test_answer_writes_card_comment_with_actor(self):
+        """12-08 单一真值：答复不再投影成评论——reason 落审批，不写评论。"""
         from django.test import Client
         from plane.db.models import IssueComment
         ex = self._running_execution()
@@ -251,12 +252,13 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
                         {"decision": "approved", "reason": "gross weight 480 KGM"},
                         content_type="application/json")
         self.assertEqual(r.status_code, 200, r.content)
-        comments = IssueComment.objects.filter(issue=ex.issue, actor=self.owner)
-        self.assertEqual(comments.count(), 1)
-        self.assertIn("gross weight 480 KGM", comments.first().comment_html)
-        self.assertFalse(comments.first().actor.is_bot)
+        self.assertEqual(IssueComment.objects.filter(issue=ex.issue, actor=self.owner).count(), 0)
+        approval.refresh_from_db()
+        self.assertEqual(approval.reason, "gross weight 480 KGM")
 
     def test_answer_links_attachments_to_comment(self):
+        """12-08 单一真值：答复附件不再挂评论，纳入作答即认领（保留在审批，
+        不回收、不挂 comment）。"""
         from django.test import Client
         from plane.db.models import IssueComment, FileAsset
         ex = self._running_execution()
@@ -278,10 +280,13 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
                              "attachment_ids": [str(asset.id)]},
                             content_type="application/json")
         self.assertEqual(r.status_code, 200, r.content)
-        comment = IssueComment.objects.get(issue=ex.issue, actor=self.owner)
-        self.assertIn("spec.xml", (comment.assets.first().attributes or {}).get("name", ""))
+        # 不再投影评论；附件未回收、未挂评论
+        self.assertEqual(IssueComment.objects.filter(issue=ex.issue, actor=self.owner).count(), 0)
         asset.refresh_from_db()
-        self.assertEqual(asset.comment_id, comment.id)
+        self.assertIsNone(asset.comment_id)
+        self.assertTrue(FileAsset.objects.filter(id=asset.id).exists())
+        approval.refresh_from_db()
+        self.assertEqual(approval.attachment_ids, [str(asset.id)])
 
     def _pending_approval_with_asset(self, event_id):
         from plane.db.models import FileAsset
@@ -324,6 +329,7 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
         """C7：作答请求不带附件时，挂载值兜底合并——刷新前挂的不会漏带。"""
         from django.test import Client
         from unittest.mock import patch
+        from plane.db.models import FileAsset
         approval, claimed = self._pending_approval_with_asset("ask:c7b")
         client = Client()
         client.force_login(self.owner)
@@ -338,7 +344,8 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(len(r.json()["attachmentResults"]), 1)  # 请求没带，挂载值带上了
         claimed.refresh_from_db()
-        self.assertIsNotNone(claimed.comment_id)  # 合并后挂到作答评论（认领）
+        self.assertIsNone(claimed.comment_id)  # 12-08：不再挂评论，纳入作答即认领（保留）
+        self.assertTrue(FileAsset.objects.filter(id=claimed.id).exists())
         # 未认领回收路径由终态用例覆盖（作答合并语义=挂载即认领）
 
     def test_terminal_reclaims_unclaimed_mounted_assets(self):

@@ -213,39 +213,9 @@ def _reclaim_approval_assets(approval, *, keep_asset_ids=()):
 
 
 def _reclaim_unlinked(approval, merged_ids):
-    """作答后回收未认领挂载附件：没挂上评论的直接删（评论认领的从挂载列表摘除）。"""
-    from plane.db.models import FileAsset
-    claimed = set(FileAsset.objects.filter(
-        id__in=merged_ids, comment__isnull=False).values_list("id", flat=True)) if merged_ids else set()
-    _reclaim_approval_assets(approval, keep_asset_ids={str(i) for i in claimed})
-
-
-def _write_answer_comment(approval, user, asset_ids, blocks):
-    """作答内容以答者身份回写卡片评论（文字 + 附件节点 + 附件挂载）。投影非事实源。"""
-    try:
-        from django.utils.html import escape
-        from plane.db.models import IssueComment, FileAsset
-        issue = approval.execution.issue
-        rows = FileAsset.objects.filter(
-            id__in=asset_ids, workspace_id=issue.workspace_id, is_uploaded=True) if asset_ids else []
-        nodes = "".join(
-            f'<attachment-component id="{a.id}" '
-            f'name="{escape((a.attributes or {}).get("name") or a.asset.name.rsplit("/", 1)[-1])}" '
-            f'url="{a.id}" status="uploaded"></attachment-component>'
-            for a in rows)
-        text = (approval.reason or "").strip() or ("（附件补充）" if rows else "")
-        comment = IssueComment.objects.create(
-            workspace_id=issue.workspace_id, project_id=issue.project_id,
-            issue=issue, actor=user, created_by=user,
-            comment_html=f"<p>{escape(text)}</p>{nodes}")
-        if asset_ids:
-            FileAsset.objects.filter(
-                id__in=asset_ids, workspace_id=issue.workspace_id,
-                is_uploaded=True, comment__isnull=True,
-            ).update(comment_id=comment.id, entity_identifier=str(comment.id),
-                     entity_type="COMMENT_DESCRIPTION")
-    except Exception:
-        pass
+    """作答后回收未纳入本次作答的挂载附件（12-08 单一真值：纳入作答的即认领，
+    不再投影成评论、不按 comment_id 认领）。"""
+    _reclaim_approval_assets(approval, keep_asset_ids={str(i) for i in (merged_ids or [])})
 
 
 def _frozen_definition(execution: WorkItemExecution) -> dict:
@@ -1100,43 +1070,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             # ——团队可见、事后可追溯；附件挂到该评论（UI 按评论附件渲染，
             # 后续 prompt 组装经评论附件管线同样可见）。失败不阻断作答
             #（回写非事实源，重跑注入以 humanAnswer 为权威通道）。
-            _reason_text = (approval.reason or "").strip()
-            _answer_asset_ids = _merged_asset_ids
-            if _reason_text or _answer_asset_ids:
-                try:
-                    from django.utils.html import escape
-                    from plane.db.models import IssueComment, FileAsset
-                    _issue = approval.execution.issue
-                    # 附件以编辑器附件节点嵌入正文（实证：UI 渲染评论附件走
-                    # comment_html 里的 attachment-component 节点，url=资产id）
-                    _asset_rows = FileAsset.objects.filter(
-                        id__in=_answer_asset_ids,
-                        workspace_id=_issue.workspace_id, is_uploaded=True)
-                    _nodes = "".join(
-                        f'<attachment-component id="{a.id}" '
-                        f'name="{escape((a.attributes or {}).get("name") or a.asset.name.rsplit("/", 1)[-1])}" '
-                        f'url="{a.id}" status="uploaded"></attachment-component>'
-                        for a in _asset_rows)
-                    _comment = IssueComment.objects.create(
-                        workspace_id=_issue.workspace_id, project_id=_issue.project_id,
-                        issue=_issue, actor=request.user, created_by=request.user,
-                        comment_html=f"<p>{escape(_reason_text) or '（附件补充）'}</p>{_nodes}")
-                    if _answer_asset_ids:
-                        # 挂评论必须同时写 entity_identifier=评论id：UI 按该字段
-                        # 渲染评论附件（仅 comment FK 不显示，C2 上线即缺，11-15 补）
-                        FileAsset.objects.filter(
-                            id__in=_answer_asset_ids,
-                            workspace_id=_issue.workspace_id, is_uploaded=True, comment__isnull=True,
-                        ).update(comment_id=_comment.id, entity_identifier=str(_comment.id),
-                                 entity_type="COMMENT_DESCRIPTION")
-                except Exception:
-                    pass
-            # C7：作答后回收未认领附件——挂载过但没进本次评论的直接删除
-            #（评论认领的即归评论，从挂载列表摘除）。
-            _claimed = set(FileAsset.objects.filter(
-                id__in=_answer_asset_ids, comment__isnull=False
-            ).values_list("id", flat=True)) if _answer_asset_ids else set()
-            _reclaim_approval_assets(approval, keep_asset_ids={str(i) for i in _claimed})
+            # 12-08 单一真值：答复文本在 approval.reason、附件在 attachment_ids，
+            # 不再投影成评论（消息流读审批事件，agent 取答复走 ask-mcp/human_answer）；
+            # 附件纳入作答即认领（未纳入的由下方回收）。
+            _reclaim_approval_assets(
+                approval, keep_asset_ids={str(i) for i in _merged_asset_ids})
             # C4：附件解析结果随作答响应回告（前端汇总提示「哪些能读/哪些要人工看/
             # 哪些没带上」），作答人不再对解析失败无感知。
             return Response({"id": str(approval.id), "result": decision,
@@ -1243,7 +1181,6 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             ).update(result={"output": ((approval.reason or "").strip()
                                         + ("\n" + "\n".join(_blocks) if _blocks else "")),
                              "choice": decision})
-            _reclaim_unlink = approval  # noqa: F841（占位防重复替换锚点）
             _reclaim_unlinked(approval, _merged)
             if getattr(approval, "in_turn", False):
                 # in-turn 求助（11-25 终态 §二）：员工 turn 仍阻塞在
@@ -1251,8 +1188,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 # ask-mcp 轮询取走），**不触发**恢复/重跑：重跑会杀掉还活着
                 # 的 turn、丢失全部执行上下文（闭环验证实证：attempt 4 重跑
                 # 撞网关 turn_failed）。等待中的节点状态由 turn 自然收口。
-                if (approval.reason or "").strip() or _merged:
-                    _write_answer_comment(approval, request.user, _merged, _blocks)
+                # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
                 return Response({"id": approval.id, "result": approval.result})
             # 人工恢复命令（worker 兜底推进；本地无 worker 时由过渡内联处理）
             from .tasks import defer_command, execution_lock
@@ -1269,7 +1205,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 execution_svc.on_human_resume(execution_id=approval.execution_id, event_id=f"approval:{approval.id}")
             except Exception:
                 pass  # 执行未在等待态（终态/冲突）时审批仍成立
-            _write_answer_comment(approval, request.user, _merged, _blocks)
+            # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
         return Response({"id": approval.id, "result": approval.result})
 
 
@@ -1583,11 +1519,12 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             error_detail = normalized_error.get("detail") if isinstance(normalized_error, dict) else None
             node_output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
             from .node_runtime import rounds_json
+            member_name = _node_member_name(n.node_key)
             events.append({
                 "id": f"node:{n.id}:{n.status}", "kind": "node",
                 "status": "running" if is_retrying else n.status, "nodeKey": n.node_key,
                 "nodeName": node_names.get(n.node_key, n.node_key),
-                "memberName": _node_member_name(n.node_key),
+                "memberName": member_name,
                 "createdAt": n.updated_at.isoformat(),
                 "output": None if is_retrying else (node_output[:4000] or None),
                 "errorCode": None if is_retrying else error_code,
@@ -1595,11 +1532,25 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                 # 工作过程留痕（11-24）：工具调用/生成段起止与耗时；空=无留痕
                 "trace": n.trace or None,
                 # 多轮（12-07 消息流）：当前轮序号 + 有序轮次（含历史轮独立
-                # trace/output、每轮 reason/trigger），供消息流逐轮铺气泡
+                # trace/output、每轮 reason/trigger + 执行者名冻结），供消息流逐轮铺气泡
                 "attempt": n.attempt,
-                "rounds": rounds_json(n),
+                "rounds": rounds_json(n, member_name=member_name),
+                # 节点类型（12-07 消息流）：人工/条件节点不铺 agent 气泡（人工步骤
+                # 由审批卡+决策气泡承载，条件分支对用户不可见），前端据此过滤
+                "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
             })
         for a in execution.approvals.order_by("created_at"):
+            # 已作答答复附件（12-08 单一真值：不再投影成评论，附件随审批事件出，
+            # 消息流据此渲染下载）
+            answer_attachments = []
+            if a.attachment_ids:
+                from plane.db.models import FileAsset as _FA
+                for _asset in _FA.objects.filter(id__in=a.attachment_ids):
+                    answer_attachments.append({
+                        "id": str(_asset.id),
+                        "name": (_asset.attributes or {}).get("name")
+                                or _asset.asset.name.rsplit("/", 1)[-1],
+                    })
             events.append({
                 "id": f"approval:{a.id}:{a.result}", "kind": "approval",
                 "status": a.result, "nodeKey": a.node_ref,
@@ -1607,6 +1558,10 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                 "createdAt": (a.answered_at or a.created_at).isoformat(),
                 # 已作答时 reason=所选选项文案（叙事流状态位显示它而非裸枚举）
                 "output": (a.reason if a.result != "pending" else None),
+                # in-turn 求助（request_human_input）vs 人工确认节点（§4.2/§4.3
+                # 两类审批区分）：前端据此渲染「答复了 XX」还是「通过/驳回」
+                "inTurn": a.in_turn,
+                "attachments": answer_attachments,
             })
         if execution.business_status in TERMINAL_STATUSES and execution.completed_at:
             events.append({

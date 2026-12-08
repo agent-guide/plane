@@ -1157,6 +1157,19 @@ def _post_supplement_ack(*, execution, node: dict, ack_text: str | None = None) 
                            .order_by("-created_at")
                            .values_list("created_at", flat=True)
                            .first())
+        # 12-08 单一真值：答复不再投影成评论——「最近人的活动」纳入审批答复
+        # 时刻，否则求助答复后无评论锚点、回执「已采纳」丢失。（approvals 关系
+        # 可能缺失——测试 mock 或非编排执行，缺失则回退仅评论锚点。）
+        answered_ts = None
+        _approvals = getattr(execution, "approvals", None)
+        if _approvals is not None:
+            answered_ts = (_approvals
+                           .filter(result__in=["approved", "rejected"])
+                           .order_by("-answered_at")
+                           .values_list("answered_at", flat=True)
+                           .first())
+        if answered_ts and (latest_human_ts is None or answered_ts > latest_human_ts):
+            latest_human_ts = answered_ts
         if latest_human_ts is None:
             return  # 没有人的补充，无从回执
         if IssueComment.objects.filter(

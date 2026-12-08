@@ -13,6 +13,7 @@ import { MessageSquarePlus } from "lucide-react";
 
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 import { FormSelect } from "@/components/agent-teams/form-select";
+import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import {
   AGENT_ERROR_MESSAGE_KEYS,
   displayErrorDetail,
@@ -52,7 +53,7 @@ export function MessageBubble({
 
   if (message.role === "user") {
     return (
-      <div className="max-w-[72%] min-w-0 self-end rounded-2xl rounded-br-md bg-accent-subtle px-4 py-3 text-body-sm-regular leading-[1.65] break-words text-primary">
+      <ChatBubble side="user" className="max-w-[72%] self-end">
         {message.content?.text}
         {message.attachments?.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
@@ -68,7 +69,7 @@ export function MessageBubble({
             ))}
           </div>
         )}
-      </div>
+      </ChatBubble>
     );
   }
 
@@ -78,7 +79,7 @@ export function MessageBubble({
 
   return (
     <div className="group flex max-w-[min(85%,72ch)] min-w-0 flex-col items-start self-start">
-      <div className="w-full min-w-0 self-start rounded-2xl rounded-bl-md border border-subtle bg-layer-2 px-5 py-3.5 leading-[1.7] break-words">
+      <ChatBubble side="agent" className="w-full self-start">
         {message.kind === "confirm_card" && confirm ? (
           <ConfirmCardBody confirm={confirm} busy={busy} onConfirm={onConfirmCard} messageId={message.id} />
         ) : message.kind === "flow_card" && card ? (
@@ -124,7 +125,7 @@ export function MessageBubble({
             )}
           </>
         )}
-      </div>
+      </ChatBubble>
       {/* 操作行：气泡外部下方（ChatGPT/Claude 同款）——不占气泡空间、
         不扰动 markdown 底部间距；hover 整行浮现 */}
       {message.content?.text && (
@@ -371,7 +372,7 @@ function ErrorBody({
   const { t } = useTranslation();
   // 稳定错误码 → 文案；rate_limit 的 detail 已被后端提取成具体人话（如「限额…
   // 重置」），优先展示——其余 code 的 detail 是排障文本，不渲染（D1 口径，与
-  // work-item-runtime-panel 同源）。
+  // 与执行消息流错误口径同源）。
   const messageKey = (AGENT_ERROR_MESSAGE_KEYS as Record<string, string>)[error.code] ?? "agent_teams_chat_error";
   const message = displayErrorDetail(error.code as AgentErrorCode, error.detail) || t(messageKey);
   return (

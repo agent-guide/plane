@@ -125,6 +125,14 @@ class RoundsJsonTests(TestCase):
         self.assertIsNotNone(rounds[1]["finishedAt"])
         self.assertIsNone(rounds[2]["finishedAt"])
 
+    def test_member_name_frozen_per_round(self):
+        """\u00a711.2 I 名字冻结：每轮 memberName = 调用方传入的执行者显示名。"""
+        rec = self._record()
+        snapshot_attempt(rec, reason=AttemptReason.REDO_REJECT, trigger="x")
+        rounds = rounds_json(rec, member_name="\u5f52\u7c7b\u590d\u6838\u5458")
+        self.assertTrue(all(r["memberName"] == "\u5f52\u7c7b\u590d\u6838\u5458" for r in rounds))
+        self.assertTrue(all(r["memberName"] is None for r in rounds_json(rec)))
+
 
 class CommentReadMarkTests(TestCase):
     """插话回执：supplement_entries 返回评论时标记 agent_read_at。"""
