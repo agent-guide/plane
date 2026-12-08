@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 存量员工批量绑定全部工具（幂等可重放）—— 过渡期方案。
-# 绑定清单：platform-tools（ask/supplements）+ url_reader + parse_document。
+# 绑定清单：platform-tools（ask/supplements/upload）+ url_reader + parse_document。
 # 同事侧物化注入（feature/platform-tools-injection）合并后，platform-tools 部分自动 no-op。
 #
 #   bash scripts/bind-platform-tools.sh
@@ -20,9 +20,9 @@ TOKEN=$(curl -sf -X POST "$AGWMNGR/api/admin/auth/login" \
   -H "Content-Type: application/json" \
   -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASS\"}" | jsonget "d['token']") \
   || { echo "FAIL: agwmngr 登录失败"; exit 1; }
-# 工具 id（三个：platform-tools 的 ask + url_reader + parse_document）
+# 工具 id（五个：platform-tools 三工具 ask/supplements/upload + url_reader + parse_document）
 TOOL_IDS=""
-for TNAME in request_human_input request_supplements url_reader parse_document; do
+for TNAME in request_human_input request_supplements upload_file url_reader parse_document; do
   TID=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
     | jsonget "next((t['id'] for t in d.get('items',[]) if t.get('name')=='$TNAME'), '')")
   if [ -z "$TID" ]; then

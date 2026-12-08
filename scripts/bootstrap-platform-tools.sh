@@ -1,10 +1,11 @@
 #!/bin/bash
-# request_human_input（链接解析 MCP 工具）平台链一键引导 —— 目标机本地执行，幂等可重放。
+# platform-tools 平台链一键引导 —— 目标机本地执行，幂等可重放。
+# 三个工具一起配置：request_human_input + request_supplements + upload_file。
 # 设计 docs 私有仓 agent-execution-protocol-endgame.md §二/§三。
 #
 #   bash scripts/bootstrap-platform-tools.sh [--check]
 #
-# 前置：platform-tools-mcp 服务已跑（默认 http://127.0.0.1:8626，工具 request_human_input）。
+# 前置：platform-tools-mcp 服务已跑（默认 http://127.0.0.1:8626，三工具）。
 # 注意：与 plane-supplements 不同，本工具是 MCP stdio/streamable 服务——
 # 网关侧注册为 mcp 连接器（type:mcp，transport:streamable_http）。
 set -euo pipefail
@@ -68,11 +69,13 @@ else
     && status "OK" "已建" || { status "FAIL" "路由创建失败"; exit 1; }
 fi
 
-# ── ② 平台目录 + ③ 租户工具（双工具：ask + supplements，收敛后单链）──
+# ── ② 平台目录 + ③ 租户工具（三工具一起配置：ask + supplements + upload）──
 # request_supplements 票据制查询补充（2026-11-26 收敛定案）：
 # 老的 connector:plane-supplements:fetch_supplements 双轨退役方向。
+# upload_file 产出文件回传（12-05 定向）：生成文件上传对象存储供用户下载。
 TOOL_DEFS="request_human_input|Request human input (blocking ask)|平台工具：请求人工输入（阻塞等待答复）
-request_supplements|Query task supplements by ticket|平台工具：票据查询执行中补充资料"
+request_supplements|Query task supplements by ticket|平台工具：票据查询执行中补充资料
+upload_file|Upload generated file for user download|平台工具：上传产出文件供用户下载"
 OFF_LIST=$(api "$AGWMNGR/api/platform/v1/catalog/offerings?category=tool" || echo '{"items":[]}')
 TOOL_LIST=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" || echo '{"items":[]}')
 while IFS='|' read -r TNAME TDESC_ZH_EN TDESC_ZH; do

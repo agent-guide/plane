@@ -118,6 +118,7 @@ scripts/*
 !scripts/bootstrap-url-reader.sh
 !scripts/bootstrap-doc-parser.sh
 !scripts/bootstrap-platform-tools.sh
+!scripts/bootstrap-tools.sh
 !scripts/bind-platform-tools.sh
 !scripts/bootstrap-minio-plane.sh
 !scripts/bootstrap-plane-secrets.sh
