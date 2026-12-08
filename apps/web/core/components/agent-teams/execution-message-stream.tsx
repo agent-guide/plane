@@ -33,7 +33,8 @@ import { durationText } from "@/components/agent-teams/agent-turn-stream";
 import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 import { IssueActivity } from "@/components/issues/issue-detail/issue-activity/root";
-import { IssueActivityItem } from "@/components/issues/issue-detail/issue-activity/activity/activity-list";
+import { ActivityMessage } from "@/components/core/activity";
+import type { IIssueActivity } from "@plane/types";
 import { useWorkItemCommentOperations } from "@/components/issues/issue-detail/issue-activity/helper";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -99,6 +100,32 @@ function roundsOf(event: OrchestrationTimelineEvent): NonNullable<OrchestrationT
     },
   ];
 }
+
+/** 变更活动折叠成时间戳印记（§12.1 定案 C）：一条左对齐细线「HH:MM · 谁 做了什么」，
+    复用 ActivityMessage 文案，去掉旧活动轨道（头像/连接线），不与消息混排。 */
+const ActivityMarker = observer(function ActivityMarker({ activityId, at }: { activityId: string; at: string }) {
+  const {
+    activity: { getActivityById: getActById },
+  } = useIssueDetail();
+  const activity = getActById(activityId);
+  if (!activity) return null;
+  const timeText = (() => {
+    const ts = new Date(at).getTime();
+    return Number.isNaN(ts) ? "" : new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  })();
+  const actor = activity.actor_detail?.display_name || "";
+  return (
+    <div className="flex items-baseline gap-1.5 py-0.5 text-caption-sm-regular text-placeholder">
+      {timeText && <span className="flex-shrink-0 tabular-nums">{timeText}</span>}
+      <span className="min-w-0">
+        {actor && <span className="text-tertiary">{actor}</span>}
+        {/* 核心 ActivityMessage 只读 verb/field/old/new 等公共字段，与 store 的
+            TIssueActivity 兼容（仅 created_at Date/string 差异，不参与渲染） */}
+        <ActivityMessage activity={activity as unknown as IIssueActivity} showIssue={false} />
+      </span>
+    </div>
+  );
+});
 
 /** 时间印记分隔线：节点切换/终态（低价值信息折叠成细线，不与消息混排）。 */
 function MarkerRow({ tone, children }: { tone?: "danger"; children: React.ReactNode }) {
@@ -449,16 +476,13 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             ),
         });
       } else {
-        // 变更活动（状态/字段/附件）：折叠成时间印记（§12.1 定案 C）
+        // 变更活动（状态/字段/附件）：折叠成时间戳印记（§12.1 定案 C）——
+        // 复用 ActivityMessage 文案，去掉旧活动轨道，与消息流气泡和谐
         items.push({
           key: `activity:${item.id}`,
           ts,
           prio: 0,
-          node: (
-            <div className="py-0.5 text-caption-sm-regular text-placeholder">
-              <IssueActivityItem activityId={item.id} ends={undefined} />
-            </div>
-          ),
+          node: <ActivityMarker activityId={item.id} at={item.created_at || ""} />,
         });
       }
     }
