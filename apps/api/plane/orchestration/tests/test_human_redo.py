@@ -135,6 +135,24 @@ class HumanRedoTests(HumanRedoTestBase):
         self.assertTrue(IssueComment.objects.filter(
             issue=ex.issue, comment_stripped__contains="重新处理").exists())
 
+    def test_reject_persists_round_started_at(self):
+        """12-08 因果排序回归：驳回重做（redo_reject）重置 round_started_at 必须
+        落库——旧 save(update_fields=...) 漏了该字段，重跑轮 startedAt 停在上一轮
+        开始时刻，前端把「补充后重做」排到「驳回」之前。此处断言驳回后上游 AI
+        节点的 round_started_at 从旧值推进到新时刻。"""
+        from datetime import timedelta
+        from django.utils import timezone as dj_tz
+        ex, approval = self._waiting_confirm()
+        old_start = dj_tz.now() - timedelta(hours=1)
+        NodeRuntimeRecord.objects.filter(execution=ex, node_key="analyze_0").update(
+            round_started_at=old_start)
+        r = self._answer(approval, "rejected", "gross weight should be 480")
+        self.assertEqual(r.status_code, 200, r.content)
+        upstream = NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0")
+        # 驳回后 round_started_at 必须推进（> 旧值），否则重跑轮 startedAt 错位
+        self.assertIsNotNone(upstream.round_started_at)
+        self.assertGreater(upstream.round_started_at, old_start)
+
     def test_reject_custom_options_still_terminates(self):
         ex, approval = self._waiting_confirm(custom_options=True)
         r = self._answer(approval, "rejected", "stop it")

@@ -235,6 +235,33 @@ class AskAnsweredTests(AgentAskTestBase):
         record = NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0")
         self.assertEqual(record.status, NodeRuntimeRecord.Status.RUNNING)
 
+    def test_answer_persists_round_started_at(self):
+        """12-08 因果排序回归：答复（ask_answer 重跑）重置 round_started_at 必须
+        落库——旧 save(update_fields=...) 漏了该字段，重跑轮 startedAt 停在上一轮
+        开始时刻，前端把「补充后重做」排到「答复」之前（HDS56201-16 实测）。
+        此处断言答复后 round_started_at 从旧值推进到新时刻。"""
+        from datetime import timedelta
+        from django.test import Client
+        from django.utils import timezone as dj_tz
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        ex = self._running_execution()
+        old_start = dj_tz.now() - timedelta(hours=1)
+        NodeRuntimeRecord.objects.create(
+            execution=ex, node_key="analyze_0",
+            status=NodeRuntimeRecord.Status.WAITING_HUMAN,
+            round_started_at=old_start)
+        on_agent_ask(execution_id=ex.id, event_id="ask:1", node_ref="analyze_0", question="q")
+        approval = BusinessApproval.objects.get(execution=ex, node_ref="analyze_0")
+        client = Client()
+        client.force_login(self.owner)
+        r = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                        {"decision": "approved", "reason": "96 KGM"}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        record = NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0")
+        # 答复后 round_started_at 必须推进（> 旧值），否则重跑轮 startedAt 错位
+        self.assertIsNotNone(record.round_started_at)
+        self.assertGreater(record.round_started_at, old_start)
+
 
 class AnswerCommentVisibilityTests(AgentAskTestBase):
     """C2/C3（2026-11-15）：答答回写卡评论（团队可见）+ 重跑后 bot 采纳回执。"""

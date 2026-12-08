@@ -1157,7 +1157,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 record.failure_retries = 0
                 record.human_answer = human_answer
                 record.save(update_fields=["attempts", "attempt", "status", "trace", "result",
-                                           "failure_retries", "human_answer", "updated_at"])
+                                           "failure_retries", "human_answer", "round_started_at",
+                                           "updated_at"])
             payload = {
                 "executionId": approval.execution_id, "nodeKey": approval.node_ref,
                 "attempt": attempt,

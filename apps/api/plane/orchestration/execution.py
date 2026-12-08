@@ -277,7 +277,8 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
     upstream.failure_retries = 0
     upstream.human_answer = feedback
     upstream.save(update_fields=["attempts", "attempt", "status", "trace", "result",
-                                 "failure_retries", "human_answer", "updated_at"])
+                                 "failure_retries", "human_answer", "round_started_at",
+                                 "updated_at"])
     # 确认节点回 PENDING（sensor 下一 poke 重建审批）
     NodeRuntimeRecord.objects.filter(execution=ex, node_key=node_ref).exclude(
         status=NodeRuntimeRecord.Status.PENDING
