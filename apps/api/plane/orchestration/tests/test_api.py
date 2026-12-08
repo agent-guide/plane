@@ -309,7 +309,7 @@ class OrchestrationAPITest(TestCase):
         self.assertEqual(body["businessStatus"], "waiting_human")
         self.assertEqual(body["teamName"], "面板团队")
         self.assertIsNotNone(body["pendingApproval"])  # 人工成员视角有待办
-        self.assertTrue(any(e["kind"] == "approval" for e in body["timeline"]))
+        self.assertTrue(any(e["kind"] == "approval" for seg in body["executions"] for e in seg["timeline"]))
 
         # 取消：终态 + outbox engine.cancel
         r = self.client.post(
@@ -326,6 +326,52 @@ class OrchestrationAPITest(TestCase):
             f"/api/workspaces/aws-orch/projects/{self.project.id}/work-items/{issue.id}/runtime/",
             content_type="application/json")
         self.assertEqual(r.status_code, 409)
+
+    def test_work_item_runtime_exposes_execution_history(self):
+        """取消→重新执行：runtime 返回全部执行段（全历史，像聊天分段），按时间升序。"""
+        from plane.orchestration import services
+        from plane.orchestration.models import (
+            WorkflowDefinition, WorkflowVersion, ProjectTeamBinding, NodeRuntimeRecord)
+        from plane.orchestration.execution import start_execution
+
+        team = services.create_team(workspace_id=self.ws.id, user_id=self.owner.id, is_admin=True, name="历史团队")
+        services.add_member(team=team, user_id=self.owner.id, is_admin=True, kind="human", role="approver", user_ref=self.owner.id)
+        services.activate_team(team=team, user_id=self.owner.id, is_admin=True)
+        wf = WorkflowDefinition.objects.create(project=self.project, name="历史流程", created_by=self.owner)
+        version = WorkflowVersion.objects.create(workflow=wf, version=1, status=WorkflowVersion.Status.PUBLISHED)
+        binding = ProjectTeamBinding.objects.create(
+            project=self.project, team=team, workflow_version=version,
+            status=ProjectTeamBinding.Status.ACTIVE)
+        issue = Issue.objects.create(project=self.project, name="历史工作项", created_by=self.owner)
+
+        # 建卡自动启动执行 1，落一个节点记录，再取消（终态）
+        ex1 = WorkItemExecution.objects.get(issue=issue)
+        NodeRuntimeRecord.objects.create(
+            execution=ex1, node_key="analyze_0", status=NodeRuntimeRecord.Status.SUCCESS,
+            result={"output": "第一次产出"})
+        r = self.client.post(
+            f"/api/workspaces/aws-orch/projects/{self.project.id}/work-items/{issue.id}/runtime/",
+            content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+        # 重新执行 → 新执行（执行 2）
+        start_execution(issue=issue, binding=binding, user_id=self.owner.id, mode="restart")
+
+        r = self.client.get(f"/api/workspaces/aws-orch/projects/{self.project.id}/work-items/{issue.id}/runtime/")
+        self.assertEqual(r.status_code, 200, r.content)
+        body = r.json()
+        segs = body["executions"]
+        # 全历史：两条执行，index 时间升序 1→2，各带独立时间线
+        self.assertEqual(len(segs), 2)
+        self.assertEqual([s["index"] for s in segs], [1, 2])
+        # 历史段：cancelled 终态 + 完成时刻 + 保留其节点事件
+        self.assertEqual(segs[0]["businessStatus"], "cancelled")
+        self.assertIsNotNone(segs[0]["completedAt"])
+        self.assertTrue(any(e["kind"] == "node" and e["nodeKey"] == "analyze_0" for e in segs[0]["timeline"]))
+        # 末段 = 当前执行：摘要 executionId 对齐末段；新执行尚未启动为 queued、无完成时刻
+        self.assertEqual(body["executionId"], segs[1]["id"])
+        self.assertEqual(segs[1]["businessStatus"], "queued")
+        self.assertIsNone(segs[1]["completedAt"])
 
     def test_work_item_runtime_exposes_agent_error_code(self):
         from plane.orchestration import services
@@ -350,7 +396,7 @@ class OrchestrationAPITest(TestCase):
 
         r = self.client.get(f"/api/workspaces/aws-orch/projects/{self.project.id}/work-items/{issue.id}/runtime/")
         self.assertEqual(r.status_code, 200, r.content)
-        node_event = next(e for e in r.json()["timeline"] if e.get("nodeKey") == "analyze_0")
+        node_event = next(e for e in r.json()["executions"][0]["timeline"] if e.get("nodeKey") == "analyze_0")
         self.assertEqual(node_event["errorCode"], "timeout")
         self.assertEqual(node_event["errorDetail"], "no SSE event")
         self.assertIsNone(node_event.get("output"))

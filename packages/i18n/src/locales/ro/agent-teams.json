@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Execuția s-a încheiat",
   "agent_teams_stream_end_cancelled": "Execuția a fost anulată",
   "agent_teams_stream_end_failed": "Execuția a eșuat",
+  "agent_teams_stream_execution_segment": "Execuția {count}",
   "agent_teams_stream_decision_approved": "Confirmat",
   "agent_teams_stream_decision_rejected": "Respins",
   "agent_teams_banner_duration": "În curs de {duration}",

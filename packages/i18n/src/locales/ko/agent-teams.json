@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "실행 완료",
   "agent_teams_stream_end_cancelled": "실행이 취소되었습니다",
   "agent_teams_stream_end_failed": "실행에 실패했습니다",
+  "agent_teams_stream_execution_segment": "{count}번째 실행",
   "agent_teams_stream_decision_approved": "확인함",
   "agent_teams_stream_decision_rejected": "반려함",
   "agent_teams_banner_duration": "진행 {duration}",

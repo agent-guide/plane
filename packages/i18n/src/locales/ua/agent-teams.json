@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Виконання завершено",
   "agent_teams_stream_end_cancelled": "Виконання скасовано",
   "agent_teams_stream_end_failed": "Збій виконання",
+  "agent_teams_stream_execution_segment": "Виконання {count}",
   "agent_teams_stream_decision_approved": "Підтверджено",
   "agent_teams_stream_decision_rejected": "Відхилено",
   "agent_teams_banner_duration": "Виконується {duration}",

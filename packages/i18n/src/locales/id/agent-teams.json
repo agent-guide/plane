@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Eksekusi selesai",
   "agent_teams_stream_end_cancelled": "Eksekusi dibatalkan",
   "agent_teams_stream_end_failed": "Eksekusi gagal",
+  "agent_teams_stream_execution_segment": "Eksekusi {count}",
   "agent_teams_stream_decision_approved": "Dikonfirmasi",
   "agent_teams_stream_decision_rejected": "Ditolak",
   "agent_teams_banner_duration": "Berjalan selama {duration}",

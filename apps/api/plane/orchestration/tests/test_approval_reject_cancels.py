@@ -105,7 +105,7 @@ class TimelineNodeNameSnapshotTests(ApprovalRejectCancelsTestBase):
         client.force_login(self.owner)
         r = client.get(f"/api/workspaces/arws-orch/projects/{self.project.id}/work-items/{self.issue.id}/runtime/")
         self.assertEqual(r.status_code, 200, r.content)
-        names = [e.get("nodeName") for e in r.json()["timeline"] if e.get("kind") == "node"]
+        names = [e.get("nodeName") for e in r.json()["executions"][0]["timeline"] if e.get("kind") == "node"]
         self.assertIn("analyze", names)
         self.assertFalse(any(n and n.startswith("analyze_") for n in names))
 

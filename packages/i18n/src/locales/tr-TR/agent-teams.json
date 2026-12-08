@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Yürütme tamamlandı",
   "agent_teams_stream_end_cancelled": "Yürütme iptal edildi",
   "agent_teams_stream_end_failed": "Yürütme başarısız oldu",
+  "agent_teams_stream_execution_segment": "Yürütme {count}",
   "agent_teams_stream_decision_approved": "Onaylandı",
   "agent_teams_stream_decision_rejected": "Reddedildi",
   "agent_teams_banner_duration": "Süre: {duration}",

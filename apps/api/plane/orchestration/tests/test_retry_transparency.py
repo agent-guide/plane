@@ -139,7 +139,7 @@ class RetryPresentationTests(StartExecutionTestBase):
             result={"error": "boom", "error_normalized": {"code": "agent_error", "detail": "boom"}})
         r = self._runtime_get(ex)
         self.assertEqual(r.status_code, 200, r.content)
-        node_events = [e for e in r.json()["timeline"] if e["kind"] == "node"]
+        node_events = [e for e in r.json()["executions"][0]["timeline"] if e["kind"] == "node"]
         self.assertEqual(len(node_events), 1)
         self.assertEqual(node_events[0]["status"], "running")   # 统一显示执行中
         self.assertIsNone(node_events[0]["errorCode"])           # 错误不透出
@@ -152,7 +152,7 @@ class RetryPresentationTests(StartExecutionTestBase):
             attempt=2, failure_retries=1,
             result={"error": "final boom", "error_normalized": {"code": "agent_error", "detail": "boom"}})
         r = self._runtime_get(ex)
-        node_events = [e for e in r.json()["timeline"] if e["kind"] == "node"]
+        node_events = [e for e in r.json()["executions"][0]["timeline"] if e["kind"] == "node"]
         self.assertEqual(node_events[0]["status"], "failed")    # 终态失败照常显示
         self.assertEqual(node_events[0]["errorCode"], "agent_error")
 

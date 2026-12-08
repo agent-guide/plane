@@ -265,6 +265,102 @@ def _execution_json(e: WorkItemExecution):
     }
 
 
+def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> list[dict]:
+    """单次执行的叙事流事件（12-08 执行历史：全历史分段，每段独立重建）。
+
+    与 WorkItemRuntimeEndpoint 原内联逻辑同源，抽成函数供「取消→重跑」的
+    全历史循环复用：节点名 / 执行者名 / 成员快照均按**该执行自己的冻结版本**
+    解析（版本切换后旧执行仍按其启动版本呈现，不读绑定当前版本）。
+    """
+    from .state_machine import TERMINAL_STATUSES
+    from .node_runtime import rounds_json
+
+    definition = _frozen_definition(execution)
+    node_names = {n.get("key"): (n.get("name") or n.get("key"))
+                  for n in (definition.get("nodes") or [])}
+    definition_nodes = {n.get("key"): n for n in (definition.get("nodes") or [])}
+    frozen_members = (execution.frozen_context or {}).get("members") or []
+    agent_role_by_def = {
+        str(m.get("agentDefinitionId")): names.get(str(m.get("agentDefinitionId")))
+        for m in frozen_members if m.get("kind") == "agent"}
+    human_ids = {m.get("userId") for m in frozen_members if m.get("kind") == "human" and m.get("userId")}
+    human_names = {}
+    if human_ids:
+        from plane.db.models import User as _User
+        human_names = {str(u.id): (u.display_name or u.email) for u in _User.objects.filter(id__in=human_ids)}
+
+    def _node_member_name(node_key: str) -> str | None:
+        node = definition_nodes.get(node_key) or {}
+        if node.get("type") in ("ai", "condition"):
+            return agent_role_by_def.get(str(node.get("expertId") or ""))
+        if node.get("type") == "human_approval":
+            return human_names.get(str(node.get("approverUserId") or ""))
+        return None
+
+    events = [{
+        "id": f"start:{execution.id}", "kind": "execution",
+        "status": "queued", "memberName": None, "nodeKey": None, "nodeName": None,
+        "createdAt": execution.created_at.isoformat(),
+    }]
+    for n in execution.node_records.order_by("updated_at"):
+        is_retrying = n.status == "retrying"
+        raw_result = n.result or {}
+        normalized_error = raw_result.get("error_normalized") or {}
+        error_code = normalized_error.get("code") if isinstance(normalized_error, dict) else None
+        error_detail = normalized_error.get("detail") if isinstance(normalized_error, dict) else None
+        node_output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
+        member_name = _node_member_name(n.node_key)
+        events.append({
+            "id": f"node:{n.id}:{n.status}", "kind": "node",
+            "status": "running" if is_retrying else n.status, "nodeKey": n.node_key,
+            "nodeName": node_names.get(n.node_key, n.node_key),
+            "memberName": member_name,
+            "createdAt": n.updated_at.isoformat(),
+            "output": None if is_retrying else (node_output[:4000] or None),
+            "errorCode": None if is_retrying else error_code,
+            "errorDetail": None if is_retrying else ((error_detail or "")[:4000] or None),
+            "trace": n.trace or None,
+            "attempt": n.attempt,
+            "rounds": rounds_json(n, member_name=member_name),
+            "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
+        })
+    for a in execution.approvals.order_by("created_at"):
+        answer_attachments = []
+        if a.attachment_ids:
+            from plane.db.models import FileAsset as _FA
+            for _asset in _FA.objects.filter(id__in=a.attachment_ids):
+                answer_attachments.append({
+                    "id": str(_asset.id),
+                    "name": (_asset.attributes or {}).get("name")
+                            or _asset.asset.name.rsplit("/", 1)[-1],
+                })
+        events.append({
+            "id": f"approval:{a.id}:{a.result}", "kind": "approval",
+            "status": a.result, "nodeKey": a.node_ref,
+            "nodeName": node_names.get(a.node_ref, a.node_ref),
+            "memberName": _node_member_name(a.node_ref),
+            "createdAt": (a.answered_at or a.created_at).isoformat(),
+            "output": (a.reason if a.result != "pending" else None),
+            "inTurn": a.in_turn,
+            "agentAsk": (definition_nodes.get(a.node_ref) or {}).get("type") in ("ai", "condition"),
+            "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
+            "answeredByName": (
+                getattr(a.answered_by, "display_name", None)
+                or getattr(a.answered_by, "email", None)
+            ) if a.answered_by_id else None,
+            "attachments": answer_attachments,
+        })
+    if execution.business_status in TERMINAL_STATUSES and execution.completed_at:
+        events.append({
+            "id": f"terminal:{execution.id}", "kind": "execution",
+            "status": execution.business_status, "memberName": None,
+            "nodeKey": None, "nodeName": None,
+            "createdAt": execution.completed_at.isoformat(),
+        })
+    events.sort(key=lambda e: e["createdAt"])
+    return events
+
+
 class TeamsEndpoint(OrchestrationBaseView):
     workspace_roles = (WS_MEMBER, WS_MEMBER)  # 成员可自建团队（v1 语义，test_member_cannot_touch 实证）
     def get(self, request, slug):
@@ -1425,18 +1521,21 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
     def get(self, request, slug, project_id, issue_id):
         from .state_machine import TERMINAL_STATUSES
         from django.utils import timezone as dj_tz
-        execution = WorkItemExecution.objects.filter(
+        executions = list(WorkItemExecution.objects.filter(
             binding__project__workspace__slug=slug, binding__project_id=project_id,
             issue_id=issue_id,
         ).select_related("binding", "binding__team", "issue__state",
-                         "current_member", "current_member__user").order_by("-created_at").first()
-        if not execution:
+                         "current_member", "current_member__user").order_by("created_at"))
+        if not executions:
             # 已绑定但无执行（历史卡/自动启动失败）：给启动信号而非静默 204
             if ProjectTeamBinding.objects.filter(
                     project_id=project_id, status=ProjectTeamBinding.Status.ACTIVE).exists():
                 return Response({"pendingStart": True})
             return Response(status=204)
 
+        # 摘要/当前态取最新一条执行（进行中或最近一次）；历史执行只贡献时间线
+        # 段（12-08 执行历史：取消→重跑产生多条执行，全部保留）
+        execution = executions[-1]
         team = execution.binding.team
         names = _agent_names_for(team)
         member_name = None
@@ -1446,27 +1545,16 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             else:
                 member_name = names.get(execution.current_member.agent_definition_id)
 
-        # 节点名映射：优先执行冻结的版本快照（版本切换后旧执行仍按其启动
-        # 版本呈现，机器 key 不上界面），快照缺失回退绑定当前版本
-        frozen_version_id = (execution.frozen_context or {}).get("workflowVersionId")
-        definition = None
-        if frozen_version_id:
-            from .models import WorkflowVersion
-            definition = WorkflowVersion.objects.filter(
-                id=frozen_version_id).values_list("definition", flat=True).first()
-        if definition is None:
-            definition = execution.binding.workflow_version.definition or {}
+        # 当前步骤：最新 running 节点，缺省回执行状态（只算最新执行，历史段不进导航）
+        definition = _frozen_definition(execution)
         node_names = {n.get("key"): (n.get("name") or n.get("key"))
-                      for n in ((definition or {}).get("nodes") or [])}
-
-        # 当前步骤：最新 running 节点，缺省回执行状态
+                      for n in (definition.get("nodes") or [])}
         step = None
         running_node = execution.node_records.exclude(
             status__in=["success", "failed", "skipped", "cancelled"]).order_by("-updated_at").first()
         if running_node is not None:
             step = node_names.get(running_node.node_key, running_node.node_key)
         elif execution.business_status == "waiting_human":
-            pending_node = execution.node_records.filter(status="success").order_by("-updated_at").first()
             step = "human"
 
         # 工件列表：与审批「依据」同一 helper（节点名映射在 helper 内按冻结快照解析）
@@ -1477,113 +1565,20 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             result=BusinessApproval.Result.PENDING).filter(
             Q(assignee=request.user) | Q(assignee__isnull=True)).first()
 
-        # 时间线：执行创建 → 节点记录 → 审批 → 终态（按时间归并）
-        # memberName = 该步执行者（叙事流步骤行「节点 — 执行者」的「谁在做」；
-        # 2026-11-04 #3：此前误用全局 current_member，每步显示同一人）
-        definition_nodes = {
-            n.get("key"): n for n in (_frozen_definition(execution).get("nodes") or [])}
-        frozen_members = (execution.frozen_context or {}).get("members") or []
-        # frozen 快照不存 role（成员收敛 §3.3 只钉 id/kind/userId）——AI 步骤
-        # 执行者用 agent 目录显示名（names，与成员页同源），不读快照 role
-        agent_role_by_def = {
-            str(m.get("agentDefinitionId")): names.get(str(m.get("agentDefinitionId")))
-            for m in frozen_members if m.get("kind") == "agent"}
-        human_ids = {m.get("userId") for m in frozen_members if m.get("kind") == "human" and m.get("userId")}
-        human_names = {}  # 指定审批人 → 显示名（人工步骤的「谁在做」）
-        if human_ids:
-            from plane.db.models import User as _User
-            human_names = {str(u.id): (u.display_name or u.email) for u in _User.objects.filter(id__in=human_ids)}
-
-        def _node_member_name(node_key: str) -> str | None:
-            node = definition_nodes.get(node_key) or {}
-            if node.get("type") in ("ai", "condition"):
-                return agent_role_by_def.get(str(node.get("expertId") or ""))
-            if node.get("type") == "human_approval":
-                return human_names.get(str(node.get("approverUserId") or ""))
-            return None
-
-        events = [{
-            "id": f"start:{execution.id}", "kind": "execution",
-            "status": "queued", "memberName": None, "nodeKey": None, "nodeName": None,
-            "createdAt": execution.created_at.isoformat(),
-        }]
-        for n in execution.node_records.order_by("updated_at"):
-            # 重试对用户透明（11-24 状态机定案）：尝试失败但额度未尽由写侧
-            # 落 RETRYING，这里只做状态映射——统一显示「执行中」、错误不
-            # 透出；FAILED 自此只表终态失败（重试耗尽），照常显示错误
-            is_retrying = n.status == "retrying"
-            # output：节点输出正文（叙事流每步结论行；失败节点回退 error）。
-            # 截断 4000——页内展开看全文，预览弹层仍走 artifact.content
-            raw_result = n.result or {}
-            normalized_error = raw_result.get("error_normalized") or {}
-            error_code = normalized_error.get("code") if isinstance(normalized_error, dict) else None
-            error_detail = normalized_error.get("detail") if isinstance(normalized_error, dict) else None
-            node_output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
-            from .node_runtime import rounds_json
-            member_name = _node_member_name(n.node_key)
-            events.append({
-                "id": f"node:{n.id}:{n.status}", "kind": "node",
-                "status": "running" if is_retrying else n.status, "nodeKey": n.node_key,
-                "nodeName": node_names.get(n.node_key, n.node_key),
-                "memberName": member_name,
-                "createdAt": n.updated_at.isoformat(),
-                "output": None if is_retrying else (node_output[:4000] or None),
-                "errorCode": None if is_retrying else error_code,
-                "errorDetail": None if is_retrying else ((error_detail or "")[:4000] or None),
-                # 工作过程留痕（11-24）：工具调用/生成段起止与耗时；空=无留痕
-                "trace": n.trace or None,
-                # 多轮（12-07 消息流）：当前轮序号 + 有序轮次（含历史轮独立
-                # trace/output、每轮 reason/trigger + 执行者名冻结），供消息流逐轮铺气泡
-                "attempt": n.attempt,
-                "rounds": rounds_json(n, member_name=member_name),
-                # 节点类型（12-07 消息流）：人工/条件节点不铺 agent 气泡（人工步骤
-                # 由审批卡+决策气泡承载，条件分支对用户不可见），前端据此过滤
-                "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
-            })
-        for a in execution.approvals.order_by("created_at"):
-            # 已作答答复附件（12-08 单一真值：不再投影成评论，附件随审批事件出，
-            # 消息流据此渲染下载）
-            answer_attachments = []
-            if a.attachment_ids:
-                from plane.db.models import FileAsset as _FA
-                for _asset in _FA.objects.filter(id__in=a.attachment_ids):
-                    answer_attachments.append({
-                        "id": str(_asset.id),
-                        "name": (_asset.attributes or {}).get("name")
-                                or _asset.asset.name.rsplit("/", 1)[-1],
-                    })
-            events.append({
-                "id": f"approval:{a.id}:{a.result}", "kind": "approval",
-                "status": a.result, "nodeKey": a.node_ref,
-                "nodeName": node_names.get(a.node_ref, a.node_ref),
-                # 发起求助的「员工名」（AI 节点上的审批=该节点 agent 发起，§10.2
-                # 用 agent 显示名而非节点名）；人工节点审批此值为 None
-                "memberName": _node_member_name(a.node_ref),
-                "createdAt": (a.answered_at or a.created_at).isoformat(),
-                # 已作答时 reason=所选选项文案（叙事流状态位显示它而非裸枚举）
-                "output": (a.reason if a.result != "pending" else None),
-                # in-turn 求助（request_human_input）vs 人工确认节点（§4.2/§4.3
-                # 两类审批区分）：前端据此渲染「答复了 XX」还是「通过/驳回」。
-                # 12-08 补：on_agent_ask 建的审批未标 in_turn，改按节点类型判
-                # agentAsk（AI/条件节点上的审批=agent 发起求助）——语义更准。
-                "inTurn": a.in_turn,
-                "agentAsk": (definition_nodes.get(a.node_ref) or {}).get("type") in ("ai", "condition"),
-                # 实际作答人显示名（12-08：决策气泡显成员名/判「我 vs 他人」）
-                "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
-                "answeredByName": (
-                    getattr(a.answered_by, "display_name", None)
-                    or getattr(a.answered_by, "email", None)
-                ) if a.answered_by_id else None,
-                "attachments": answer_attachments,
-            })
-        if execution.business_status in TERMINAL_STATUSES and execution.completed_at:
-            events.append({
-                "id": f"terminal:{execution.id}", "kind": "execution",
-                "status": execution.business_status, "memberName": None,
-                "nodeKey": None, "nodeName": None,
-                "createdAt": execution.completed_at.isoformat(),
-            })
-        events.sort(key=lambda e: e["createdAt"])
+        # 全历史执行段（12-08 执行历史）：每条执行独立重建时间线，按时间升序。
+        # 段内事件复用 _execution_timeline_events（节点名/执行者名按该执行自己的
+        # 冻结版本解析，版本切换后旧执行不漂移）
+        execution_segments = [
+            {
+                "id": e.id,
+                "index": idx,
+                "businessStatus": e.business_status,
+                "startedAt": e.created_at.isoformat(),
+                "completedAt": e.completed_at.isoformat() if e.completed_at else None,
+                "timeline": _execution_timeline_events(e, names),
+            }
+            for idx, e in enumerate(executions, start=1)
+        ]
 
         duration = None
         if execution.completed_at:
@@ -1606,7 +1601,9 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             "retryable": execution.business_status in TERMINAL_STATUSES,
             "artifacts": artifacts,
             "pendingApproval": _approval_json(pending) if pending else None,
-            "timeline": events,
+            # 全历史执行段（12-08）：替代原单执行 timeline；前端按 index 分段渲染，
+            # 段间用「第 N 次执行」标记隔开，像聊天一样连续显示完整工作过程
+            "executions": execution_segments,
             # 叙事流「排队中」的未来步骤（#3）：流程定义中尚未开始的节点名，
             # 剪枝感知——条件已选淘汰的分支不出现
             "upcomingSteps": _upcoming_steps(execution),
@@ -1806,6 +1803,10 @@ class DagNodeStartView(DagNodeRuntimeBase):
             return Response({"accepted": True, "status": record.status})
         record.status = NodeRuntimeRecord.Status.RUNNING
         record.last_event_id = request.data.get("eventId", "")
+        # 首轮开始时刻（12-08 因果排序）：仅首次启动落库；失败重试等重跑已由
+        # snapshot_attempt 重置 round_started_at，这里不再覆盖（None 守卫）
+        if record.round_started_at is None:
+            record.round_started_at = timezone.now()
         record.save()
         # 按发布版本 definition 的节点类型分派：人工节点 → handoff（waiting_human
         # + 建待审批）；AI/条件节点 → agent.invoke 命令（worker 真调 agwmngr）

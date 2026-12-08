@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Provádění dokončeno",
   "agent_teams_stream_end_cancelled": "Provádění bylo zrušeno",
   "agent_teams_stream_end_failed": "Provádění selhalo",
+  "agent_teams_stream_execution_segment": "Provedení {count}",
   "agent_teams_stream_decision_approved": "Potvrzeno",
   "agent_teams_stream_decision_rejected": "Zamítnuto",
   "agent_teams_banner_duration": "Probíhá již {duration}",

@@ -40,6 +40,7 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
     - trigger = 触发下一轮的内容（答复原文 / 驳回意见），截断 2000
     """
     attempts = list(record.attempts or [])
+    _now = timezone.now()
     attempts.append({
         "attempt": record.attempt or 1,
         "status": record.status,
@@ -47,7 +48,11 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
         "trace": list(record.trace or []),
         "reason": reason,
         "trigger": (trigger or "")[:2000],
-        "finished_at": timezone.now().isoformat(),
+        # 该轮开始时刻（12-08 因果排序）：主行 round_started_at 即「当前轮」的
+        # 开始，快照时取它作为「被快照这轮」的 started_at；首轮若未落库（旧数据）
+        # 退 None，回放层再回退 finished_at
+        "started_at": record.round_started_at.isoformat() if record.round_started_at else None,
+        "finished_at": _now.isoformat(),
     })
     record.attempts = attempts
     new_attempt = (record.attempt or 1) + 1
@@ -55,6 +60,9 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
     record.status = NodeRuntimeRecord.Status.RUNNING
     record.trace = []
     record.result = {}
+    # 新一轮开始：重跑由答复/驳回/失败触发，其开始时刻 ≈ 触发时刻（答复时刻），
+    # 保证重跑轮在消息流里排在触发它的答复之后（因果序）
+    record.round_started_at = _now
     return new_attempt
 
 
@@ -85,6 +93,7 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
             "status": s.get("status"),
             "output": (s.get("output") or "")[:4000],
             "trace": s.get("trace") or [],
+            "startedAt": s.get("started_at"),
             "finishedAt": s.get("finished_at"),
             "memberName": member_name,
         })
@@ -103,6 +112,7 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
         "output": output[:4000],
         "errorCode": error_code,
         "trace": record.trace or [],
+        "startedAt": record.round_started_at.isoformat() if record.round_started_at else None,
         "finishedAt": None,
         "memberName": member_name,
     })
@@ -147,6 +157,10 @@ class NodeRuntimeRecord(models.Model):
     # 每轮快照（12-07 执行看板消息流）：重跑前由 snapshot_attempt 追加。
     # 条目见 snapshot_attempt 文档。主行字段恒为「当前轮」，attempts 为历史轮。
     attempts = models.JSONField(default=list, blank=True)
+    # 当前轮开始时刻（12-08 因果排序）：重跑时由 snapshot_attempt 重置为新轮
+    # 开始；首轮由节点 start 落库。轮次在消息流里按它定位，而非靠 trace 首条
+    # 推导（trace 缺失的失败重试轮没有可靠开始时刻，曾致轮次错位）。
+    round_started_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

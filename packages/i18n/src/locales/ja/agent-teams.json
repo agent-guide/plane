@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "実行完了",
   "agent_teams_stream_end_cancelled": "実行がキャンセルされました",
   "agent_teams_stream_end_failed": "実行に失敗しました",
+  "agent_teams_stream_execution_segment": "第{count}回の実行",
   "agent_teams_stream_decision_approved": "確認済み",
   "agent_teams_stream_decision_rejected": "却下済み",
   "agent_teams_banner_duration": "経過 {duration}",

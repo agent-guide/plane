@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Uitvoering voltooid",
   "agent_teams_stream_end_cancelled": "Uitvoering geannuleerd",
   "agent_teams_stream_end_failed": "Uitvoering mislukt",
+  "agent_teams_stream_execution_segment": "Uitvoering {count}",
   "agent_teams_stream_decision_approved": "Bevestigd",
   "agent_teams_stream_decision_rejected": "Afgewezen",
   "agent_teams_banner_duration": "Bezig sinds {duration}",

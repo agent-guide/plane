@@ -134,6 +134,24 @@ class RoundsJsonTests(TestCase):
         self.assertTrue(all(r["memberName"] is None for r in rounds_json(rec)))
 
 
+    def test_round_started_at_tracks_redo_causality(self):
+        """12-08 因果排序：round_started_at 首轮未落库时 startedAt None；重跑由
+        snapshot_attempt 重置为新轮开始，历史轮快照存该轮开始时刻，rounds_json
+        据此重建 startedAt——重跑轮开始≈触发时刻，排在触发它的答复之后。"""
+        rec = self._record()
+        # 首轮未 start（round_started_at 未落库）：startedAt None（回放层回退 finishedAt）
+        self.assertIsNone(rounds_json(rec)[0]["startedAt"])
+        # 首轮 start 落库
+        rec.round_started_at = dj_tz.now()
+        before = rec.round_started_at
+        # 重跑：重置 round_started_at 为新轮开始；历史轮快照存旧开始时刻
+        snapshot_attempt(rec, reason=AttemptReason.ASK_ANSWER, trigger="答复")
+        self.assertIsNotNone(rec.round_started_at)
+        rounds = rounds_json(rec)
+        self.assertEqual(rounds[0]["startedAt"], before.isoformat())  # 历史轮开始时刻冻结
+        self.assertIsNotNone(rounds[1]["startedAt"])  # 当前轮开始 = 重跑时刻
+
+
 class CommentReadMarkTests(TestCase):
     """插话回执：supplement_entries 返回评论时标记 agent_read_at。"""
 

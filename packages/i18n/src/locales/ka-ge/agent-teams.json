@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "შესრულება დასრულდა",
   "agent_teams_stream_end_cancelled": "შესრულება გაუქმდა",
   "agent_teams_stream_end_failed": "შესრულება ჩავარდა",
+  "agent_teams_stream_execution_segment": "შესრულება {count}",
   "agent_teams_stream_decision_approved": "დადასტურებულია",
   "agent_teams_stream_decision_rejected": "უარყოფილია",
   "agent_teams_banner_duration": "მიმდინარეობს {duration}",

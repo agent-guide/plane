@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Vykonávanie dokončené",
   "agent_teams_stream_end_cancelled": "Vykonávanie bolo zrušené",
   "agent_teams_stream_end_failed": "Vykonávanie zlyhalo",
+  "agent_teams_stream_execution_segment": "Vykonanie {count}",
   "agent_teams_stream_decision_approved": "Potvrdené",
   "agent_teams_stream_decision_rejected": "Zamietnuté",
   "agent_teams_banner_duration": "Prebieha od {duration}",

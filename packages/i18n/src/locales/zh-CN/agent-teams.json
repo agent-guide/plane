@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "执行完成",
   "agent_teams_stream_end_cancelled": "执行已取消",
   "agent_teams_stream_end_failed": "执行失败",
+  "agent_teams_stream_execution_segment": "第 {count} 次执行",
   "agent_teams_stream_decision_approved": "已确认",
   "agent_teams_stream_decision_rejected": "已驳回",
   "agent_teams_banner_duration": "已进行 {duration}",

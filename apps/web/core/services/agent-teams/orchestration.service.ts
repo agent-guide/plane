@@ -609,12 +609,25 @@ export interface OrchestrationRound {
   status: string;
   output: string;
   trace: OrchestrationTraceEntry[];
+  /** 本轮开始时刻（12-08 因果排序：写侧落库，非 trace 推导）；缺省退 finishedAt。 */
+  startedAt?: string | null;
   /** 本轮结束时刻（历史轮有；当前轮进行中为 null）。 */
   finishedAt: string | null;
   /** 当前轮的失败错误码（历史轮快照不存错误码）。 */
   errorCode?: AgentErrorCode | null;
   /** 执行者显示名（§11.2 I 名字冻结：历史回放用当时名）。 */
   memberName?: string | null;
+}
+
+/** 一次执行（12-08 执行历史：取消→重跑产生多条执行，每条一段时间线）。 */
+export interface OrchestrationExecutionSegment {
+  id: string;
+  /** 1 起的执行序号（时间升序），用于「第 N 次执行」分段标记。 */
+  index: number;
+  businessStatus: string;
+  startedAt: string;
+  completedAt: string | null;
+  timeline: OrchestrationTimelineEvent[];
 }
 
 /** 工作过程留痕条目：t=epoch ms；k=tool|gen；s=start|touch|end；ms=该段
@@ -645,7 +658,8 @@ export interface OrchestrationWorkItemRuntime {
   retryable: boolean;
   artifacts: OrchestrationRuntimeArtifact[];
   pendingApproval: OrchestrationApproval | null;
-  timeline: OrchestrationTimelineEvent[];
+  /** 全历史执行段（12-08 执行历史：多条执行按时间升序；末段=当前执行）。 */
+  executions: OrchestrationExecutionSegment[];
   /** 叙事流「排队中」的未来步骤名（剪枝感知，#3） */
   upcomingSteps?: string[];
 }

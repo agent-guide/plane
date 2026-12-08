@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Wykonanie zakończone",
   "agent_teams_stream_end_cancelled": "Wykonanie anulowano",
   "agent_teams_stream_end_failed": "Wykonanie nie powiodło się",
+  "agent_teams_stream_execution_segment": "Wykonanie {count}",
   "agent_teams_stream_decision_approved": "Potwierdzono",
   "agent_teams_stream_decision_rejected": "Odrzucono",
   "agent_teams_banner_duration": "Trwa od {duration}",

@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Изпълнението завърши",
   "agent_teams_stream_end_cancelled": "Изпълнението е отменено",
   "agent_teams_stream_end_failed": "Неуспешно изпълнение",
+  "agent_teams_stream_execution_segment": "Изпълнение {count}",
   "agent_teams_stream_decision_approved": "Потвърдено",
   "agent_teams_stream_decision_rejected": "Отхвърлено",
   "agent_teams_banner_duration": "Изпълнява се {duration}",

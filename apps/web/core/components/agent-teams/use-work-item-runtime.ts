@@ -76,7 +76,15 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     }
   );
   const pendingStart = !!summary && (summary as { pendingStart?: boolean }).pendingStart;
-  const timeline: OrchestrationTimelineEvent[] = summary?.timeline ?? [];
+  // 全历史执行段（12-08 执行历史）：末段=当前执行；timeline 收敛到最新执行，
+  // 供叙事流步骤导航使用（导航只关心当前进度，不铺历史）。timeline 用 useMemo
+  // 锚定 summary（SWR 稳定引用），避免每次渲染新建数组导致 steps 导航反复重算。
+  const executions = summary?.executions ?? [];
+  const timeline = useMemo<OrchestrationTimelineEvent[]>(
+    () => executions[executions.length - 1]?.timeline ?? [],
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- executions 派生自 summary
+    [summary]
+  );
   const loading = isLoading && !summary;
   const [answering, setAnswering] = useState("");
   const [textAnswer, setTextAnswer] = useState("");
@@ -107,7 +115,7 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
   // 叙事流步骤：事件按 nodeKey 归并（approval 事件并入同节点）
   const steps: StreamStep[] = useMemo(() => {
     const byNode = new Map<string, StreamStep>();
-    for (const event of summary?.timeline ?? []) {
+    for (const event of timeline) {
       if (event.kind === "execution" || !event.nodeKey) continue;
       const name = event.nodeName || event.nodeKey;
       const existing = byNode.get(event.nodeKey);
@@ -143,7 +151,7 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
       }
     }
     return Array.from(byNode.values());
-  }, [summary]); // timeline 均为 summary 派生，锚定整体引用
+  }, [timeline]);
 
   const currentStepKey = useMemo(() => {
     if (summary?.pendingApproval) return summary.pendingApproval.nodeRef;
@@ -287,6 +295,7 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     // data
     summary,
     timeline,
+    executions,
     steps,
     currentStepKey,
     pendingStart,

@@ -600,6 +600,7 @@
   "agent_teams_stream_end_completed": "Thực hiện hoàn tất",
   "agent_teams_stream_end_cancelled": "Đã hủy thực hiện",
   "agent_teams_stream_end_failed": "Thực hiện thất bại",
+  "agent_teams_stream_execution_segment": "Lần thực hiện {count}",
   "agent_teams_stream_decision_approved": "Đã xác nhận",
   "agent_teams_stream_decision_rejected": "Đã từ chối",
   "agent_teams_banner_duration": "Đã thực hiện {duration}",

@@ -216,6 +216,23 @@ function StatusBadge({ status }: { status: string }) {
   return <span className={`flex-shrink-0 rounded px-2 py-0.5 text-caption-sm-medium ${hit.cls}`}>{t(hit.key)}</span>;
 }
 
+/** 执行段分隔标记（12-08 执行历史）：全历史分段的「第 N 次执行」分隔线。
+    取消→重跑产生多条执行，段间用此线隔开——像聊天一样连续显示完整工作过程，
+    每段起点标注序号 + 结果状态（历史段）或当前状态（末段）。 */
+function ExecutionSegmentMarker({ index, status }: { index: number; status: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-5 mb-1 flex items-center gap-2" data-testid="execution-segment-marker">
+      <span className="bg-subtle h-px flex-1" aria-hidden />
+      <span className="flex flex-shrink-0 items-center gap-1.5 text-caption-sm-medium text-secondary">
+        {t("agent_teams_stream_execution_segment", { count: index })}
+        <StatusBadge status={status} />
+      </span>
+      <span className="bg-subtle h-px flex-1" aria-hidden />
+    </div>
+  );
+}
+
 export const ExecutionMessageStream = observer(function ExecutionMessageStream(props: Props) {
   const { workspaceSlug, projectId, issueId, disabled = false } = props;
   const { t } = useTranslation();
@@ -224,6 +241,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
   const {
     summary,
     timeline,
+    executions,
     steps: navSteps,
     currentStepKey,
     pendingStart,
@@ -283,130 +301,151 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
   /** 合流：runtime 事件（逐轮气泡/决策人气泡/审批卡/终态印记/节点分隔线）与
       评论区（评论 + 变更活动）按时间序归并。 */
   const entries = useMemo<StreamEntry[]>(() => {
-    if (!summary?.timeline) return [];
+    if (!summary || !executions.length) return [];
     const items: StreamEntry[] = [];
 
-    for (const event of timeline) {
-      const ts = new Date(event.createdAt).getTime();
-      if (event.kind === "execution") {
-        if (event.status !== "queued") {
-          // 终态印记（开始时刻由 banner 承载，不重复占一条流）
-          items.push({
-            key: event.id,
-            ts,
-            prio: 0,
-            node: (
-              <MarkerRow tone={event.status === "failed" ? "danger" : undefined}>
-                {t(`agent_teams_stream_end_${event.status}`)}
-                {event.status === "completed" && summary.durationSeconds != null
-                  ? ` · ${durationText(summary.durationSeconds)}`
-                  : ""}
-              </MarkerRow>
-            ),
-          });
-        }
-        continue;
-      }
-      if (event.kind === "approval") {
-        if (event.status === "pending") {
-          continue; // 待审批卡按 pendingApproval 单独提升渲染（见下）
-        }
-        // 已作答审批 = 协作流里人的消息（§4.2 三类区分）：
-        // 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）。
-        // 12-08：按节点类型判 agentAsk——on_agent_ask 建的审批未标 in_turn，
-        // 原 inTurn 判据失真（求助答复被显示成「已确认」）
-        // 「答复了 XX」的 XX = 发起求助的员工名（memberName），非节点名（§10.2）
-        const askNodeName = event.memberName || event.nodeName || event.nodeKey || "";
-        const agentAsk = event.agentAsk ?? event.inTurn ?? false;
-        // 右=我作答的决策，左=他人作答（ answered_by 判「我 vs 他人」，§10.2）
-        const mine = !!event.answeredById && event.answeredById === currentUser?.id;
-        if (agentAsk) {
-          // agent 求助的 rejected = 终止执行（取消），不是「答复」也不是「驳回重做」
-          // ——由终态印记「执行已取消」承载，这里不渲染成「答复了/驳回」气泡
-          //（否则取消被显示成答复、且无作答人）
-          if (event.status !== "approved") continue;
-          items.push({
-            key: event.id,
-            ts,
-            prio: 1,
-            node: (
-              <HumanBubble
-                at={event.createdAt}
-                mine={mine}
-                member={event.answeredByName}
-                label={t("agent_teams_decision_answered", { name: askNodeName })}
-                body={event.output ?? ""}
-                attachments={event.attachments}
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-              />
-            ),
-          });
-        } else {
-          const rejected = event.status === "rejected";
-          items.push({
-            key: event.id,
-            ts,
-            prio: 1,
-            node: (
-              <HumanBubble
-                at={event.createdAt}
-                mine={mine}
-                member={event.answeredByName}
-                tone={rejected ? "danger" : undefined}
-                label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
-                body={event.output ?? ""}
-                attachments={event.attachments}
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-              />
-            ),
-          });
-        }
-        continue;
-      }
-      // 人工/条件节点不铺 agent 气泡：人工步骤由审批卡 + 决策气泡承载，
-      // 条件分支对用户不可见——否则会出现「审批人 admin 的空 agent 气泡」这类假消息
-      if (event.nodeType === "human_approval" || event.nodeType === "condition") continue;
-
-      // node 事件 → 逐轮气泡。节点上下文由气泡头部统一承载（成员名·节点名），
-      // 不再另插「节点开始」分隔线（同信息两遍、且细线印记不可见——12-08 定案去掉）
-      const rounds = roundsOf(event);
-      const isCurrentNode = event.nodeKey === currentStepKey;
-      const folded = foldRounds(rounds);
-      folded.forEach(({ round, autoRetries, humanIndex }, index) => {
-        const isLatest = index === folded.length - 1;
-        // 轮次定位回退链：开始时刻（trace 首条）→ 结束时刻（finishedAt）→ 节点事件。
-        // in-turn 答复发生在轮中，若按完成时刻定位会先答后问；而 trace 缺失的轮
-        // （失败重试轮不记 trace）只有 finishedAt，回退到节点事件又必然错位
-        const finishedMs = round.finishedAt ? new Date(round.finishedAt).getTime() : null;
-        const startMs = round.trace?.[0]?.t;
-        const positionedMs = startMs ?? finishedMs ?? new Date(event.createdAt).getTime();
-        const at = startMs ? new Date(startMs).toISOString() : (round.finishedAt ?? event.createdAt);
+    for (const exec of executions) {
+      const isCurrentExec = exec.id === summary.executionId;
+      // 每段执行自己的耗时（历史段终端印记不套用最新执行耗时）
+      const execDuration = exec.completedAt
+        ? (new Date(exec.completedAt).getTime() - new Date(exec.startedAt).getTime()) / 1000
+        : null;
+      // 执行段分隔标记（12-08 执行历史）：多执行（取消→重跑）时段间清晰隔开，
+      // 像聊天一样连续显示完整工作过程；单执行不铺分隔线（无分段歧义）
+      if (executions.length > 1) {
         items.push({
-          key: `${event.id}:${round.attempt}`,
-          ts: positionedMs,
-          prio: 2,
-          node: (
-            <AgentRoundBubble
-              nodeKey={event.nodeKey ?? ""}
-              nodeName={event.nodeName || event.nodeKey || ""}
-              memberName={event.memberName ?? null}
-              round={round}
-              isCurrentRound={isCurrentNode && isLatest && round.finishedAt == null}
-              isLatestRound={isLatest}
-              at={at}
-              errorCode={isLatest ? event.errorCode : null}
-              errorDetail={isLatest ? event.errorDetail : null}
-              teamId={summary.teamId}
-              nowTick={nowTick}
-              autoRetries={autoRetries}
-              totalRounds={folded.length}
-              displayAttempt={humanIndex}
-            />
-          ),
+          key: `exec-segment:${exec.id}`,
+          ts: new Date(exec.startedAt).getTime(),
+          prio: -1,
+          node: <ExecutionSegmentMarker index={exec.index} status={exec.businessStatus} />,
         });
-      });
+      }
+      for (const event of exec.timeline) {
+        const ts = new Date(event.createdAt).getTime();
+        if (event.kind === "execution") {
+          if (event.status !== "queued") {
+            // 终态印记（开始时刻由 banner 承载，不重复占一条流）
+            items.push({
+              key: event.id,
+              ts,
+              prio: 0,
+              node: (
+                <MarkerRow tone={event.status === "failed" ? "danger" : undefined}>
+                  {t(`agent_teams_stream_end_${event.status}`)}
+                  {event.status === "completed" && execDuration != null ? ` · ${durationText(execDuration)}` : ""}
+                </MarkerRow>
+              ),
+            });
+          }
+          continue;
+        }
+        if (event.kind === "approval") {
+          if (event.status === "pending") {
+            continue; // 待审批卡按 pendingApproval 单独提升渲染（见下）
+          }
+          // 已作答审批 = 协作流里人的消息（§4.2 三类区分）：
+          // 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）。
+          // 12-08：按节点类型判 agentAsk——on_agent_ask 建的审批未标 in_turn，
+          // 原 inTurn 判据失真（求助答复被显示成「已确认」）
+          // 「答复了 XX」的 XX = 发起求助的员工名（memberName），非节点名（§10.2）
+          const askNodeName = event.memberName || event.nodeName || event.nodeKey || "";
+          const agentAsk = event.agentAsk ?? event.inTurn ?? false;
+          // 右=我作答的决策，左=他人作答（ answered_by 判「我 vs 他人」，§10.2）
+          const mine = !!event.answeredById && event.answeredById === currentUser?.id;
+          if (agentAsk) {
+            // agent 求助的 rejected = 终止执行（取消），不是「答复」也不是「驳回重做」
+            // ——由终态印记「执行已取消」承载，这里不渲染成「答复了/驳回」气泡
+            //（否则取消被显示成答复、且无作答人）
+            if (event.status !== "approved") continue;
+            items.push({
+              key: event.id,
+              ts,
+              prio: 1,
+              node: (
+                <HumanBubble
+                  at={event.createdAt}
+                  mine={mine}
+                  member={event.answeredByName}
+                  label={t("agent_teams_decision_answered", { name: askNodeName })}
+                  body={event.output ?? ""}
+                  attachments={event.attachments}
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                />
+              ),
+            });
+          } else {
+            const rejected = event.status === "rejected";
+            items.push({
+              key: event.id,
+              ts,
+              prio: 1,
+              node: (
+                <HumanBubble
+                  at={event.createdAt}
+                  mine={mine}
+                  member={event.answeredByName}
+                  tone={rejected ? "danger" : undefined}
+                  label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
+                  body={event.output ?? ""}
+                  attachments={event.attachments}
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                />
+              ),
+            });
+          }
+          continue;
+        }
+        // 人工/条件节点不铺 agent 气泡：人工步骤由审批卡 + 决策气泡承载，
+        // 条件分支对用户不可见——否则会出现「审批人 admin 的空 agent 气泡」这类假消息
+        if (event.nodeType === "human_approval" || event.nodeType === "condition") continue;
+
+        // node 事件 → 逐轮气泡。节点上下文由气泡头部统一承载（成员名·节点名），
+        // 不再另插「节点开始」分隔线（同信息两遍、且细线印记不可见——12-08 定案去掉）
+        const rounds = roundsOf(event);
+        const isCurrentNode = isCurrentExec && event.nodeKey === currentStepKey;
+        const folded = foldRounds(rounds);
+        folded.forEach(({ round, autoRetries, humanIndex }, index) => {
+          const isLatest = index === folded.length - 1;
+          // 轮次定位：显式 startedAt（写侧落库，因果锚定——重跑轮的开始=触发它的答复
+          // 时刻，排在答复之后）→ trace 首条（旧数据回退）→ finishedAt → 节点事件。
+          // 不再把 trace 首条当主判据：trace 缺失的失败重试轮没有可靠开始时刻，
+          // 靠它定位会与答复交叉错位（12-08 因果排序定案）
+          const startedMs = round.startedAt ? new Date(round.startedAt).getTime() : null;
+          const traceMs = round.trace?.[0]?.t;
+          const finishedMs = round.finishedAt ? new Date(round.finishedAt).getTime() : null;
+          const positionedMs = startedMs ?? traceMs ?? finishedMs ?? new Date(event.createdAt).getTime();
+          const at = startedMs
+            ? round.startedAt!
+            : traceMs
+              ? new Date(traceMs).toISOString()
+              : (round.finishedAt ?? event.createdAt);
+          items.push({
+            key: `${event.id}:${round.attempt}`,
+            ts: positionedMs,
+            prio: 2,
+            node: (
+              <AgentRoundBubble
+                nodeKey={event.nodeKey ?? ""}
+                nodeName={event.nodeName || event.nodeKey || ""}
+                memberName={event.memberName ?? null}
+                round={round}
+                isCurrentRound={isCurrentNode && isLatest && round.finishedAt == null}
+                isLatestRound={isLatest}
+                at={at}
+                errorCode={isLatest ? event.errorCode : null}
+                errorDetail={isLatest ? event.errorDetail : null}
+                teamId={summary.teamId}
+                nowTick={nowTick}
+                autoRetries={autoRetries}
+                totalRounds={folded.length}
+                displayAttempt={humanIndex}
+              />
+            ),
+          });
+        });
+      }
     }
 
     // 待审批卡提升：位置=该审批建立时刻（在流里等人的那一刻）
@@ -432,9 +471,11 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     }
 
     // 作答投影评论去重：_write_answer_comment 把审批 reason 投影成一条同文评论
-    // （投影非事实源），与审批「答复了/已确认」决策气泡重复——按 reason 文本去重
+    // （投影非事实源），与审批「答复了/已确认」决策气泡重复——按 reason 文本去重。
+    // 12-08 执行历史：跨全历史所有执行段的答复文案去重（历史执行的投影评论也去）
     const answerOutputs = new Set(
-      timeline
+      executions
+        .flatMap((e) => e.timeline)
         .filter((e) => e.kind === "approval" && e.status !== "pending")
         .map((e) => (e.output || "").trim())
         .filter(Boolean)
@@ -494,7 +535,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
 
     return items.toSorted((a, b) => a.ts - b.ts || a.prio - b.prio);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 全部派生自两个整体引用
-  }, [summary, activityAndComments, currentStepKey, nowTick]);
+  }, [summary, executions, activityAndComments, currentStepKey, nowTick]);
 
   // 未绑定（无执行记录、无绑定信号）：回退既有活动区，行为不变
   if (!loading && !summary && !pendingStart) {
