@@ -347,8 +347,11 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
         try:
             _conn = direct_call_svc.resolve_connection_safe(workspace_id)
             _dep_id, runtime_type = direct_call_svc.resolve_deployment(_conn, agent_definition_id)
+            # 12-09：先领取（按部署，无需 bindingId）再取连接——连接要求「凭据已交付」，
+            # 而交付由领取完成；旧顺序先连接会撞「verified external credential required」
+            # （与 worker 同款修法，chat 路径此前漏改）。
+            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), _dep_id)
             _info = direct_call_svc.connection_info(_conn, _dep_id, workspace_key=str(workspace_id))
-            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), _dep_id, _info.binding_id)
         except direct_call_svc.DirectCallError as exc:
             raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
         deployment = {"id": _dep_id}
