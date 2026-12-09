@@ -46,11 +46,16 @@ const workspaceService = new WorkspaceService();
 /** 执行平台租户绑定（2026-12-04 定案：创建时填写租户ID+应用凭据）。
  * 返回 i18n key：成功 null；失败按错误码给人话（12-06 探真上线——错凭据
  * 当场说清原因，不再笼统「绑定失败」）。 */
-const bindPlatform = async (workspaceSlug: string, tenantId: string, token: string): Promise<string | null> => {
+const bindPlatform = async (
+  workspaceSlug: string,
+  tenantId: string,
+  token: string,
+  applicationId: string
+): Promise<string | null> => {
   const response = await fetch(`/api/workspaces/${workspaceSlug}/orchestration/binding/`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tenantId, token }),
+    body: JSON.stringify({ tenantId, token, applicationId }),
   });
   if (response.ok) return null;
   const code = await response
@@ -89,9 +94,14 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
     setValue,
     getValues,
     formState: { errors, isSubmitting, isValid },
-  } = useForm<IWorkspace & { tenantId?: string; platformToken?: string }>({ defaultValues, mode: "onChange" });
+  } = useForm<IWorkspace & { tenantId?: string; platformToken?: string; applicationId?: string }>({
+    defaultValues,
+    mode: "onChange",
+  });
 
-  const handleCreateWorkspace = async (formData: IWorkspace & { tenantId?: string; platformToken?: string }) => {
+  const handleCreateWorkspace = async (
+    formData: IWorkspace & { tenantId?: string; platformToken?: string; applicationId?: string }
+  ) => {
     // 租户 ID 与应用凭据必填（2026-12-04 定案；Enter 直提的兜底——正常路径按钮已禁用）
     if (!formData.tenantId?.trim() || !formData.platformToken?.trim()) {
       setToast({
@@ -111,7 +121,8 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
           const bindError = await bindPlatform(
             workspaceResponse.slug,
             formData.tenantId.trim(),
-            formData.platformToken.trim()
+            formData.platformToken.trim(),
+            formData.applicationId?.trim() ?? ""
           );
           if (bindError) {
             setToast({
@@ -349,6 +360,36 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
               )}
             />
             <span className="text-caption-sm-regular text-tertiary">{t("orchestration_platform.hint")}</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 text-body-xs-regular">
+          <span>
+            {t("orchestration_platform.application_id")}
+            <span className="ml-0.5 text-danger-primary">*</span>
+          </span>
+          <div className="flex flex-col gap-1">
+            <Controller
+              control={control}
+              name="applicationId"
+              rules={{ required: t("orchestration_platform.required") }}
+              render={({ field: { value, onChange, ref } }) => (
+                <Field name="platformApplicationId" invalid={Boolean(errors.applicationId)}>
+                  <InputGroup size="2xl">
+                    <Input
+                      size="2xl"
+                      id="platformApplicationId"
+                      type="text"
+                      value={value ?? ""}
+                      onChange={onChange}
+                      ref={ref}
+                      placeholder={t("orchestration_platform.application_id_placeholder")}
+                      autoComplete="off"
+                    />
+                  </InputGroup>
+                </Field>
+              )}
+            />
+            <span className="text-caption-sm-regular text-danger-primary">{errors?.applicationId?.message}</span>
           </div>
         </div>
       </div>

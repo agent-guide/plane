@@ -397,6 +397,8 @@
     "label": "Locataire",
     "credential_rejected": "L'ID de locataire ou les identifiants sont incorrects. Les identifiants doivent appartenir à ce locataire.",
     "platform_unreachable": "La plateforme d'exécution est momentanément inaccessible. Réessayez plus tard.",
-    "tenant_locked": "Des équipes existent ; le locataire ne peut pas être modifié. Traitez d'abord les équipes."
+    "tenant_locked": "Des équipes existent ; le locataire ne peut pas être modifié. Traitez d'abord les équipes.",
+    "application_id": "ID d'application",
+    "application_id_placeholder": "Collez l'ID d'application émis par la console d'administration"
   }
 }

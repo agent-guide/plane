@@ -397,6 +397,8 @@
     "label": "Inquilino",
     "credential_rejected": "El ID de inquilino o la credencial es incorrecto. La credencial debe pertenecer a este inquilino.",
     "platform_unreachable": "No se puede conectar con la plataforma de ejecución ahora mismo. Inténtalo de nuevo más tarde.",
-    "tenant_locked": "Ya existen equipos; el inquilino no se puede cambiar. Gestione primero los equipos."
+    "tenant_locked": "Ya existen equipos; el inquilino no se puede cambiar. Gestione primero los equipos.",
+    "application_id": "ID de aplicación",
+    "application_id_placeholder": "Pega el ID de aplicación emitido por la consola de administración"
   }
 }

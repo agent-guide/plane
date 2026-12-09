@@ -467,6 +467,7 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
                 return Response(None)
         return Response({
             "tenantId": binding.tenant_id,
+            "applicationId": binding.application_id,
             "tokenExpiresAt": binding.token_expires_at,
             "updatedAt": binding.updated_at,
         })
@@ -481,7 +482,7 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
         tenant_id = str(request.data.get("tenantId") or "").strip()
         token = str(request.data.get("token") or "").strip()
         application_id = str(request.data.get("applicationId") or "").strip()
-        if not tenant_id or not token:
+        if not tenant_id or not application_id:
             return Response(error_payload("binding_fields_required"), status=400)
         expires_raw = str(request.data.get("tokenExpiresAt") or "").strip() or None
 
@@ -490,16 +491,22 @@ class WorkspaceOrchestrationBindingEndpoint(OrchestrationBaseView):
             # 改绑逃生口：无团队 = 允许（绑错租户可自救）；有团队 = 锁定
             if AgentTeam.objects.filter(workspace=ws).exists():
                 return Response(error_payload("binding_immutable"), status=409)
-        # 写入前探真（12-06 定案：错凭据当场拒，不静默落库）
-        rejected = self._probe_tenant(tenant_id, token)
-        if rejected is not None:
-            return rejected
+        # 凭据：新建必填；已有绑定且同租户时可不传（仅改 applicationId，复用既有
+        # token）；改绑必须传（新租户凭据）
+        if not token and (binding is None or binding.tenant_id != tenant_id):
+            return Response(error_payload("binding_fields_required"), status=400)
+        # 写入前探真（12-06 定案：错凭据当场拒，不静默落库）；复用既有 token 的
+        # applicationId-only 更新无需重探（凭据未变）
+        if token:
+            rejected = self._probe_tenant(tenant_id, token)
+            if rejected is not None:
+                return rejected
         if binding is not None:
             # 同租户：凭据轮换豁免；改绑（无团队逃生口）：连租户一起换
             binding.tenant_id = tenant_id
-            write_binding_token(binding, token)
-            if application_id:
-                binding.application_id = application_id
+            if token:
+                write_binding_token(binding, token)
+            binding.application_id = application_id
             if expires_raw:
                 from django.utils.dateparse import parse_datetime
                 parsed = parse_datetime(expires_raw)

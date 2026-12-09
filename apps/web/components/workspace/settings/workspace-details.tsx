@@ -42,9 +42,12 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
   // states
   const [isLoading, setIsLoading] = useState(false);
   const [isImageUploadModalOpen, setIsImageUploadModalOpen] = useState(false);
-  const [orchestrationBinding, setOrchestrationBinding] = useState<{ tenantId: string } | null>(null);
+  const [orchestrationBinding, setOrchestrationBinding] = useState<{ tenantId: string; applicationId?: string } | null>(
+    null
+  );
   // 改绑逃生口（12-06）：无团队时租户 ID 可改（绑错租户可自救），有团队锁定
   const [tenantIdInput, setTenantIdInput] = useState("");
+  const [applicationIdInput, setApplicationIdInput] = useState("");
   const [hasTeams, setHasTeams] = useState(true);
   // store hooks
   const { currentWorkspace, updateWorkspace } = useWorkspace();
@@ -77,11 +80,14 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
 
     try {
       await updateWorkspace(currentWorkspace.slug, payload);
-      // 平台绑定：凭据轮换（填了新凭据）或改绑（无团队时改了租户 ID）
+      // 平台绑定：凭据轮换（填了新凭据）/改绑（无团队时改了租户 ID）/改应用 ID
       const newToken = (formData as IWorkspace & { orchestration_token?: string }).orchestration_token;
       const nextTenant = tenantIdInput.trim();
+      const nextApplicationId = applicationIdInput.trim();
       const tenantChanged = Boolean(orchestrationBinding) && nextTenant !== orchestrationBinding?.tenantId;
-      if (newToken?.trim() || tenantChanged) {
+      const applicationIdChanged =
+        Boolean(orchestrationBinding) && nextApplicationId !== (orchestrationBinding?.applicationId ?? "");
+      if (newToken?.trim() || tenantChanged || applicationIdChanged) {
         const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
         const bindingRes = await fetch(`/api/workspaces/${currentWorkspace.slug}/orchestration/binding/`, {
           method: "PUT",
@@ -92,6 +98,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
           body: JSON.stringify({
             tenantId: nextTenant,
             token: newToken?.trim() || "",
+            applicationId: nextApplicationId,
           }),
         });
         if (!bindingRes.ok) {
@@ -112,7 +119,9 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
           setToast({ title: "Error!", type: "error", message: t(messageKey) });
           return;
         }
-        setOrchestrationBinding((prev) => (prev ? { ...prev, tenantId: nextTenant } : prev));
+        setOrchestrationBinding((prev) =>
+          prev ? { ...prev, tenantId: nextTenant, applicationId: nextApplicationId } : prev
+        );
         reset((prev) => ({ ...prev, orchestration_token: "" }) as IWorkspace & { orchestration_token?: string });
       }
       setToast({
@@ -178,7 +187,9 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
         if (data?.tenantId) {
           setOrchestrationBinding(data);
           setTenantIdInput(data.tenantId);
+          setApplicationIdInput(data.applicationId ?? "");
         }
+        return data;
       })
       .catch(() => {});
     // 团队存在性：决定租户 ID 是否可改（后端同门槛校验，前端只是如实展示）
@@ -379,6 +390,19 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
                     disabled={!isAdmin}
                   />
                 )}
+              />
+            </div>
+            <div className="col-span-1 flex flex-col gap-1.5">
+              <InputField
+                size="lg"
+                orientation="vertical"
+                id="orchestration-application-id"
+                type="text"
+                value={applicationIdInput}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setApplicationIdInput(e.target.value)}
+                label={t("orchestration_platform.application_id")}
+                disabled={!isAdmin}
+                placeholder={t("orchestration_platform.application_id_placeholder")}
               />
             </div>
           </div>

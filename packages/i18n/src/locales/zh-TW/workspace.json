@@ -397,6 +397,8 @@
     "label": "租戶",
     "credential_rejected": "租戶 ID 或應用憑證不正確，請核對後重試（憑證需屬於該租戶）",
     "platform_unreachable": "暫時無法連線執行平台，請稍後重試",
-    "tenant_locked": "已有團隊，租戶不可更改；如需更換請先處理團隊"
+    "tenant_locked": "已有團隊，租戶不可更改；如需更換請先處理團隊",
+    "application_id": "應用 ID",
+    "application_id_placeholder": "貼上管理端簽發的應用 ID"
   }
 }

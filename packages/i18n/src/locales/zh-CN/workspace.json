@@ -397,6 +397,8 @@
     "label": "租户",
     "credential_rejected": "租户 ID 或应用凭据不正确，请核对后重试（凭据需属于该租户）",
     "platform_unreachable": "暂时无法连接执行平台，请稍后重试",
-    "tenant_locked": "已有团队，租户不可更改；如需更换请先处理团队"
+    "tenant_locked": "已有团队，租户不可更改；如需更换请先处理团队",
+    "application_id": "应用 ID",
+    "application_id_placeholder": "粘贴管理端签发的应用 ID"
   }
 }

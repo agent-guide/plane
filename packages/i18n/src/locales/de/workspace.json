@@ -397,6 +397,8 @@
     "label": "Mandant",
     "credential_rejected": "Mandanten-ID oder Anmeldedaten sind falsch. Die Anmeldedaten müssen zu diesem Mandanten gehören.",
     "platform_unreachable": "Die Ausführungsplattform ist derzeit nicht erreichbar. Bitte später erneut versuchen.",
-    "tenant_locked": "Es existieren Teams; der Mandant kann nicht geändert werden. Bitte zuerst die Teams auflösen."
+    "tenant_locked": "Es existieren Teams; der Mandant kann nicht geändert werden. Bitte zuerst die Teams auflösen.",
+    "application_id": "Anwendungs-ID",
+    "application_id_placeholder": "In der Admin-Konsole ausgestellte Anwendungs-ID einfügen"
   }
 }

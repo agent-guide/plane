@@ -397,6 +397,8 @@
     "label": "Tenant",
     "credential_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
     "platform_unreachable": "Cannot reach the execution platform right now. Please try again later.",
-    "tenant_locked": "Teams already exist; the tenant cannot be changed. Please handle the teams first."
+    "tenant_locked": "Teams already exist; the tenant cannot be changed. Please handle the teams first.",
+    "application_id": "ID applicazione",
+    "application_id_placeholder": "Incolla l'ID applicazione emesso dalla console di amministrazione"
   }
 }
