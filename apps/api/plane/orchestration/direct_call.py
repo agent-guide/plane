@@ -147,12 +147,18 @@ def connection_info(conn, deployment_id: str, *, workspace_key: str = "", force:
     return info
 
 
-def _map_consumer_error(exc: urllib.error.HTTPError, phase: str) -> DirectCallError:
-    """consumer 端 4xx/5xx → 设计文档 §六 错误码（body 带真因，不留状态码短语）。"""
-    try:
-        detail = exc.read().decode(errors="replace")[:300]
-    except OSError:
-        detail = ""
+def _map_consumer_error(exc: urllib.error.HTTPError, phase: str, *, detail: str | None = None) -> DirectCallError:
+    """consumer 端 4xx/5xx → 设计文档 §六 错误码（body 带真因，不留状态码短语）。
+
+    detail 可由调用方预读传入——HTTPError 的 body 只能读一次，若调用方已读过
+    （如 _claim_by_deployment_via_api 先读判 404），这里再读会读到空串、漏掉
+    「already delivered」等真因（12-09 实测 409 被兜成 gateway_rejected）。
+    """
+    if detail is None:
+        try:
+            detail = exc.read().decode(errors="replace")[:300]
+        except OSError:
+            detail = ""
     reasons = ""
     try:
         reasons = ",".join(json.loads(detail).get("reasons") or json.loads(detail).get("unavailableReasons") or [])
@@ -284,7 +290,7 @@ def _claim_by_deployment_via_api(conn, deployment_id: str) -> tuple[str, str, fl
             pass
         if exc.code == 404 and "API route not found" in detail:
             return None  # 旧网关无此路由 → 回退旧路径（会按 pending 报出真实状态）
-        raise _map_consumer_error(exc, "credential claim (by deployment)") from exc
+        raise _map_consumer_error(exc, "credential claim (by deployment)", detail=detail) from exc
     except OSError as exc:
         raise DirectCallError("gateway_unreachable", f"credential claim unreachable: {exc}") from exc
     return _parse_claim_payload(payload)

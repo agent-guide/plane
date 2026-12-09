@@ -216,6 +216,19 @@ class ClaimCredentialTests(TestCase):
         row = DirectCallCredential.objects.get(workspace_id=self.workspace.id, deployment_id="d22")
         self.assertEqual(row.binding_id, "")
 
+    def test_claim_already_delivered_maps_expired(self):
+        """12-09：凭证已被领取（409 already delivered）→ gateway_credential_expired，
+        而非 body 读两次（_claim_by_deployment_via_api 先读、_map_consumer_error
+        再读空）导致的 gateway_rejected。"""
+        conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token",
+                                application_id="app1")
+        err = _http_error(409, {"error": "credential already delivered or unavailable; rotate to obtain another",
+                                "code": "conflict"})
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=err):
+            with self.assertRaises(DirectCallError) as ctx:
+                claim_credential(conn, str(self.workspace.id), "d30")
+        self.assertEqual(ctx.exception.code, "gateway_credential_expired")
+
 
 class BindingErrorMappingTests(TestCase):
     """错误处理评审（12-05）补测：缺绑定/解密失败、响应非 JSON 均须映射专属码，
