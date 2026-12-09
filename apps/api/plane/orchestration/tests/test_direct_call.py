@@ -169,12 +169,15 @@ class ClaimCredentialTests(TestCase):
         self.assertIn("v30", ctx.exception.message)
 
     def test_self_issue_for_new_deployment(self):
-        """12-08 凭据自助：新实例（无历史凭证）且绑定有 application_id →
-        自助签发（issue_credential）→ 领取，签发返回的 binding id 用于 claim。"""
+        """12-08 凭据自助（12-09 顺序修正）：新实例无凭证，按部署领取先报
+        direct_binding_missing → 自助签发（issue_credential）→ 绑定领取，
+        签发返回的 binding id 用于 claim。"""
         from plane.orchestration.models import DirectCallCredential
         conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token",
                                 application_id="app1")
-        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
+        with mock.patch("plane.orchestration.direct_call._claim_by_deployment_via_api",
+                        side_effect=DirectCallError("direct_binding_missing", "no credential")), \
+             mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
              mock.patch("plane.orchestration.credential_lifecycle.issue_credential",
                         return_value={"id": "new-binding-1"}) as mock_issue:
             bearer = claim_credential(conn, str(self.workspace.id), "d20")
@@ -197,6 +200,21 @@ class ClaimCredentialTests(TestCase):
             bearer = claim_credential(CONN, str(self.workspace.id), "d21")  # CONN.application_id == ""
         self.assertEqual(bearer, "vk-1")
         mock_issue.assert_not_called()  # 空 application_id → 不签发
+
+    def test_claim_by_deployment_preferred_over_self_issue(self):
+        """12-09 顺序修正：凭证已存在（手动签发）时，按部署领取直接领到、
+        不自助签——旧逻辑先自助签会撞「部署已占用」而领不到。"""
+        from plane.orchestration.models import DirectCallCredential
+        conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token",
+                                application_id="app1")
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()), \
+             mock.patch("plane.orchestration.credential_lifecycle.issue_credential") as mock_issue:
+            bearer = claim_credential(conn, str(self.workspace.id), "d22")
+        self.assertEqual(bearer, "vk-1")
+        mock_issue.assert_not_called()  # 凭证已存在 → 不自助签
+        # 按部署领取不产生 bindingId
+        row = DirectCallCredential.objects.get(workspace_id=self.workspace.id, deployment_id="d22")
+        self.assertEqual(row.binding_id, "")
 
 
 class BindingErrorMappingTests(TestCase):
@@ -278,3 +296,44 @@ class TurnPayloadTests(TestCase):
         self.assertNotIn("run_id", p)
         self.assertEqual(p["options"]["version"], "v1")
         self.assertEqual(p["options"]["runtime"]["thread_id"], "t1")
+
+
+class ResolveDeploymentTests(TestCase):
+    """12-09 修正：resolve 改用 /deployments（列所有部署）+ /agents/{id}/releases
+    （取 runtimeType），取代 consumer/agents（只列有凭证的部署）。"""
+
+    def _mock_open(self, deployments, releases):
+        def fake_open(req, timeout=0):
+            url = req.full_url
+            if "/deployments" in url:
+                body = {"items": deployments}
+            elif "/releases" in url:
+                body = {"items": releases}
+            else:
+                raise AssertionError(f"unexpected call: {url}")
+            return mock.mock_open(read_data=json.dumps(body).encode())()
+
+        return mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=fake_open)
+
+    def test_resolve_picks_latest_active_and_runtime_type(self):
+        conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token")
+        deployments = [
+            {"id": "deployment:t1:old", "definitionId": "agent:t1:x", "appliedReleaseNumber": 1, "lifecycleState": "active"},
+            {"id": "deployment:t1:new", "definitionId": "agent:t1:x", "appliedReleaseNumber": 2, "lifecycleState": "active"},
+            {"id": "deployment:t1:offline", "definitionId": "agent:t1:x", "appliedReleaseNumber": 3, "lifecycleState": "offline"},
+        ]
+        releases = [
+            {"number": 1, "snapshot": {"runtime": {"type": "builtin"}}},
+            {"number": 2, "snapshot": {"runtime": {"type": "acp"}}},
+        ]
+        with self._mock_open(deployments, releases):
+            dep_id, runtime_type = direct_call.resolve_deployment(conn, "agent:t1:x")
+        self.assertEqual(dep_id, "deployment:t1:new")  # 最新 active（release 2，排除 offline 3）
+        self.assertEqual(runtime_type, "acp")  # release 2 的 runtime.type
+
+    def test_resolve_no_active_raises_not_deployed(self):
+        conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token")
+        with self._mock_open([{"id": "dep", "definitionId": "agent:t1:x", "lifecycleState": "offline"}], []):
+            with self.assertRaises(DirectCallError) as ctx:
+                direct_call.resolve_deployment(conn, "agent:t1:x")
+        self.assertEqual(ctx.exception.code, "not_deployed")

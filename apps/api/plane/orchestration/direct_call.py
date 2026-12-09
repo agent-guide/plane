@@ -187,37 +187,56 @@ def _map_consumer_error(exc: urllib.error.HTTPError, phase: str) -> DirectCallEr
 
 
 def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
-    """gateway 模式部署解析（consumer 目录——应用令牌是 scoped 凭据，调不了
-    管理面 /deployments，2026-12-05 本地实测 403）。
+    """gateway 模式部署解析（12-09 修正：应用令牌现可访问管理面 /deployments，
+    改为 /deployments 列「所有」部署——含无凭证的新实例——再配
+    /agents/{id}/releases 取 runtimeType）。
 
-    ConsumerAgent.deployments 自带 deploymentId + runtimeType（发布快照口径），
-    一步取代管理面两跳（部署列表 + releases 快照读）。
+    旧实现走 consumer/agents，只列「有凭证」的部署：自助签场景（新实例还没
+    凭证）会漏掉新实例、resolve 选到旧版，自助签触发死循环。切 /deployments
+    后新实例也在列表里，自助签就有触发点了。
     返回 (deployment_id, runtime_type)；未部署/未就绪按 §六 报错。
     """
-    url = f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}/consumer/agents"
+    url = f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}/deployments"
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {conn.token}"})
     try:
         with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
             payload = _parse_json_response(response.read())
     except urllib.error.HTTPError as exc:
-        raise _map_consumer_error(exc, "catalog") from exc
+        raise _map_consumer_error(exc, "deployments") from exc
     except OSError as exc:
-        raise DirectCallError("gateway_unreachable", f"consumer catalog unreachable: {exc}") from exc
-    for agent in payload.get("items") or []:
-        if agent.get("definitionId") != agent_definition_id:
-            continue
-        # 选择语义对齐 _select_deployment（12-05 评审纠正）：多 active 是治理
-        # 残留，取 releaseNumber 最大者——永远驱动最新发布，避免选到旧版
-        candidates = [d for d in (agent.get("deployments") or [])
-                      if str(d.get("desiredState", "")).lower() == "active"]
-        if not candidates:
-            raise DirectCallError("deployment_not_ready",
-                                  f"agent {agent_definition_id} has no active deployment")
-        best = max(candidates, key=lambda d: int(d.get("releaseNumber") or 0))
-        if str(best.get("observedState", "")) == "unavailable":
-            raise DirectCallError("deployment_not_ready", f"deployment observed unavailable: {best}")
-        return str(best.get("deploymentId", "")), str(best.get("runtimeType", "")).lower()
-    raise DirectCallError("not_deployed", f"no deployment for agent {agent_definition_id}")
+        raise DirectCallError("gateway_unreachable", f"deployments unreachable: {exc}") from exc
+
+    # 选择语义对齐 _select_deployment：多 active 是治理残留，取
+    # appliedReleaseNumber 最大者——永远驱动最新发布，避免选到旧版。
+    candidates = [d for d in (payload.get("items") or [])
+                  if d.get("definitionId") == agent_definition_id
+                  and str(d.get("lifecycleState", "")).lower() == "active"]
+    if not candidates:
+        raise DirectCallError("not_deployed", f"no active deployment for agent {agent_definition_id}")
+    best = max(candidates, key=lambda d: int(d.get("appliedReleaseNumber") or 0))
+
+    # runtimeType：按 appliedReleaseNumber 查 release 快照（snapshot.runtime.type，
+    # 发布快照是「部署那一刻」的权威值，读 draft 会随改稿漂移）。
+    release_number = str(best.get("appliedReleaseNumber") or "")
+    release_url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
+                   f"/agents/{agent_definition_id}/releases")
+    req = urllib.request.Request(release_url, headers={"Authorization": f"Bearer {conn.token}"})
+    try:
+        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+            releases_payload = _parse_json_response(response.read())
+    except urllib.error.HTTPError as exc:
+        raise _map_consumer_error(exc, "releases") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"releases unreachable: {exc}") from exc
+
+    release = next((r for r in (releases_payload.get("items") or [])
+                    if str(r.get("number")) == release_number), None)
+    runtime_type = str((((release or {}).get("snapshot") or {}).get("runtime") or {}).get("type") or "").lower()
+    if runtime_type not in ("builtin", "acp"):
+        raise DirectCallError("configuration_error",
+                              f"cannot resolve runtime type for {agent_definition_id} "
+                              f"(release {release_number}): {runtime_type or 'missing'}")
+    return str(best.get("id", "")), runtime_type
 
 
 # ── VK 领取与持久化 ─────────────────────────────────────────────────────────
@@ -321,27 +340,39 @@ def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: st
         except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
             logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
 
-    # 自助签发（12-08 凭据自助）：新实例（无历史凭证）→ 先自助签发再领取。
+    # 领取顺序（12-09 修正）：先「按部署领取」领已存在的凭证（手动签发场景），
+    # 领不到（真没凭证——新实例）才「自助签发」再领。旧逻辑先自助签，手动签发时
+    # 撞「部署已占用」而领不到、连接报「verified external credential required」。
+    claimed = None
+    if not binding_id:
+        try:
+            claimed = _claim_by_deployment_via_api(conn, deployment_id)
+        except DirectCallError as exc:
+            # direct_binding_missing = 该部署尚无凭证（新实例）→ 自助签兜底；
+            # 其它错误（凭据待验证等）直接抛
+            if exc.code != "direct_binding_missing":
+                raise
+
+    # 自助签发（领不到才签）：新实例（无历史凭证）→ 签一张新的再领。
     # 幂等：deterministic request_key（同 deployment 重放同一次签发）。
-    if not binding_id and not row and conn.application_id:
+    if claimed is None and not binding_id and not row and conn.application_id:
         from .credential_lifecycle import issue_credential
         expires_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30 * 86400))
         new_binding = issue_credential(conn, conn.application_id, deployment_id,
                                        expires_at, f"issue:{deployment_id}")
         binding_id = str(new_binding.get("id") or "")
 
-    # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径；首次使用
-    # （无 bindingId）必须走按部署领取——这是 v30 才有的唯一首跑通路。
+    # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径
     if not binding_id and row and row.binding_id:
         binding_id = row.binding_id
-    claimed = None
-    if not binding_id:
-        claimed = _claim_by_deployment_via_api(conn, deployment_id)
-        if claimed is None:
-            raise DirectCallError(
-                "gateway_credential_pending",
-                "首次领取需要按部署领取端点（agwmngr v30+）；当前网关无此路由"
-                "——请升级网关或由管理员完成首次凭据交付")
+
+    # 按部署领取领不到、也没有 binding_id → 明确报错
+    if claimed is None and not binding_id:
+        raise DirectCallError(
+            "gateway_credential_pending",
+            "首次领取需要按部署领取端点（agwmngr v30+）；当前网关无此路由"
+            "——请升级网关或由管理员完成首次凭据交付")
+
     if claimed is not None:
         bearer, credential_id, expires_epoch = claimed
         stored_binding = ""
