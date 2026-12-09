@@ -299,6 +299,18 @@ _RUNTIME_CACHE: dict[tuple[str, str], str] = {}
 # 运行时错误码唯一事实源 = plane/errors 注册表（文本反推已废除，A.6-5）
 AGENT_ERROR_CODES = RUNTIME_ERROR_CODES
 
+# 网关 SSE error 事件的 error_type → plane 运行时码（12-09 契约漂移实证）：
+# 网关 M1 公共信封把 error_type/message 嵌套进 data，且值是其自有码集
+# （turn_failed/backend_timeout/…）与 plane 注册表不同名——此处归一。其余
+# （turn_failed 等笼统码）落 agent_error，detail 经 _normalize_agent_error 提取。
+_GATEWAY_TURN_CODE_MAP = {
+    "backend_timeout": "timeout",
+    "backend_unavailable": "gateway_server_error",
+    "turn_limit_exceeded": "rate_limit",   # 失控守卫（步数/重复/token 预算）跳闸
+    "session_busy": "rate_limit",
+    "session_limit_exceeded": "rate_limit",
+}
+
 
 class AgentTurnError(RuntimeError):
     """结构化 agent turn 失败：保留稳定错误码，避免归一化重猜上游文案。"""
@@ -401,7 +413,10 @@ def _normalize_agent_error(exc: BaseException) -> dict:
         # 永远落到整句 str(exc)。
         d = exc.detail
         if isinstance(d, dict):
-            detail_text = str(d.get("message") or text)
+            # 网关 M1 信封把 message 嵌套进 data（12-09 契约漂移）；顶层 message
+            # 仍优先（旧网关扁平格式），缺失再取 data.message。
+            nested = d.get("data") if isinstance(d.get("data"), dict) else {}
+            detail_text = str(d.get("message") or nested.get("message") or text)
         elif d is not None:
             detail_text = str(d)
         else:
@@ -916,8 +931,20 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                 except ValueError:
                     continue
                 if event_type == "error":
+                    # 网关 M1 信封：error_type/message 嵌套在 data（{"error_type",
+                    # "message"}），顶层只有 agent_id/run_id/sequence/segment_index。
+                    # 旧代码读顶层 error_type 恒落 "agent_error"、detail 也取不到
+                    # message（12-09 真机 sequence 31 实证——错误被吞）。
+                    # 分两条：data.error_type（M1 网关自有码，需归一）→ map；
+                    # 顶层 error_type（旧扁平格式，已是 plane 码）→ 直接透传。
+                    err_payload = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
+                    gateway_code = str(err_payload.get("error_type") or "")
+                    if gateway_code:
+                        code = _GATEWAY_TURN_CODE_MAP.get(gateway_code, "agent_error")
+                    else:
+                        code = str(envelope.get("error_type") or "agent_error")
                     raise AgentTurnError(
-                        str(envelope.get("error_type") or "agent_error"),
+                        code,
                         f"agent turn error: {str(envelope)[:200]}",
                         detail=envelope)
                 if event_type == "delta" and isinstance(envelope.get("text"), str):

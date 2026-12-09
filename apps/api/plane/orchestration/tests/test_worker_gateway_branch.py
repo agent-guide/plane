@@ -118,6 +118,41 @@ class GatewayBranchTests(TestCase):
                 session_hint="s1", workspace_id="w1", total_timeout=10)
         self.assertEqual(ctx.exception.code, "rate_limit")
 
+    def test_sse_error_event_m1_nested_envelope_maps_code(self):
+        """网关 M1 公共信封：error_type/message 嵌套在 data（12-09 契约漂移）。
+        旧代码读顶层 error_type 恒落 agent_error；修复后读 data.error_type 归一
+        到 plane 码（turn_limit_exceeded → rate_limit）。"""
+        lines = _sse(("error", {
+            "agent_id": "a1", "run_id": "r1", "session_id": "s1",
+            "sequence": 31, "segment_index": 2,
+            "data": {"error_type": "turn_limit_exceeded",
+                     "message": "turn token budget exceeded: 12345 > 10000"},
+        }))
+        self._mock_turn_response(lines)
+        with self.assertRaises(AgentTurnError) as ctx:
+            invoke_agent_node(
+                agent_definition_id="agent:t1:x", prompt="hi",
+                session_hint="s1", workspace_id="w1", total_timeout=10)
+        self.assertEqual(ctx.exception.code, "rate_limit")
+
+    def test_sse_error_event_m1_nested_envelope_surfaces_message(self):
+        """backend_timeout → timeout，且 detail 透出嵌套 data.message（不再空）。"""
+        from plane.orchestration.worker import _normalize_agent_error
+        lines = _sse(("error", {
+            "agent_id": "a1", "run_id": "r1", "session_id": "s1",
+            "sequence": 31, "segment_index": 2,
+            "data": {"error_type": "backend_timeout", "message": "provider timed out"},
+        }))
+        self._mock_turn_response(lines)
+        with self.assertRaises(AgentTurnError) as ctx:
+            invoke_agent_node(
+                agent_definition_id="agent:t1:x", prompt="hi",
+                session_hint="s1", workspace_id="w1", total_timeout=10)
+        self.assertEqual(ctx.exception.code, "timeout")
+        norm = _normalize_agent_error(ctx.exception)
+        self.assertEqual(norm["code"], "timeout")
+        self.assertIn("provider timed out", norm["detail"])
+
     def test_turn_body_no_run_id(self):
         """run_id 不进载荷（北向禁传——网关自生成）。"""
         resp = _MockSSE(_sse(("done", {"stop_reason": "end_turn"})))
