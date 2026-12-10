@@ -80,6 +80,41 @@ class PreviousProgressTests(TestCase):
         self.assertEqual(_previous_progress(record), "")
 
 
+class AskProtocolRuleTests(TestCase):
+    """求助协议单一事实源（ask_protocol）：三处引用共用，语义对齐。"""
+
+    def test_tool_first_rule_variants(self):
+        from plane.orchestration import ask_protocol
+        with_ticket = ask_protocol.tool_first_rule("abc123")
+        self.assertIn("必须调用 request_human_input 工具", with_ticket)
+        self.assertIn("ticket=abc123", with_ticket)
+        self.assertIn("立即返回", with_ticket)
+        generic = ask_protocol.TOOL_FIRST_RULE
+        self.assertIn("ticket 见任务指令", generic)
+
+    def test_no_legacy_need_input_teaching(self):
+        """旧「必须再次以 NEED_INPUT 提问」不得回归；兜底仅限工具报错。"""
+        from plane.orchestration import ask_protocol
+        merged = (ask_protocol.TOOL_FIRST_RULE + ask_protocol.FALLBACK_RULE
+                  + ask_protocol.RERUN_VERIFY_RULE)
+        self.assertNotIn("必须再次以 NEED_INPUT", merged)
+        self.assertIn("仅当", ask_protocol.FALLBACK_RULE)
+        self.assertIn("工具调用报错", ask_protocol.FALLBACK_RULE)
+
+
+class BasePromptAlignmentTests(AgentAskTestBase):
+    """基础任务说明（execution_context）引用协议模块，不再自写 NEED_INPUT 教学。"""
+
+    def test_build_node_prompt_uses_protocol(self):
+        from plane.orchestration.execution_context import build_node_prompt, frozen_definition
+        ex = self._running_execution()
+        node = next(n for n in (frozen_definition(ex).get("nodes") or []) if n.get("expertId"))
+        prompt = build_node_prompt(node=node, issue=ex.issue, prior_outputs=[])
+        self.assertIn("request_human_input 工具", prompt)
+        self.assertIn("仅当 request_human_input 工具调用报错时", prompt)
+        self.assertNotIn("在末尾独占一行输出 NEED_INPUT 提问后立即停止", prompt)
+
+
 class DisciplineTextTests(AgentAskTestBase):
     """纪律段与 defer 语义一致：不再误导模型原地等待。
 
@@ -95,3 +130,6 @@ class DisciplineTextTests(AgentAskTestBase):
         self.assertIn("立即返回", text)
         self.assertNotIn("阻塞等待", text)
         self.assertIn("ticket=", text)
+        # 与协议模块同源：工具优先 + 报错才兜底
+        self.assertIn("必须调用 request_human_input 工具", text)
+        self.assertIn("仅当 request_human_input 工具调用报错时", text)

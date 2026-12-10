@@ -6,7 +6,10 @@
 - 节点 prompt 不再裸发：注入任务标题/描述 + 前置节点输出（旧链同构）
 - 条件节点：agent 答复必须是分支名本身（精确→包含回退；多匹配视为未选），
   判定后按选择剪枝不可达节点（fail-open：无法解析的选择不剪任何边）
+
+求助协议文案唯一事实源在 ask_protocol（2026-12-10）：本模块只引用不手写。
 """
+from . import ask_protocol
 
 
 def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
@@ -34,8 +37,8 @@ def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
             "若上方【用户对话记录】里有用户补充的信息、且你采纳了其中内容，请在最终"
             "结果末尾独占一行输出【采纳说明】，用一句话概括你采纳了哪些关键信息；"
             "若存在「不阻断执行」的存疑点（你按合理默认继续了）也一并注明你的假设。"
-            "没有采纳任何补充信息则无需输出。真正阻断执行的矛盾请用 request_human_input"
-            " 工具或 NEED_INPUT 停下提问，不要写在这里。"
+            "没有采纳任何补充信息则无需输出。真正阻断执行的矛盾请按求助协议停下提问"
+            "（优先 request_human_input 工具），不要写在这里。"
         )
     lines.append(
         # 终止契约（2026-11-11 收工事故后补）：明确"做完即止"，杜绝 agent
@@ -44,13 +47,9 @@ def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
         "执行纪律：完成本节点全部目标并读回验证后，输出最终结果然后停止。",
     )
     lines.append(
-        # 阻塞性求助（NEED_INPUT 结构化协议，2026-11-13）：缺少必要数据或
-        # 遇到「不确认就无法继续」的矛盾时，不要擅自假设——停下提问等人工。
-        "遇到「缺少必要数据」或「必须用户拍板的矛盾」（不确认就会做错）时，不要"
-        "擅自假设，在末尾独占一行输出 NEED_INPUT 提问后立即停止："
-        "确认类用 NEED_INPUT: {\"type\":\"confirm\",\"question\":\"你的问题\"}；"
-        "选值类用 NEED_INPUT: {\"type\":\"choice\",\"question\":\"你的问题\","
-        "\"options\":[\"选项1\",\"选项2\"]}；开放类直接 NEED_INPUT: 你的问题。"
+        # 阻塞性求助（2026-12-10 defer 正式化）：文案唯一事实源 ask_protocol，
+        # 本处不再手写（旧 NEED_INPUT 教学段曾与工具纪律段打架）
+        ask_protocol.TOOL_FIRST_RULE + ask_protocol.FALLBACK_RULE
     )
     for prior in prior_outputs:
         output = prior.get("output") or ""
