@@ -3,8 +3,8 @@
 # 前置：bundle 已构建（本地 bash services/doc-mcp/build-bundle.sh）
 # 用法：在阿里云服务器上 bash deploy-bundle-aliyun.sh [bundle路径]
 #
-# uv 运行时：网关按 stdio 拉起，uv run --project 装依赖——须配 uv + python
-# 两个可执行路径（UV_PYTHON_DOWNLOADS=never，python 须预装）。
+# python 运行时：依赖已由 build-bundle.sh 预打包进 bundle（vendor/），
+# 网关按 stdio 拉起系统 python 直接跑，不再现场下载依赖——只须配 python 路径。
 set -euo pipefail
 
 echo "==== [1/6] 凭据与环境 ===="

@@ -19,8 +19,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DIR/.." && pwd)"
 
 echo "════════ ① 前置检查 + token ════════"
-for cmd in node npx zip; do
-  command -v "$cmd" >/dev/null || { echo "✘ 缺 $cmd——服务端现场构建需要 node/npx/zip（npx esbuild 还需 esbuild 包或 npm 网络）"; exit 1; }
+for cmd in node npx zip uv; do
+  command -v "$cmd" >/dev/null || { echo "✘ 缺 $cmd——服务端现场构建需要 node/npx/zip（npx esbuild 还需 esbuild 包或 npm 网络），doc-mcp 预打包依赖需 uv + PyPI 网络"; exit 1; }
 done
 PLANE_API_CONTAINER="${PLANE_API_CONTAINER:-plane-api}"
 if [ -z "${ORCHESTRATION_INTERNAL_TOKEN:-}" ]; then
