@@ -81,21 +81,23 @@ class ShapeContractTests(unittest.TestCase):
 
 
 class CatalogFilterTests(unittest.TestCase):
-    """加成员目录（2026-12-05 迁 consumer 目录：应用令牌 scoped，管理面 agents/
-    deployments 403）。consumer 目录自带活跃部署过滤——只回有授权的部署的
-    agent（ConsumerAgent.deployments 非空）；consumer 不可达 → None（前端空态）。
+    """加成员目录（2026-12-10 方向 A：迁 /deployments 列所有 active 部署 + releases
+    快照取 name/description）。consumer 只列有凭证部署、新实例漏掉 → 加不进团队
+    → 自助签死锁；改走后管理面 /deployments（应用令牌可访问，12-09 已实证）覆盖
+    无凭证新实例。
     """
 
-    CONSUMER_BODY = {"items": [
-        {"definitionId": "agent:demo:deployed", "name": "已部署", "description": "d1",
-         "deployments": [{"deploymentId": "dep:1"}]},
-        {"definitionId": "agent:demo:idle", "name": "未部署", "description": "d2",
-         "deployments": []},
+    DEPLOYMENTS_BODY = {"items": [
+        {"id": "dep:1", "definitionId": "agent:demo:live", "lifecycleState": "active"},
+        {"id": "dep:2", "definitionId": "agent:demo:pending", "lifecycleState": "ready_to_apply"},
+        {"id": "dep:3", "definitionId": "agent:demo:offline", "lifecycleState": "offline"},
+    ]}
+    RELEASES_BODY = {"items": [
+        {"number": 1, "snapshot": {"name": "在线员工", "description": "d1"}},
     ]}
 
-    def _list_catalog(self, consumer_body):
-        from plane.orchestration import agent_directory as ad
-
+    @staticmethod
+    def _resp(body):
         class _Resp:
             def __init__(self, body):
                 self._body = json.dumps(body).encode()
@@ -108,83 +110,59 @@ class CatalogFilterTests(unittest.TestCase):
 
             def __exit__(self, *args):
                 return False
+        return _Resp(body)
+
+    @classmethod
+    def _open(cls, deployments_body, releases_body):
+        """分派 fake_open：/deployments 与 /agents/{id}/releases；deployments None → 不可达。"""
+        from plane.orchestration import agent_directory as ad
 
         def fake_open(req, timeout=0):
-            if "/consumer/agents" in req.full_url:
-                if consumer_body is None:
-                    raise urllib.error.URLError("consumer unreachable")
-                return _Resp(consumer_body)
-            raise AssertionError(f"unexpected call: {req.full_url}")
+            url = req.full_url
+            if "/deployments" in url:
+                if deployments_body is None:
+                    raise urllib.error.URLError("deployments unreachable")
+                return cls._resp(deployments_body)
+            if "/releases" in url:
+                return cls._resp(releases_body)
+            raise AssertionError(f"unexpected call: {url}")
 
-        with mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant")):
-            with mock.patch.object(ad, "_opener") as opener:
-                opener.open.side_effect = fake_open
-                return ad.list_catalog("ws")
+        cfg = mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant"))
+        opener = mock.patch.object(ad, "_opener")
+        return cfg, opener, fake_open
 
-    def test_only_deployed_definitions_listed(self):
-        catalog = self._list_catalog(self.CONSUMER_BODY)
-        self.assertEqual([c["id"] for c in catalog], ["agent:demo:deployed"])
-
-    def test_consumer_unreachable_returns_none(self):
-        self.assertIsNone(self._list_catalog(None))
-
-    def test_agent_names_resolve_via_consumer(self):
-        """名字解析同走 consumer（12-06 实测：管理面 /agents 对应用令牌 403，
-        成员显示名回退成定义 ID）。"""
+    def test_catalog_lists_active_deployments(self):
         from plane.orchestration import agent_directory as ad
+        cfg, opener, fake = self._open(self.DEPLOYMENTS_BODY, self.RELEASES_BODY)
+        with cfg, opener as op:
+            op.open.side_effect = fake
+            catalog = ad.list_catalog("ws")
+        self.assertEqual([c["id"] for c in catalog], ["agent:demo:live"])
+        self.assertEqual(catalog[0]["name"], "在线员工")
+        self.assertEqual(catalog[0]["description"], "d1")
 
-        class _Resp:
-            def __init__(self, body):
-                self._body = json.dumps(body).encode()
-
-            def read(self):
-                return self._body
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        called = []
-
-        def fake_open(req, timeout=0):
-            called.append(req.full_url)
-            assert "/consumer/agents" in req.full_url, f"不该打管理面: {req.full_url}"
-            return _Resp(self.CONSUMER_BODY)
-
-        with mock.patch.object(ad, "_config", return_value=("http://mgr", "t", "tenant")), \
-             mock.patch.object(ad, "_opener") as opener:
-            opener.open.side_effect = fake_open
-            names = ad.resolve_agent_names({"agent:demo:deployed", "agent:demo:gone"}, "ws")
-        self.assertEqual(names, {"agent:demo:deployed": "已部署"})
-        self.assertTrue(called and all("/consumer/agents" in u for u in called))
-
-    def test_active_deployments_derived_from_consumer(self):
-        """活跃部署解析同走 consumer（deployments[].desiredState）。"""
+    def test_deployments_unreachable_returns_none(self):
         from plane.orchestration import agent_directory as ad
+        cfg, opener, fake = self._open(None, self.RELEASES_BODY)
+        with cfg, opener as op:
+            op.open.side_effect = fake
+            self.assertIsNone(ad.list_catalog("ws"))
 
-        class _Resp:
-            def __init__(self, body):
-                self._body = json.dumps(body).encode()
+    def test_agent_names_resolve_via_deployments(self):
+        """名字解析走 /deployments + releases（无凭证新实例也能取到快照名）。"""
+        from plane.orchestration import agent_directory as ad
+        cfg, opener, fake = self._open(self.DEPLOYMENTS_BODY, self.RELEASES_BODY)
+        with cfg, opener as op:
+            op.open.side_effect = fake
+            names = ad.resolve_agent_names({"agent:demo:live", "agent:demo:gone"}, "ws")
+        self.assertEqual(names, {"agent:demo:live": "在线员工"})
 
-            def read(self):
-                return self._body
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        body = {"items": [
-            {"definitionId": "agent:demo:live", "name": "A", "deployments": [{"desiredState": "active"}]},
-            {"definitionId": "agent:demo:pending", "name": "B", "deployments": [{"desiredState": "ready_to_apply"}]},
-            {"definitionId": "agent:demo:none", "name": "C", "deployments": []},
-        ]}
-
-        with mock.patch.object(ad, "_opener") as opener:
-            opener.open.return_value = _Resp(body)
+    def test_active_deployments_derived_from_deployments(self):
+        """活跃部署解析走 /deployments（lifecycleState == active）。"""
+        from plane.orchestration import agent_directory as ad
+        cfg, opener, fake = self._open(self.DEPLOYMENTS_BODY, self.RELEASES_BODY)
+        with cfg, opener as op:
+            op.open.side_effect = fake
             active = ad._active_deployment_ids("http://mgr", "t", "tenant")
         self.assertEqual(active, {"agent:demo:live"})
 

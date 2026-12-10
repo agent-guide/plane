@@ -35,29 +35,42 @@ def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
     return conn.base_url, conn.token, conn.tenant_id
 
 
-def _consumer_agents(base: str, token: str, tenant: str) -> list | None:
-    """应用凭据可读的消费者目录（管理面 /agents、/deployments 对应用令牌 403）。
-
-    2026-12-06 统一：此前只把 list_catalog 迁到 consumer，名字解析与活跃
-    部署解析仍打管理面——生产（应用凭据绑定）必然 403 静默降级，表现为
-    agent 成员显示名回退成定义 ID（E2E 实测）。
-    失败返回 None，调用方按各自语义降级。
-    """
+def _deployments(base: str, token: str, tenant: str) -> list | None:
+    """管理面 /deployments 列「所有」部署（含无凭证的新实例）——应用令牌可访问
+    （12-09 resolve 已实证），与 consumer 目录（只列有凭证）口径不同。"""
     try:
         req = urllib.request.Request(
-            f"{base}/api/platform/v1/tenants/{tenant}/consumer/agents?limit=100",
+            f"{base}/api/platform/v1/tenants/{tenant}/deployments",
             headers={"Authorization": f"Bearer {token}"})
         with _opener.open(req, timeout=5) as response:
             return json.loads(response.read() or b"{}").get("items") or []
     except Exception as exc:
-        logger.debug("消费者目录解析降级（tenant=%s）: %s", tenant, exc)
+        logger.debug("部署目录解析降级（tenant=%s）: %s", tenant, exc)
+        return None
+
+
+def _latest_release_snapshot(base: str, token: str, tenant: str, definition_id: str) -> dict | None:
+    """agent 最新发布快照（name/description 取自快照，部署那一刻的权威值）。"""
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/agents/{definition_id}/releases",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            items = json.loads(response.read() or b"{}").get("items") or []
+        if not items:
+            return None
+        latest = max(items, key=lambda r: int(r.get("number") or 0))
+        return latest.get("snapshot") or {}
+    except Exception as exc:
+        logger.debug("发布快照解析降级（agent=%s）: %s", definition_id, exc)
         return None
 
 
 def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict[str, str]:
     """批量取 agent 显示名（definition id → 发布快照 name，缺名回退定义 ID）。
 
-    未配置或 agwmngr 不可达 → 空映射（调用方自行降级）。
+    12-10 方向 A：改走 /deployments + releases 快照，覆盖无凭证新实例
+    （consumer 只列有凭证部署，新实例取不到名）。未配置/不可达 → 空映射。
     """
     ids = set(definition_ids)
     if not ids:
@@ -66,34 +79,36 @@ def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict
     if cfg is None:
         return {}
     base, token, tenant = cfg
-    items = _consumer_agents(base, token, tenant)
-    if items is None:
+    deployments = _deployments(base, token, tenant)
+    if deployments is None:
         return {}
+    active = {d.get("definitionId") for d in deployments
+              if str(d.get("lifecycleState", "")).lower() == "active"}
     names: dict[str, str] = {}
-    for item in items:
-        agent_id = item.get("definitionId")
-        if agent_id in ids and item.get("name"):
-            names[agent_id] = item["name"]
+    for did in ids & active:
+        snap = _latest_release_snapshot(base, token, tenant, did) or {}
+        if snap.get("name"):
+            names[did] = snap["name"]
     return names
 
 
 def _active_deployment_ids(base: str, token: str, tenant: str) -> set[str] | None:
-    """有 active 部署的 agent 定义 id 集合（消费者目录口径：应用已获授权的
-    部署）。未部署的 agent 不进入加成员候选（选中后运行时必不可用）。
+    """有 active 部署的 agent 定义 id 集合。未部署的 agent 不进入加成员候选
+    （选中后运行时必不可用）。
 
-    口径说明：consumer 只列「授权给本应用」的部署——未授权的定义在此视为
-    不可用，与运行时可调用面一致（应用本来也调不到）。拉取失败返回 None
-    （调用方降级为不过滤，避免接口抖动清空目录）。
+    12-10 方向 A：改走管理面 /deployments（列所有部署，含无凭证新实例），
+    对齐 resolve 口径——consumer 只列「有凭证」部署，新实例会被漏报缺部署、
+    预检误拦。拉取失败返回 None（调用方降级为不过滤）。
     """
-    items = _consumer_agents(base, token, tenant)
+    items = _deployments(base, token, tenant)
     if items is None:
         return None
     active: set[str] = set()
-    for item in items:
-        for d in item.get("deployments") or []:
-            if str(d.get("desiredState", "")).lower() == "active":
-                active.add(item.get("definitionId"))
-                break
+    for d in items:
+        if str(d.get("lifecycleState", "")).lower() == "active":
+            did = d.get("definitionId")
+            if did:
+                active.add(did)
     return active
 
 
@@ -127,28 +142,30 @@ def missing_deployments(definition_ids, workspace_id: str | None = None) -> set[
 def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
     """租户 agent 目录（加成员候选列表）。未配置/不可达 → None（前端显空态）。
 
-    只回有活跃 deployment 的定义（2026-12-03 对齐「已发布专家目录」文案）；
-    deployments 接口不可达时降级为全量（宁可多列不可清空）。
+    只回有活跃 deployment 的定义（2026-12-03 对齐「已发布专家目录」文案）。
+    12-10 方向 A：改走管理面 /deployments 列所有 active 部署（含无凭证新实例）
+    + releases 快照取 name/description——consumer 只列「有凭证」部署，新实例
+    漏掉 → 加不进团队 → 自助签死锁。
     """
     cfg = _config(workspace_id)
     if cfg is None:
         return None
     base, token, tenant = cfg
-    # 2026-12-05 直调对齐：改走 consumer 目录——应用令牌是 scoped 凭据，
-    # 管理面 agents/deployments 均 403（本地实测第三处走错门）；
-    # ConsumerAgent 只含有授权部署的 agent，自带活跃过滤，一次调用取代
-    # 旧「管理面 agents + deployments 两跳」。旧服务主体走 consumer 同样可用。
-    try:
-        req = urllib.request.Request(
-            f"{base}/api/platform/v1/tenants/{tenant}/consumer/agents",
-            headers={"Authorization": f"Bearer {token}"})
-        with _opener.open(req, timeout=5) as response:
-            items = json.loads(response.read() or b"{}").get("items") or []
-    except Exception as exc:
-        logger.warning("加成员目录降级（tenant=%s，前端空态）: %s", tenant, exc)
+    deployments = _deployments(base, token, tenant)
+    if deployments is None:
         return None
-    return [{
-        "id": item.get("definitionId"),
-        "name": item.get("name") or item.get("definitionId"),
-        "description": item.get("description") or "",
-    } for item in items if item.get("deployments")]
+    active_ids: list[str] = []
+    for d in deployments:
+        if str(d.get("lifecycleState", "")).lower() == "active":
+            did = d.get("definitionId")
+            if did and did not in active_ids:
+                active_ids.append(did)
+    catalog: list[dict] = []
+    for did in active_ids:
+        snap = _latest_release_snapshot(base, token, tenant, did) or {}
+        catalog.append({
+            "id": did,
+            "name": snap.get("name") or did,
+            "description": snap.get("description") or "",
+        })
+    return catalog
