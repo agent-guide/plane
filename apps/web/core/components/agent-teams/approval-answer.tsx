@@ -62,6 +62,8 @@ export function ApprovalAnswerArea({
       onKeyDown={
         submitOnEnter
           ? (e) => {
+              // 拼音选词回车是确认候选、非提交（chat-composer 同款防呆）
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 submitOnEnter();
