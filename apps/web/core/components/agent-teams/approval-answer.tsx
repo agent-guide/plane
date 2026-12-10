@@ -13,7 +13,6 @@
  * - 文本域最小高度 3 行、Enter 提交（仅无选项的自由文本形态）/ Shift+Enter 换行
  */
 import type { ReactNode } from "react";
-import { useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@/core/ui-compat";
@@ -51,17 +50,11 @@ export function ApprovalAnswerArea({
   const options = approval.options ?? [];
   const attachmentCount = attachmentIds?.length ?? 0;
 
-  // IME 组合态：拼音组合期间**不**把受控 value 回写——否则每次组合更新都
-  // setState，受控 value 变化让 React 把 DOM value 写回，打断组合缓冲，
-  // 表现为「键被吞/只显示最后字母」。compositionend 一次性落最终值。
-  const [composing, setComposing] = useState(false);
-  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    if (!composing) onTextChange(e.target.value);
-  };
-  const handleCompositionEnd = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
-    setComposing(false);
-    onTextChange(e.currentTarget.value);
-  };
+  // 受控输入契约：每次 input（含输入法组合中的输入）都必须把新值同步回 state。
+  // 曾在组合期间跳过回写——但受控输入框在事件结束时若 state 未更新，React 会把
+  // 输入框还原为旧值，等于每敲一个字母就清空一次、合成被静默取消（CDP
+  // Input.imeSetComposition 实测复现）。只要 state 始终与输入框一致，
+  // 重渲染不会改写输入框，输入法组合自然不被打断。
 
   const hasReason = textAnswer.trim().length > 0;
 
@@ -71,9 +64,7 @@ export function ApprovalAnswerArea({
   const textArea = (submitOnEnter?: () => void) => (
     <TextArea
       value={textAnswer}
-      onChange={handleTextChange}
-      onCompositionStart={() => setComposing(true)}
-      onCompositionEnd={handleCompositionEnd}
+      onChange={(e) => onTextChange(e.target.value)}
       onKeyDown={
         submitOnEnter
           ? (e) => {
@@ -156,9 +147,7 @@ export function ApprovalAnswerArea({
       <div className="flex flex-col gap-2">
         <TextArea
           value={textAnswer}
-          onChange={handleTextChange}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={handleCompositionEnd}
+          onChange={(e) => onTextChange(e.target.value)}
           placeholder={t(
             approval.humanNode ? "agent_teams_inbox_confirm_note_placeholder" : "agent_teams_inbox_answer_placeholder"
           )}
