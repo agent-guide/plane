@@ -6,7 +6,7 @@
 # manifest 的 server.mcp_config.env（12-07 与同事定案：按当前设计走）。
 # 因此 plane 内网地址与内部令牌须在构建时注入：
 #
-#   PLANE_INTERNAL_BASE=http://plane-api:18101 \
+#   PLANE_INTERNAL_BASE=http://plane-api:8000 \
 #   ORCHESTRATION_INTERNAL_TOKEN=<内部令牌> \
 #   bash build-bundle.sh
 #
@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$PWD"
 
-: "${PLANE_INTERNAL_BASE:?须设置 PLANE_INTERNAL_BASE（plane-api 内网地址，如 http://plane-api:18101）}"
+: "${PLANE_INTERNAL_BASE:?须设置 PLANE_INTERNAL_BASE（plane-api 内网地址，如 http://plane-api:8000）}"
 : "${ORCHESTRATION_INTERNAL_TOKEN:?须设置 ORCHESTRATION_INTERNAL_TOKEN（与 plane-api env 同值）}"
 
 npx esbuild stdio.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/stdio.mjs >/dev/null
