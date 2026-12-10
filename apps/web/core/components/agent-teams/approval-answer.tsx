@@ -13,6 +13,7 @@
  * - 文本域最小高度 3 行、Enter 提交（仅无选项的自由文本形态）/ Shift+Enter 换行
  */
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@/core/ui-compat";
@@ -50,6 +51,18 @@ export function ApprovalAnswerArea({
   const options = approval.options ?? [];
   const attachmentCount = attachmentIds?.length ?? 0;
 
+  // IME 组合态：拼音组合期间**不**把受控 value 回写——否则每次组合更新都
+  // setState，受控 value 变化让 React 把 DOM value 写回，打断组合缓冲，
+  // 表现为「键被吞/只显示最后字母」。compositionend 一次性落最终值。
+  const [composing, setComposing] = useState(false);
+  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    if (!composing) onTextChange(e.target.value);
+  };
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
+    setComposing(false);
+    onTextChange(e.currentTarget.value);
+  };
+
   const hasReason = textAnswer.trim().length > 0;
 
   // 驳回/终止必填理由；通过（非 terminal）不强制。
@@ -58,7 +71,9 @@ export function ApprovalAnswerArea({
   const textArea = (submitOnEnter?: () => void) => (
     <TextArea
       value={textAnswer}
-      onChange={(e) => onTextChange(e.target.value)}
+      onChange={handleTextChange}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={handleCompositionEnd}
       onKeyDown={
         submitOnEnter
           ? (e) => {
@@ -141,7 +156,9 @@ export function ApprovalAnswerArea({
       <div className="flex flex-col gap-2">
         <TextArea
           value={textAnswer}
-          onChange={(e) => onTextChange(e.target.value)}
+          onChange={handleTextChange}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={handleCompositionEnd}
           placeholder={t(
             approval.humanNode ? "agent_teams_inbox_confirm_note_placeholder" : "agent_teams_inbox_answer_placeholder"
           )}
