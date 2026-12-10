@@ -169,18 +169,26 @@ for a in agents:
         failed += 1; print(f"  [FAIL] {aid}（发布）: {b.decode(errors='replace')[:150]}"); continue
     rel = json.loads(b).get("number")
 
-    # ③ 升级 active 部署
-    status, b = call("GET", f"/api/platform/v1/tenants/{TENANT}/deployments", token)
-    deps = [x["id"] for x in json.loads(b).get("items", [])
-            if x.get("definitionId") == aid and str(x.get("lifecycleState", "")).lower() == "active"]
-    for dep in deps:
-        rk = f"redeploy-{PKG_NAME}-{aid}-{__import__('random').randint(0, 999999)}"
-        status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{dep}/upgrade", token,
-                         {"release_number": rel, "request_key": rk})
-        if status // 100 != 2:
-            failed += 1; print(f"  [FAIL] {aid} 部署 {dep} 升级: {b.decode(errors='replace')[:150]}")
-        else:
-            print(f"  ✅ {aid} → release {rel} → 部署 {dep} 已升级")
+    # ③ 部署新实例（in-place upgrade 已退役，改 create → key-binding → apply(offline) → online）
+    import random as _rnd
+    rk = f"redeploy-{PKG_NAME}-{aid}-{_rnd.randint(0, 999999)}"
+    status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments", token,
+                     {"definition_id": aid, "release_number": rel, "gateway_id": "default", "request_key": rk})
+    if status // 100 != 2:
+        failed += 1; print(f"  [FAIL] {aid}（新建实例）: {b.decode(errors='replace')[:150]}"); continue
+    new_dep = json.loads(b)["id"]
+    status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/key-binding", token, "{}")
+    if status // 100 != 2:
+        failed += 1; print(f"  [FAIL] {aid}（绑密钥）: {b.decode(errors='replace')[:150]}"); continue
+    status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/apply", token,
+                     {"start_offline": True, "request_key": f"redeploy-apply-{_rnd.randint(0, 999999)}"})
+    if status // 100 != 2:
+        failed += 1; print(f"  [FAIL] {aid}（离线部署）: {b.decode(errors='replace')[:150]}"); continue
+    status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/online", token,
+                     {"request_key": f"redeploy-online-{_rnd.randint(0, 999999)}"})
+    if status // 100 != 2:
+        failed += 1; print(f"  [FAIL] {aid}（上线）: {b.decode(errors='replace')[:150]}"); continue
+    print(f"  ✅ {aid} → release {rel} → 新实例 {new_dep} 已部署上线")
     published += 1
 
 print(f"── 完成：重发版 {published} / 未引用 {none} / 失败 {failed}")
