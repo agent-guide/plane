@@ -12,6 +12,7 @@ trap 'rm -rf "$WORK"' EXIT
 cp stdio.py "$WORK/stdio.py"
 cp ssrf.py "$WORK/ssrf.py"
 cp -r ../../packages/document-parsing/document_parsing "$WORK/document_parsing"
+rm -rf "$WORK/document_parsing/__pycache__"
 
 # pyproject.toml（uv 运行时必须；依赖对齐 requirements.txt）
 cat > "$WORK/pyproject.toml" << 'EOF'
@@ -28,6 +29,10 @@ dependencies = [
     "olefile==0.47",
 ]
 EOF
+
+# 生成 uv.lock（锁定依赖 → agwmngr preinstall:"uv" 预热生效；否则 uv run 运行时现装超时）
+cd "$WORK"
+uv lock
 
 # manifest.json
 cat > "$WORK/manifest.json" << 'EOF'
@@ -49,6 +54,6 @@ cat > "$WORK/manifest.json" << 'EOF'
 EOF
 
 cd "$WORK"
-zip -q -r doc-parser-bundle.zip manifest.json pyproject.toml stdio.py ssrf.py document_parsing/
+zip -q -r doc-parser-bundle.zip manifest.json pyproject.toml uv.lock stdio.py ssrf.py document_parsing/
 mv -f doc-parser-bundle.zip "$REPO/dist/"
 echo "✅ dist/doc-parser-bundle.zip（$(du -h $REPO/dist/doc-parser-bundle.zip | cut -f1)）"
