@@ -643,6 +643,9 @@ export interface OrchestrationTraceEntry {
   out?: string;
   input?: string;
   status?: string;
+  /** 工具段未成功时的原因（执行器给的错误原文摘录，≤500 字符）。
+   * 仅 status=failed 且取得到错误时存在；历史记录可能没有。 */
+  error?: string;
 }
 
 export interface OrchestrationWorkItemRuntime {

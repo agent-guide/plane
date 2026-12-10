@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} wierszy",
   "agent_teams_trace_items": "{count} pozycji",
   "agent_teams_trace_failed": "niepowodzenie",
+  "agent_teams_trace_not_succeeded": "bez powodzenia",
+  "agent_teams_trace_failure_reason": "Przyczyna",
   "agent_teams_trace_gap": "Myślenie…",
   "agent_teams_trace_gen": "Generowanie wyniku",
   "agent_teams_chat_confirm_not_bound": "Ten zespół nie ma jeszcze powiązanego projektu ani przepływu — nie można utworzyć elementu pracy",

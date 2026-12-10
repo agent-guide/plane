@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} linii",
   "agent_teams_trace_items": "{count} elemente",
   "agent_teams_trace_failed": "eșuat",
+  "agent_teams_trace_not_succeeded": "nereușit",
+  "agent_teams_trace_failure_reason": "Motiv",
   "agent_teams_trace_gap": "Se gândește…",
   "agent_teams_trace_gen": "Generare rezultat",
   "agent_teams_chat_confirm_not_bound": "Această echipă nu are încă un proiect sau un flux asociat — nu se poate crea un element de lucru",

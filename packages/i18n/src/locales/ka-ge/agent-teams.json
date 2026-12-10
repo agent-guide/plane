@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} ხაზი",
   "agent_teams_trace_items": "{count} ჩანაწერი",
   "agent_teams_trace_failed": "ჩაიშალა",
+  "agent_teams_trace_not_succeeded": "წარუმატებლად",
+  "agent_teams_trace_failure_reason": "მიზეზი",
   "agent_teams_trace_gap": "ფიქრობს…",
   "agent_teams_trace_gen": "აგენერირებს შედეგს",
   "agent_teams_chat_confirm_not_bound": "ამ გუნდს პროექტი ან პროცესი არ აქვს მიბმული, სამუშაო ბარათს ვერ შექმნის",

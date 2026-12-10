@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} řádků",
   "agent_teams_trace_items": "{count} položek",
   "agent_teams_trace_failed": "selhání",
+  "agent_teams_trace_not_succeeded": "nepodařilo se",
+  "agent_teams_trace_failure_reason": "Důvod",
   "agent_teams_trace_gap": "Přemýšlení…",
   "agent_teams_trace_gen": "Generování výstupu",
   "agent_teams_chat_confirm_not_bound": "Tento tým nemá vázaný projekt ani workflow, pracovní položku nelze vytvořit",

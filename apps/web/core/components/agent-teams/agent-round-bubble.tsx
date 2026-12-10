@@ -15,6 +15,7 @@ import { useTranslation } from "@plane/i18n";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 // components
+import { roundConclusionBody } from "@/components/agent-teams/agent-turn-trace";
 import { AgentTurnStream } from "@/components/agent-teams/agent-turn-stream";
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
@@ -131,7 +132,8 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
     return Number.isNaN(ts) ? "" : new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   })();
 
-  // 正文：失败轮出人话错误文案（D1 口径），正常轮出产出正文
+  // 正文：失败轮出人话错误文案（D1 口径），正常轮出结论正文——过程叙述已显示
+  // 在动作旁（过程流内），底部只留去掉叙述之后的结论
   const failed = round.status === "failed";
   const errorCopy = failed
     ? (errorCode &&
@@ -139,7 +141,7 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
           t(AGENT_ERROR_MESSAGE_KEYS[errorCode as AgentErrorCode]))) ||
       t("agent_teams_round_no_output")
     : null;
-  const body = failed ? null : (round.output || "").trim() || null;
+  const body = failed ? null : roundConclusionBody(round.trace, round.output, isCurrentRound).trim() || null;
 
   return (
     <div
@@ -177,12 +179,13 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
             </div>
           )}
         </div>
-        {/* 内联过程流：工具行/思考折叠/叙述正文 */}
+        {/* 内联过程流：叙述段/工具行/思考折叠 */}
         <AgentTurnStream
           trace={round.trace}
           isCurrent={isCurrentRound}
           nowTick={nowTick}
-          showGen={isCurrentRound || !body}
+          roundStatus={round.status}
+          output={failed ? null : round.output}
         />
         {/* 结论正文（失败=人话错误文案 + 配置类失败给团队页引导） */}
         {failed ? (

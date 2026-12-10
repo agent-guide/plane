@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 
@@ -223,36 +224,68 @@ def _release_persona_via_deployments(agent_definition_id: str) -> str:
 # ---------------------------------------------------------------- 流式 turn
 
 
+# 平台给部署注入的 MCP 服务标识（agwmngr lib/local-tool-delivery.ts 的
+# `agwmngr_package{编号}`、acp-deployment-resources.ts 的 `agwmngr_service{序号}`）。
+# 工具全名 = 服务标识 + "_" + 工具名。前缀是技术标识，不出现在展示层
+# （执行看板方案 §10.3）；builtin 与 ACP 两种帧都会带。
+_PLATFORM_TOOL_PREFIX = re.compile(r"^agwmngr_(?:service|package)\d*_")
+
+# 失败原因留痕上限（与 input 同量级）
+_TOOL_ERROR_CAP = 500
+
+
+def strip_platform_tool_prefix(name: str) -> str:
+    """去掉工具名开头的平台服务标识前缀（`agwmngr_package37_x` → `x`）。"""
+    return _PLATFORM_TOOL_PREFIX.sub("", name, count=1)
+
+
+def _acp_content_text(td: dict) -> str:
+    """ACP 工具帧 content → 文本。实测为嵌套块
+    [{type:"content", content:{type:"text", text}}]；也兼容裸字符串。"""
+    content = td.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for blk in content:
+            inner = blk.get("content") if isinstance(blk, dict) else None
+            if isinstance(inner, dict) and isinstance(inner.get("text"), str):
+                parts.append(inner["text"])
+        return "\n".join(parts)
+    return ""
+
+
 def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
     """网关 tool_call 事件 → {"phase","name","cid","out"}；非可展示工具事件返回 None。
 
-    phase: "start"|"end"；cid：ACP toolCallId（并行同名工具配对），builtin ""；
-    out：end 帧的结果摘录（builtin output / ACP completed content），start 帧 ""。
+    phase: "start"|"end"|"failed"；cid：ACP toolCallId（并行同名工具配对），builtin ""；
+    out：end 帧的结果摘录（builtin output / ACP completed content），start 帧 ""；
+    error：failed 帧的错误原文摘录（执行器发在 content，网关原样透传）。
 
     会话进度行与执行留痕（worker node trace）共用同一解析——网关 tool_call
     按 runtime 分两种形态：
-    - builtin：发起 {calls:[{name}]} / 结果 {name, output}
+    - builtin：发起 {calls:[{name}]} / 结果 {name, output}（无成败字段）
     - ACP（sessionUpdate 协议）：{sessionUpdate: "tool_call"/"tool_call_update",
       toolCallId, title("agwmngr_serviceN_<工具名>"), status: pending/
-      in_progress/completed/failed}——title 需剥网关服务前缀成用户可读名；
-      title 只在发起/in_progress 帧带，completed 帧按 toolCallId 回查缓存
-      （真实流实证：completed 只有 status+content）。
-    failed：返回 {"phase":"failed"}——过程留痕标注该段失败；会话进度行不
-    重复报错文本（错误经 result.error 路径呈现）。
+      in_progress/completed/failed}——title 剥平台服务前缀成工具名；
+      title 只在发起/in_progress 帧带，completed/failed 帧按 toolCallId 回查缓存。
+    工具名统一剥平台前缀（两种形态都带）。
+    failed：返回 phase=failed 并带 error——过程留痕标注该段失败且保留原因
+    （点开可见）；会话进度行不重复报错文本（错误经 result.error 路径呈现）。
     """
     if isinstance(td.get("calls"), list) and td["calls"]:
-        names = "、".join(c.get("name", "工具") for c in td["calls"] if isinstance(c, dict))
+        names = "、".join(
+            strip_platform_tool_prefix(str(c.get("name", "工具")))
+            for c in td["calls"] if isinstance(c, dict))
         return {"phase": "start", "name": names, "cid": "", "out": "", "input": ""} if names else None
     if isinstance(td.get("name"), str):
-        return {"phase": "end", "name": td["name"], "cid": "",
+        return {"phase": "end", "name": strip_platform_tool_prefix(td["name"]), "cid": "",
                 "out": str(td.get("output") or "")[:2000]}
     if isinstance(td.get("sessionUpdate"), str):
         su = td["sessionUpdate"]
         if su not in ("tool_call", "tool_call_update"):
             return None
-        raw_title = str(td.get("title") or "")
-        if raw_title.startswith("agwmngr_service"):
-            raw_title = raw_title.split("_", 2)[-1]
+        raw_title = strip_platform_tool_prefix(str(td.get("title") or ""))
         # bash 等本地工具的 title 是完整命令：换行压成单行后完整保留
         # （对齐 Claude Code：无任何字符上限，容器自行换行/滚动）
         raw_title = " ".join(raw_title.split())
@@ -263,9 +296,17 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
         if not title:
             return None
         if td.get("status") == "failed":
-            # 失败也进过程留痕（Claude Code：每个工具有成败状态）——错误
-            # 走统一错误路径兜底，过程流里只标注该段失败，不重复报错文本
-            return {"phase": "failed", "name": title, "cid": call_id, "out": ""}
+            # 失败也进过程留痕（Claude Code：每个工具有成败状态）。错误原文随段
+            # 保存（看板点开可见原因）；content 取不到时退 rawOutput.error。
+            # 会话进度行不重复报错文本（错误经 result.error 路径呈现）。
+            error = _acp_content_text(td)
+            if not error:
+                raw_output = td.get("rawOutput")
+                raw_error = raw_output.get("error") if isinstance(raw_output, dict) else None
+                if isinstance(raw_error, str):
+                    error = raw_error
+            return {"phase": "failed", "name": title, "cid": call_id, "out": "",
+                    "error": error[:_TOOL_ERROR_CAP]}
         if su == "tool_call" or td.get("status") == "in_progress":
             # rawInput=实际调用参数（Claude Code 展示的输入）：紧凑序列化，
             # title 已含命令的 bash 场景不重复带；cwd 等运行时管道参数过滤
@@ -281,20 +322,8 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
                         input_s = str(ri)[:500]
             return {"phase": "start", "name": title, "cid": call_id, "out": "", "input": input_s}
         if td.get("status") == "completed":
-            # content 实测为嵌套块：[{type:"content", content:{type:"text", text}}]
-            content = td.get("content")
-            if isinstance(content, str):
-                out_s = content
-            elif isinstance(content, list):
-                parts = []
-                for blk in content:
-                    inner = blk.get("content") if isinstance(blk, dict) else None
-                    if isinstance(inner, dict) and isinstance(inner.get("text"), str):
-                        parts.append(inner["text"])
-                out_s = "\n".join(parts)
-            else:
-                out_s = ""
-            return {"phase": "end", "name": title, "cid": call_id, "out": out_s[:2000]}
+            return {"phase": "end", "name": title, "cid": call_id,
+                    "out": _acp_content_text(td)[:2000]}
         return None
     return None
 

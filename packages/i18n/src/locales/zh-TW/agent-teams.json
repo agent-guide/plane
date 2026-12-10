@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} 行",
   "agent_teams_trace_items": "{count} 項",
   "agent_teams_trace_failed": "失敗",
+  "agent_teams_trace_not_succeeded": "未成功",
+  "agent_teams_trace_failure_reason": "原因",
   "agent_teams_trace_gap": "思考中…",
   "agent_teams_trace_gen": "產生輸出",
   "agent_teams_chat_confirm_not_bound": "該團隊尚未綁定專案或設定流程，無法建立工作卡",

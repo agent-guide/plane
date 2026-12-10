@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count}줄",
   "agent_teams_trace_items": "{count}개",
   "agent_teams_trace_failed": "실패",
+  "agent_teams_trace_not_succeeded": "성공하지 못함",
+  "agent_teams_trace_failure_reason": "이유",
   "agent_teams_trace_gap": "생각 중…",
   "agent_teams_trace_gen": "출력 생성",
   "agent_teams_chat_confirm_not_bound": "이 팀에 바인딩된 프로젝트나 워크플로가 없어 작업 카드를 만들 수 없습니다",

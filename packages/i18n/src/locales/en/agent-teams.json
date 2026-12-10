@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} lines",
   "agent_teams_trace_items": "{count} items",
   "agent_teams_trace_failed": "failed",
+  "agent_teams_trace_not_succeeded": "didn't succeed",
+  "agent_teams_trace_failure_reason": "Reason",
   "agent_teams_trace_gap": "Thinking…",
   "agent_teams_trace_gen": "Generating output",
   "agent_teams_chat_confirm_not_bound": "This team has no bound project or workflow yet, can't create a work item",

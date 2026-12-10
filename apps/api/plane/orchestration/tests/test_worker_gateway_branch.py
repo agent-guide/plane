@@ -108,7 +108,37 @@ class GatewayBranchTests(TestCase):
             session_hint="s1", workspace_id="w1", total_timeout=10)
         self.assertEqual(reply, "你好世界")
 
-    def test_sse_error_event_raises_agent_turn_error(self):
+    def test_trace_failed_tool_segment_keeps_error(self):
+        """过程留痕：工具名不带平台前缀；失败段 status=failed 且保留执行器给的
+        错误原文（看板点开可见原因）；取不到错误时不写空字段。"""
+        cache_key = "c1"
+        lines = _sse(
+            ("tool_call", {"data": {"sessionUpdate": "tool_call", "toolCallId": cache_key,
+                                    "title": "agwmngr_package37_create_work_order", "status": "pending"}}),
+            ("tool_call", {"data": {"sessionUpdate": "tool_call_update", "toolCallId": cache_key,
+                                    "status": "failed",
+                                    "content": [{"type": "content",
+                                                 "content": {"type": "text", "text": "服务内容名称未匹配"}}]}}),
+            ("tool_call", {"data": {"sessionUpdate": "tool_call", "toolCallId": "c2",
+                                    "title": "agwmngr_package37_query_biz_chain", "status": "pending"}}),
+            ("tool_call", {"data": {"sessionUpdate": "tool_call_update", "toolCallId": "c2",
+                                    "status": "failed"}}),
+            ("done", {"stop_reason": "end_turn"}),
+        )
+        self._mock_turn_response(lines)
+        events: list[dict] = []
+        invoke_agent_node(
+            agent_definition_id="agent:t1:x", prompt="hi",
+            session_hint="s1", workspace_id="w1", total_timeout=10,
+            trace_sink=events.append)
+        tool_segments = [e for e in events if e.get("k") == "tool"]
+        self.assertEqual([e["name"] for e in tool_segments if e["s"] == "start"],
+                         ["create_work_order", "query_biz_chain"])
+        failed_segments = [e for e in tool_segments if e.get("status") == "failed"]
+        self.assertEqual([e["name"] for e in failed_segments],
+                         ["create_work_order", "query_biz_chain"])
+        self.assertEqual(failed_segments[0]["error"], "服务内容名称未匹配")
+        self.assertNotIn("error", failed_segments[1])
         """SSE error 事件 → AgentTurnError（error_type 透传）。"""
         lines = _sse(("error", {"error_type": "rate_limit", "message": "too many"}))
         self._mock_turn_response(lines)

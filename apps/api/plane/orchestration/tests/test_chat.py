@@ -503,3 +503,54 @@ class ParseToolEventTests(TestCase):
         self.assertEqual(got["phase"], "failed")
         # 非工具 sessionUpdate 忽略
         self.assertIsNone(parse_tool_event({"sessionUpdate": "agent_status"}, cache))
+
+    def test_platform_prefix_stripped_for_both_shapes(self):
+        """平台服务标识前缀不出现在工具名里（看板方案 §4.5 第一步）——builtin 的
+        `agwmngr_package{编号}_` 与 ACP 的 `agwmngr_service{序号}_` 两种都剥。"""
+        from plane.orchestration.chat import parse_tool_event, strip_platform_tool_prefix
+        # builtin 发起帧（多工具逐个剥）
+        got = parse_tool_event({"calls": [{"name": "agwmngr_package21_request_human_input"},
+                                          {"name": "dict"}]}, {})
+        self.assertEqual(got["name"], "request_human_input、dict")
+        # builtin 结果帧
+        got = parse_tool_event({"name": "agwmngr_package21_request_supplements", "output": "x"}, {})
+        self.assertEqual(got["name"], "request_supplements")
+        # ACP 发起帧（package 前缀此前只剥了 service 一种）
+        cache: dict = {}
+        got = parse_tool_event({"sessionUpdate": "tool_call", "toolCallId": "p1",
+                                "title": "agwmngr_package37_add_bizdata", "status": "pending"}, cache)
+        self.assertEqual(got["name"], "add_bizdata")
+        # 无前缀的名字原样保留；前缀只剥开头一处
+        self.assertEqual(strip_platform_tool_prefix("add_bizdata"), "add_bizdata")
+        self.assertEqual(strip_platform_tool_prefix("x_agwmngr_package37_y"), "x_agwmngr_package37_y")
+
+    def test_failed_carries_error_text(self):
+        """失败帧带错误原文（执行器发在 content，网关原样透传）——过程留痕
+        保留原因供看板点开查看；取不到时不编造。"""
+        from plane.orchestration.chat import parse_tool_event
+        cache: dict = {}
+        # 嵌套 content 块（opencode 失败帧实测形态）
+        got = parse_tool_event({
+            "sessionUpdate": "tool_call_update", "toolCallId": "f1",
+            "title": "agwmngr_package37_create_work_order", "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "服务内容名称未匹配"}}]},
+            cache)
+        self.assertEqual((got["phase"], got["name"], got["error"]),
+                         ("failed", "create_work_order", "服务内容名称未匹配"))
+        # 裸字符串 content
+        got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f2",
+                                "title": "x", "status": "failed", "content": "超时"}, cache)
+        self.assertEqual(got["error"], "超时")
+        # content 缺失 → 退 rawOutput.error（字符串时）
+        got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f3",
+                                "title": "x", "status": "failed",
+                                "rawOutput": {"error": "连接被拒"}}, cache)
+        self.assertEqual(got["error"], "连接被拒")
+        # 都没有 → 空串（看板不显示空的原因块）
+        got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f4",
+                                "title": "x", "status": "failed"}, cache)
+        self.assertEqual(got["error"], "")
+        # 上限 500
+        got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f5",
+                                "title": "x", "status": "failed", "content": "误" * 800}, cache)
+        self.assertEqual(len(got["error"]), 500)

@@ -1,0 +1,143 @@
+/**
+ * Copyright © 2026 agent-guide contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * 执行留痕（trace）的纯规则层，无 React / i18n 依赖，供过程流组件与单测共用
+ * （仓库约定：规则代码单独成文件做 vitest 单测，见 vitest.config.ts）：
+ * - 配对 start/end 成段，工具名剥平台服务前缀；
+ * - 本轮正文分回「过程叙述（动作旁）+ 结论（气泡底部）」；
+ * - 未成功工具行的轻重判定。
+ * 设计：docs/v2/tool-call-failure-presentation-design.md §4.1 / §4.2 / §4.5。
+ */
+import type { OrchestrationTraceEntry } from "@/services/agent-teams/orchestration.service";
+
+/** 平台给部署注入的 MCP 服务标识前缀（`agwmngr_package37_` / `agwmngr_service3_`）。
+    后端解析时已剥（新记录）；历史记录在此剥离，保证回放一致——前缀是技术标识，
+    不出现在展示层。 */
+const PLATFORM_TOOL_PREFIX = /^agwmngr_(?:service|package)\d*_/;
+
+/** 留痕配对后的一个段（工具调用 / 叙述 / 思考）。 */
+export interface TraceSeg {
+  key: string;
+  kind: "tool" | "gen" | "think";
+  startName: string;
+  endName: string | null;
+  text: string | null;
+  out: string | null;
+  input: string | null;
+  /** 未成功时的原因（执行器给的错误原文）；无则 null。 */
+  error: string | null;
+  failed: boolean;
+  /** 是否已收到结束条目（未闭合 = 仍在进行）。 */
+  ended: boolean;
+  startMs: number;
+  ms: number | null;
+}
+
+/** 配对 start/end 成段：精确名匹配 → FIFO 兜底（ACP end 帧 title 常是
+    结果摘要）；连发 start 去重。工具名剥平台服务前缀。 */
+export function pairTraceSegments(trace: OrchestrationTraceEntry[]): TraceSeg[] {
+  const open = new Map<string, { seg: TraceSeg }>();
+  const segments: TraceSeg[] = [];
+  for (const e of trace) {
+    const rawName = e.name ?? "";
+    const eName = rawName ? rawName.replace(PLATFORM_TOOL_PREFIX, "") : rawName;
+    const id = `${e.k}:${eName}`;
+    if (e.s === "start") {
+      if (open.has(id)) continue;
+      const seg: TraceSeg = {
+        key: `${id}:${e.t}`,
+        kind: e.k,
+        startName: eName,
+        endName: null,
+        text: e.k === "gen" || e.k === "think" ? (e.text ?? null) : null,
+        out: null,
+        input: e.input || null,
+        error: null,
+        failed: false,
+        ended: false,
+        startMs: e.t,
+        ms: null,
+      };
+      open.set(id, { seg });
+      segments.push(seg);
+    } else if (e.s === "touch") {
+      continue; // 已由后端原地并入 start 条目
+    } else {
+      const hit =
+        open.get(id) ??
+        (() => {
+          for (const [k, v] of open) {
+            if (k.startsWith(`${e.k}:`)) return (open.delete(k), v);
+          }
+          return undefined;
+        })();
+      if (!hit) continue;
+      open.delete(id);
+      hit.seg.ended = true;
+      hit.seg.ms = e.ms ?? null;
+      if (e.k === "tool") {
+        hit.seg.endName = eName || null;
+        hit.seg.out = e.out || null;
+        hit.seg.failed = e.status === "failed";
+        hit.seg.error = e.error || null;
+      } else {
+        hit.seg.text = e.text ?? hit.seg.text;
+      }
+    }
+  }
+  return segments;
+}
+
+/** 把本轮正文分回「过程叙述（显示在动作旁）+ 结论（气泡底部正文）」。
+    只做确定性的字符串比对，不猜：
+    - 进行中、或正文为空：叙述段全部显示在动作旁（流式态 / 求助等空产出轮），
+      底部正文原样；
+    - 正文非空：正文恰为各叙述段按序拼接（已结束轮实证：worker 把全部回复
+      文本同时写进 gen 段与 output），前面的叙述段显示在动作旁，去掉它们之后
+      剩下的就是结论；
+    - 正文与叙述段拼接对不上（历史数据或异常）：一段都不拆，全文留在底部正文，
+      不丢字。 */
+export function narrationPlan(segments: TraceSeg[], isCurrent: boolean, output?: string | null) {
+  const outputText = output ?? "";
+  const narrationSegments = segments.filter((sg) => sg.kind === "gen");
+  let narrated = narrationSegments;
+  let conclusion = outputText;
+  if (!isCurrent && outputText.trim()) {
+    const leadingNarration = narrationSegments
+      .slice(0, -1)
+      .map((sg) => sg.text ?? "")
+      .join("");
+    if (leadingNarration && outputText.startsWith(leadingNarration)) {
+      narrated = narrationSegments.slice(0, -1);
+      conclusion = outputText.slice(leadingNarration.length);
+    } else {
+      narrated = [];
+    }
+  }
+  return { narratedKeys: new Set(narrated.map((sg) => sg.key)), conclusion };
+}
+
+/** 本轮气泡底部正文（结论）：去掉已显示在动作旁的过程叙述。 */
+export function roundConclusionBody(
+  trace: OrchestrationTraceEntry[] | null | undefined,
+  roundOutput: string | null | undefined,
+  isCurrent: boolean
+): string {
+  return narrationPlan(pairTraceSegments(trace ?? []), isCurrent, roundOutput).conclusion;
+}
+
+/** 未成功工具行的轻重——只看确定事实，不推断调用之间是否「重试」。按下述顺序判定：
+    1. 本轮终态失败 → 醒目（失败轮里的未成功行都是排障线索）；
+    2. 进行中（running / retrying，或未提供轮次状态但正在展示进行态）→ 尚未定，弱；
+    3. 该行之后同名工具成功过 → 弱（不惊扰）；
+    4. 其余（本轮已定且之后没有再成功，含工具故障被跳过）→ 醒目。
+    未提供轮次状态且非进行中：保守按醒目（任何失败必须被看见）。 */
+export function failureIsWeak(segments: TraceSeg[], index: number, roundStatus?: string, isCurrent = false): boolean {
+  if (roundStatus === "failed") return false;
+  const inProgress =
+    roundStatus === "running" || roundStatus === "retrying" || (roundStatus === undefined && isCurrent);
+  if (inProgress) return true;
+  const name = segments[index]?.startName ?? "";
+  return segments.slice(index + 1).some((sg) => sg.kind === "tool" && sg.ended && !sg.failed && sg.startName === name);
+}

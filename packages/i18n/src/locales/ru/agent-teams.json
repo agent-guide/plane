@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} строк",
   "agent_teams_trace_items": "{count} пунктов",
   "agent_teams_trace_failed": "ошибка",
+  "agent_teams_trace_not_succeeded": "безуспешно",
+  "agent_teams_trace_failure_reason": "Причина",
   "agent_teams_trace_gap": "Размышление…",
   "agent_teams_trace_gen": "Генерация вывода",
   "agent_teams_chat_confirm_not_bound": "У этой команды пока нет привязанного проекта или настроенного процесса — создать рабочую карточку нельзя",

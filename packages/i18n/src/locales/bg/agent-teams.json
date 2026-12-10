@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} реда",
   "agent_teams_trace_items": "{count} елемента",
   "agent_teams_trace_failed": "неуспешно",
+  "agent_teams_trace_not_succeeded": "не завършено успешно",
+  "agent_teams_trace_failure_reason": "Причина",
   "agent_teams_trace_gap": "Мисли…",
   "agent_teams_trace_gen": "Генериране на резултат",
   "agent_teams_chat_confirm_not_bound": "Този екип все още няма свързан проект или конфигуриран работен процес, не може да се създаде работна карта",

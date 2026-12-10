@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} regels",
   "agent_teams_trace_items": "{count} items",
   "agent_teams_trace_failed": "mislukt",
+  "agent_teams_trace_not_succeeded": "niet gelukt",
+  "agent_teams_trace_failure_reason": "Reden",
   "agent_teams_trace_gap": "Aan het denken…",
   "agent_teams_trace_gen": "Output genereren",
   "agent_teams_chat_confirm_not_bound": "Dit team heeft nog geen gekoppeld project of ingestelde workflow; er kan geen work item worden aangemaakt",

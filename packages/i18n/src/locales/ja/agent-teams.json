@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} 行",
   "agent_teams_trace_items": "{count} 件",
   "agent_teams_trace_failed": "失敗",
+  "agent_teams_trace_not_succeeded": "成功せず",
+  "agent_teams_trace_failure_reason": "理由",
   "agent_teams_trace_gap": "思考中…",
   "agent_teams_trace_gen": "出力を生成",
   "agent_teams_chat_confirm_not_bound": "このチームはプロジェクトやワークフロー未設定のため、作業カードを作成できません",

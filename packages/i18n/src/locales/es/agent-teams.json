@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} líneas",
   "agent_teams_trace_items": "{count} elementos",
   "agent_teams_trace_failed": "fallido",
+  "agent_teams_trace_not_succeeded": "sin éxito",
+  "agent_teams_trace_failure_reason": "Motivo",
   "agent_teams_trace_gap": "Pensando…",
   "agent_teams_trace_gen": "Generando salida",
   "agent_teams_chat_confirm_not_bound": "Este equipo aún no tiene proyecto ni flujo vinculado; no se puede crear el Work Item",

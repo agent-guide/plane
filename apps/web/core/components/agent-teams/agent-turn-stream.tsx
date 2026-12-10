@@ -4,9 +4,12 @@
  *
  * 共享「智能体过程流」组件（12-07 执行看板消息流 · 对齐设计稿
  * execution-timeline-optimized.html）：在 agent 气泡内**内联**呈现过程——
- * 模型叙述（gen）即正文段落、思考（think）为 💭 折叠、工具调用为常显
- * 工具行（图标 + 业务动词 + 对象 + 规模，点击展开全文）；产出文件上传后
- * 挂登录态下载行。进行中的段呼吸点 + 耗时跳动（流式态），终态定格（回放态）。
+ * 模型叙述（gen）为紧邻其动作的叙述段（结论段留给气泡底部正文）、思考
+ * （think）为 💭 折叠、工具调用为常显工具行（图标 + 业务动词 + 对象 +
+ * 规模，点击展开全文与未成功原因）；产出文件上传后挂登录态下载行。
+ * 未成功的工具行按确定事实分轻重：本轮后续同类成功过或尚未定为弱（不惊扰），
+ * 其余保持醒目。进行中的段呼吸点 + 耗时跳动（流式态），终态定格（回放态）。
+ * 设计：docs/v2/tool-call-failure-presentation-design.md。
  */
 import { useState } from "react";
 // i18n
@@ -14,6 +17,13 @@ import { useTranslation } from "@plane/i18n";
 // icons
 import { ChevronDown, FileText, FileUp, ListTodo, MessageSquare, Pencil, Search, Terminal } from "lucide-react";
 import type { OrchestrationTraceEntry } from "@/services/agent-teams/orchestration.service";
+// rules
+import {
+  failureIsWeak,
+  narrationPlan,
+  pairTraceSegments,
+  type TraceSeg,
+} from "@/components/agent-teams/agent-turn-trace";
 
 /** 工具结果块：展开即全文（两级折叠——行级展开后不再套娃夹层），
     超长限高滚动；todo 清单渲染成勾选列表（结构化展示）。 */
@@ -82,77 +92,25 @@ interface AgentTurnStreamProps {
   isCurrent: boolean;
   /** 父组件秒级心跳（进行中时每秒刷新一次）。 */
   nowTick: number;
-  /** 是否渲染 gen 叙述正文段（正文有 round.output 时交由其 Markdown 渲染，
-      此处传 false 避免同源重复；流式态/求助空产出轮传 true）。 */
-  showGen?: boolean;
+  /** 本轮轮次状态（轮次终态用于判定未成功工具行的轻重）。 */
+  roundStatus?: string;
+  /** 本轮结论正文原文（round.output，不 trim）。正文 = 各叙述段按序拼接时，
+      前面的叙述段显示在动作旁、最后一段留给底部正文；为空则全部叙述段显示在
+      动作旁。对不上（历史数据或异常）则叙述全部留在底部正文。 */
+  output?: string | null;
 }
 
-/** 气泡内内联过程流：gen=正文段、think=💭 折叠、tool=常显工具行。 */
-export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: AgentTurnStreamProps) => {
+/** 气泡内内联过程流：gen=叙述段、think=💭 折叠、tool=常显工具行。 */
+export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output }: AgentTurnStreamProps) => {
   const { t } = useTranslation();
   // 各工具行详情展开（sg.key = `${kind}:${name}:${startMs}`，跨实例唯一）
   const [expandedTexts, setExpandedTexts] = useState<Set<string>>(new Set());
 
   if (!trace.length) return null;
 
-  // 配对 start/end 成段：精确名匹配 → FIFO 兜底（ACP end 帧 title 常是
-  // 结果摘要）；连发 start 去重。
-  interface TraceSeg {
-    key: string;
-    kind: "tool" | "gen" | "think";
-    startName: string;
-    endName: string | null;
-    text: string | null;
-    out: string | null;
-    input: string | null;
-    failed: boolean;
-    startMs: number;
-    ms: number | null;
-  }
-  const open = new Map<string, { seg: TraceSeg }>();
-  const segments: TraceSeg[] = [];
-  for (const e of trace) {
-    const id = `${e.k}:${e.name ?? ""}`;
-    if (e.s === "start") {
-      if (open.has(id)) continue;
-      const seg: TraceSeg = {
-        key: `${id}:${e.t}`,
-        kind: e.k,
-        startName: e.name ?? "",
-        endName: null,
-        text: e.k === "gen" || e.k === "think" ? (e.text ?? null) : null,
-        out: null,
-        input: e.input || null,
-        failed: false,
-        startMs: e.t,
-        ms: null,
-      };
-      open.set(id, { seg });
-      segments.push(seg);
-    } else if (e.s === "touch") {
-      continue; // 已由后端原地并入 start 条目
-    } else {
-      const hit =
-        open.get(id) ??
-        (() => {
-          for (const [k, v] of open) {
-            if (k.startsWith(`${e.k}:`)) return (open.delete(k), v);
-          }
-          return undefined;
-        })();
-      if (!hit) continue;
-      open.delete(id);
-      hit.seg.ms = e.ms ?? null;
-      if (e.k === "tool") {
-        hit.seg.endName = e.name ?? null;
-        hit.seg.out = e.out || null;
-        hit.seg.failed = e.status === "failed";
-      } else {
-        hit.seg.text = e.text ?? hit.seg.text;
-      }
-    }
-  }
+  const segments = pairTraceSegments(trace);
   const running = isCurrent ? segments.find((sg) => sg.ms === null) : undefined;
+  const { narratedKeys } = narrationPlan(segments, isCurrent, output);
 
   const toggleText = (key: string) => {
     setExpandedTexts((prev) => {
@@ -172,11 +130,15 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: A
     const isRunning = isCurrent && sg === running;
     const detailExpanded = expandedTexts.has(sg.key);
     const isTool = sg.kind === "tool";
+    // 未成功工具行的轻重：弱（本轮后续同类成功过 / 尚未定）不惊扰，醒目保持红色
+    const weakFailure = isTool && sg.failed && failureIsWeak(segments, segments.indexOf(sg), roundStatus, isCurrent);
     // 工具画像：图标 + 动词 + 对象（文件名/命令首段）+ 规模摘要
     const name = sg.startName;
     const lower = name.toLowerCase();
     let Icon = Terminal;
-    let verbKey = "agent_teams_trace_verb_run";
+    // 未识别工具（业务 MCP 工具等）的默认说法「调用 {工具名}」——它们不是命令，
+    // 不套「运行了命令」
+    let verbKey = "agent_teams_trace_tool";
     let object = name;
     let scale = "";
     // upload_file 成功后的下载链接（登录态路径，挂在工具行下方）
@@ -265,18 +227,19 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: A
         object = name.slice(0, 60);
       }
     }
-    const hasDetail = isTool ? Boolean(sg.input || sg.out) : false;
+    // 默认说法「调用 {工具名}」自带工具名；各画像说法不带，工具名另显
+    const verbIncludesName = verbKey === "agent_teams_trace_tool";
+    const hasDetail = isTool ? Boolean(sg.input || sg.out || sg.error) : false;
 
     if (!isTool) {
-      // gen = 模型叙述正文段；think = 💭 折叠（设计稿形态）
+      // gen = 叙述段（紧邻其后的动作）；think = 💭 折叠（设计稿形态）
       const text = (sg.text || "").trim();
       if (sg.kind === "gen") {
         if (!text) return null;
-        // gen 叙述与 round.output 同源（worker 把最终 reply 同时写进 trace gen
-        // 段与 result.output）——有 output 时正文交给 round.output 的 Markdown
-        // 渲染（表格不再裸 |），gen 只在「流式态（当前轮）或本轮无 output（求助
-        // 轮空产出）」时作为正文显示。
-        if (!showGen) return null;
+        // gen 叙述与 round.output 同源（worker 把全部回复文本同时写进 trace gen
+        // 段与 result.output）。哪些叙述段显示在动作旁由 narratedKeys 决定
+        // （见上）：结论段留给气泡底部 round.output 的 Markdown 渲染。
+        if (!narratedKeys.has(sg.key)) return null;
         return (
           <div key={sg.key} className="text-body-xs-regular leading-5 whitespace-pre-wrap text-secondary">
             {text}
@@ -310,13 +273,22 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: A
             {isRunning ? (
               <span className="inline-block size-1.5 animate-pulse rounded-full bg-accent-primary" aria-hidden />
             ) : (
-              <Icon className={`size-3 ${sg.failed ? "text-danger-primary" : "text-placeholder"}`} aria-hidden />
+              <Icon
+                className={`size-3 ${sg.failed && !weakFailure ? "text-danger-primary" : "text-placeholder"}`}
+                aria-hidden
+              />
             )}
           </span>
-          <span className={`min-w-0 truncate ${sg.failed ? "text-danger-primary" : "text-tertiary"}`}>
-            {t(verbKey)} <span className="[font-family:var(--font-code)]">{object}</span>
+          <span className={`min-w-0 truncate ${sg.failed && !weakFailure ? "text-danger-primary" : "text-tertiary"}`}>
+            {verbIncludesName ? (
+              t(verbKey, { name: object })
+            ) : (
+              <>
+                {t(verbKey)} <span className="[font-family:var(--font-code)]">{object}</span>
+              </>
+            )}
             {scale ? ` · ${scale}` : ""}
-            {sg.failed ? ` · ${t("agent_teams_trace_failed")}` : ""}
+            {sg.failed ? ` · ${t(weakFailure ? "agent_teams_trace_not_succeeded" : "agent_teams_trace_failed")}` : ""}
             {hasDetail && (
               <ChevronDown
                 className={`ml-0.5 inline size-3 align-[-2px] text-placeholder transition-transform ${detailExpanded ? "rotate-180" : ""}`}
@@ -351,6 +323,15 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, showGen = true }: A
               <pre className="[font-family:var(--font-code)] text-body-xs-regular leading-4 break-all whitespace-pre-wrap text-placeholder">
                 {sg.input}
               </pre>
+            )}
+            {/* 未成功原因：执行器给的错误原文（取不到时不显示空块） */}
+            {sg.error && (
+              <div>
+                <div className="text-caption-sm-medium text-placeholder">{t("agent_teams_trace_failure_reason")}</div>
+                <pre className="[font-family:var(--font-code)] text-body-xs-regular leading-4 break-all whitespace-pre-wrap text-secondary">
+                  {sg.error}
+                </pre>
+              </div>
             )}
             {sg.out && <ToolOutBlock out={sg.out} />}
           </div>

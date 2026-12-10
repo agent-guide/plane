@@ -762,7 +762,8 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     _think_buf: list[str] = []
     _think_last_touch = 0.0
 
-    def _emit(kind: str, phase: str, name: str = "", cid: str = "", out: str = "", inp: str = "") -> None:
+    def _emit(kind: str, phase: str, name: str = "", cid: str = "", out: str = "", inp: str = "",
+              err: str = "") -> None:
         if trace_sink is None:
             return
         nonlocal _gen_open, _gen_buf, _gen_last_touch, _think_open, _think_buf, _think_last_touch
@@ -834,9 +835,14 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
         elif kind == "tool" and phase == "failed":
             started_t = _starts.pop(f"tool:{cid or name}", None)
             started = started_t[0] if isinstance(started_t, tuple) else started_t
-            trace_sink({"t": wall_ms, "k": "tool", "s": "end", "name": name,
-                        "ms": int((now - started) * 1000) if started is not None else None,
-                        "status": "failed"})
+            # 失败段带错误原文（执行器发在失败帧 content，网关原样透传）——
+            # 看板点开可见原因；取不到时不写空字段
+            failed_evt = {"t": wall_ms, "k": "tool", "s": "end", "name": name,
+                          "ms": int((now - started) * 1000) if started is not None else None,
+                          "status": "failed"}
+            if err:
+                failed_evt["error"] = err
+            trace_sink(failed_evt)
         elif kind == "tool" and phase == "end":
             started_t = _starts.pop(f"tool:{cid or name}", None)
             started = started_t[0] if isinstance(started_t, tuple) else started_t
@@ -965,7 +971,7 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                     parsed = parse_tool_event(envelope["data"], _titles)
                     if parsed:
                         _emit("tool", parsed["phase"], parsed["name"], parsed["cid"],
-                              parsed["out"], parsed.get("input", ""))
+                              parsed["out"], parsed.get("input", ""), parsed.get("error", ""))
                         _ask_key = parsed["cid"] or parsed["name"]
                         if parsed["name"].startswith("request_human_input"):
                             if parsed["phase"] == "start":

@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} satır",
   "agent_teams_trace_items": "{count} öğe",
   "agent_teams_trace_failed": "başarısız",
+  "agent_teams_trace_not_succeeded": "tamamlanamadı",
+  "agent_teams_trace_failure_reason": "Neden",
   "agent_teams_trace_gap": "Düşünüyor…",
   "agent_teams_trace_gen": "Çıktı oluşturuluyor",
   "agent_teams_chat_confirm_not_bound": "Bu ekibin henüz bağlı bir projesi veya yapılandırılmış bir iş akışı yok; iş kalemi oluşturulamaz",

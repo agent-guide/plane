@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} baris",
   "agent_teams_trace_items": "{count} item",
   "agent_teams_trace_failed": "gagal",
+  "agent_teams_trace_not_succeeded": "belum berhasil",
+  "agent_teams_trace_failure_reason": "Penyebab",
   "agent_teams_trace_gap": "Berpikir…",
   "agent_teams_trace_gen": "Menghasilkan keluaran",
   "agent_teams_chat_confirm_not_bound": "Tim ini belum terikat pada proyek atau alur kerja apa pun, work item tidak dapat dibuat",

@@ -507,6 +507,8 @@
   "agent_teams_trace_lines": "{count} Zeilen",
   "agent_teams_trace_items": "{count} Einträge",
   "agent_teams_trace_failed": "fehlgeschlagen",
+  "agent_teams_trace_not_succeeded": "nicht erfolgreich",
+  "agent_teams_trace_failure_reason": "Grund",
   "agent_teams_trace_gap": "Denkt nach…",
   "agent_teams_trace_gen": "Ausgabe erzeugen",
   "agent_teams_chat_confirm_not_bound": "Dieses Team ist noch nicht mit einem Projekt oder Workflow verbunden — es kann kein Arbeitselement erstellt werden",
