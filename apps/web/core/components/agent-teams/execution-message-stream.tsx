@@ -534,8 +534,33 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     }
 
     return items.toSorted((a, b) => a.ts - b.ts || a.prio - b.prio);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 全部派生自两个整体引用
-  }, [summary, executions, activityAndComments, currentStepKey, nowTick]);
+    // 依赖补全（12-10 修「中文只显最后字符」真根因）：textAnswer/answering/
+    // answerAttachments 是输入态，漏列导致受控 value 被闭包旧化、打字回写
+    // 要等下拍 nowTick 才重算。其余（projectId/workspaceSlug/t/…）多为每次
+    // 渲染稳定的引用，一并列出以满足 exhaustive-deps，语义不变。
+  }, [
+    summary,
+    executions,
+    activityAndComments,
+    currentStepKey,
+    nowTick,
+    textAnswer,
+    answering,
+    answerAttachments,
+    projectId,
+    project?.anchor,
+    workspaceSlug,
+    issueId,
+    disabled,
+    currentUser?.id,
+    t,
+    getCommentById,
+    activityOperations,
+    handleAnswer,
+    setTextAnswer,
+    setAnswerAttachments,
+    timeline,
+  ]);
 
   // 未绑定（无执行记录、无绑定信号）：回退既有活动区，行为不变
   if (!loading && !summary && !pendingStart) {
