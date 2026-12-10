@@ -28,7 +28,7 @@ cat > "$WORK/manifest.json" << EOF
 {
   "manifest_version": "1.0",
   "name": "platform-tools",
-  "description": "平台工具：请求人工输入（阻塞等待）+ 查询补充资料 + 上传产出文件",
+  "description": "平台工具：请求人工输入（登记即返回）+ 查询补充资料 + 上传产出文件",
   "server": {
     "type": "node",
     "entry_point": "stdio.mjs",
@@ -42,7 +42,7 @@ cat > "$WORK/manifest.json" << EOF
   "tools": [
     {
       "name": "request_human_input",
-      "description": "向用户提出问题并阻塞等待回复。当任务缺少必要信息、需要用户确认或做出决策时调用。调用后流程会暂停等待用户回复，回复后自动继续。"
+      "description": "向用户提出问题并登记求助。当任务缺少必要信息、需要用户确认或做出决策时调用。调用后立即返回并结束本轮；用户答复后平台会带着答复和你的进度重新启动任务。"
     },
     {
       "name": "request_supplements",

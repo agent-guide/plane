@@ -2015,7 +2015,10 @@ class PlatformAskRegisterView(PlatformToolsAuthMixin, BaseAPIView):
 
     ask-mcp 收到 agent 的 request_human_input 调用后凭票据登记：复用
     on_agent_ask（waiting_human + 建审批 + 节点状态同步），审批标 in_turn。
-    幂等：同节点已有 pending 审批时 on_agent_ask 自身保证不重建。
+    幂等：同节点已有 pending 审批时 on_agent_ask 自身保证不重建，并返回
+    duplicate + 已有问题（ask-mcp 透出给模型，防重复提问）。
+    答复路径（2026-12-10 defer 正式化）：作答端点触发同节点重跑
+    （attempt+1，答复 + 上一轮进度注入 prompt）。
     """
 
     def post(self, request):
@@ -2033,20 +2036,31 @@ class PlatformAskRegisterView(PlatformToolsAuthMixin, BaseAPIView):
             for o in (options if isinstance(options, list) else [])
         ][:6]
         from . import execution as execution_svc
+        from .models import BusinessApproval
+        # 幂等读在 on_agent_ask 之前：已有 pending 时新问题不重建卡片，
+        # 把已有问题带回去让模型停口（否则第二个问题会静默丢失）
+        _existing = (BusinessApproval.objects.filter(
+            execution_id=str(grant.execution_id), node_ref=grant.node_key,
+            result=BusinessApproval.Result.PENDING).order_by("-created_at").first())
         execution = execution_svc.on_agent_ask(
             execution_id=str(grant.execution_id), event_id=f"asktool:{grant.ticket}",
             node_ref=grant.node_key, question=question,
             options=options or None, free_text=bool(request.data.get("free_text", True)))
-        # in-turn 标记：答复走工具结果回投，不触发恢复/重跑
+        # in-turn 标记：工具路径求助的兜底信号（前端 agentAsk 判据的
+        # fallback，execution-message-stream 按节点类型为主判据）
         execution.approvals.filter(node_ref=grant.node_key, in_turn=False,
                                    result="pending").update(in_turn=True)
+        if _existing is not None:
+            return Response({"approvalRegistered": True, "duplicate": True,
+                             "existingQuestion": _existing.question})
         return Response({"approvalRegistered": True})
 
 
 class PlatformAskStatusView(PlatformToolsAuthMixin, BaseAPIView):
-    """GET /api/internal/platform-tools/ask/<ticket>/ —— 求助状态轮询。
+    """GET /api/internal/platform-tools/ask/<ticket>/ —— 求助状态查询。
 
-    ask-mcp 阻塞期间轮询：pending 继续等；answered 返回答复全文（含附件
+    2026-12-10 defer 正式化后 ask-mcp 不再轮询（登记即返回）；本端点为
+    旧版工具实例保留，待全量升级后下线（backlog）。answered 返回答复全文（含附件
     解析文本，与重跑注入的 human_answer 同源）；无审批（未注册过/已被
     终态收口）返回 none——调用方按「本轮无求助」处理。
     """

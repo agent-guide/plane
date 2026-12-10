@@ -39,7 +39,7 @@ echo "==== [4/6] 建租户工具（三工具逐个建，tool_name 选包内工�
 # name=工具名；offering_id=包 offering；tool_name=manifest.tools[].name
 for TNAME in request_human_input request_supplements upload_file; do
   case "$TNAME" in
-    request_human_input) TDESC="平台工具：请求人工输入（阻塞等待答复）" ;;
+    request_human_input) TDESC="平台工具：请求人工输入（登记即返回）" ;;
     request_supplements) TDESC="平台工具：票据查询执行中补充资料" ;;
     upload_file)         TDESC="平台工具：上传产出文件供用户下载" ;;
   esac

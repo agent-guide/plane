@@ -1,24 +1,24 @@
 /**
- * request_human_input — in-turn 请求人工输入（11-25 终态设计 §二）。
+ * request_human_input — in-turn 请求人工输入（11-25 终态设计 §二；
+ * 2026-12-10 defer 正式化）。
  *
- * 对标 Claude Code AskUserQuestion：agent 调用后本工具阻塞等待用户在
- * 求助卡/审批收件箱作答，答复文本作为工具结果返回，agent 在同一 turn
- * 拿到答复继续（上下文无损）。阻塞上限 ASK_WAIT_MAX_MS（默认 55 分钟，
- * 低于 opencode 工具超时不确定上限；到点返回「尚未答复」由 agent 决定
- * 再调或收口——plane 侧求助 7 天上限语义不变）。
+ * 对标 Claude Agent SDK 官方 defer 契约（user-input 文档：等待可能超过
+ * 进程存活时间时，不在连接层挂起等待，而是登记后收口、答复后从持久化
+ * 状态恢复）。agent 调用后本工具立即登记求助并返回哨兵，本轮就此结束；
+ * 用户在求助卡答复后，平台带答复重跑同一节点（humanAnswer + 上一轮进度
+ * 注入 prompt）。不做阻塞等待——MCP 请求有请求级超时（SDK 默认 60s），
+ * 挂起等待会被误判成调用失败。求助登记/答复语义（幂等、7 天上限）不变。
  */
 import type { McpTool } from "../tool.ts";
 
 const PLANE_BASE = (process.env.PLANE_INTERNAL_BASE ?? "http://127.0.0.1:8001").replace(/\/$/, "");
 const TOKEN = process.env.ORCHESTRATION_INTERNAL_TOKEN ?? "";
-const ASK_WAIT_MAX_MS = Number(process.env.ASK_WAIT_MAX_MS ?? 55 * 60_000);
-const POLL_INTERVAL_MS = 3_000;
 
 export const ask: McpTool = {
   name: "request_human_input",
   description:
     "缺少完成任务所必需的数据，或遇到必须用户拍板的矛盾（不确认就会做错）时调用。" +
-    "调用后会等待用户答复，答复内容将作为结果返回——拿到后继续完成任务。" +
+    "调用后立即返回并结束本轮；用户答复后平台会带着答复和你的进度重新启动任务。" +
     "不要对已经回答过的问题重复调用。",
   inputSchema: {
     type: "object",
@@ -35,7 +35,8 @@ export const ask: McpTool = {
     if (!ticket) throw new Error("ticket required");
     if (!question) throw new Error("question required");
     const options = Array.isArray(args.options) ? args.options.map(String).filter(Boolean) : undefined;
-    // 登记求助（幂等）→ waiting 求助卡
+    // 登记求助（幂等）→ waiting_human 求助卡。同节点已有待答复问题时
+    // 返回 duplicate + 已有问题，让模型不要重复问。
     const reg = await fetch(`${PLANE_BASE}/api/internal/platform-tools/ask/`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Orchestration-Token": TOKEN },
@@ -44,26 +45,23 @@ export const ask: McpTool = {
     if (reg.status === 403) throw new Error("票据无效或已过期，请按任务指令中的当前票据调用");
     if (reg.status === 401) throw new Error("平台工具服务未授权（联系管理员）");
     if (!reg.ok) throw new Error(`求助登记失败（${reg.status}）`);
-    // 阻塞轮询直至答复/上限
-    const deadline = Date.now() + ASK_WAIT_MAX_MS;
-    // 顺序轮询（每 3s 查一次状态）：等待-查询-判断是依赖链，Promise.all 不适用
-    // eslint-disable-next-line no-await-in-loop
-    while (Date.now() < deadline) {
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-      // eslint-disable-next-line no-await-in-loop
-      const res = await fetch(`${PLANE_BASE}/api/internal/platform-tools/ask/${encodeURIComponent(ticket)}`, {
-        headers: { "X-Orchestration-Token": TOKEN },
-      });
-      if (!res.ok) continue; // 瞬时错误：继续等
-      // eslint-disable-next-line no-await-in-loop
-      const data = (await res.json()) as { status: string; answer?: string };
-      if (data.status === "answered") return { content: [{ type: "text", text: data.answer ?? "" }] };
-      if (data.status === "none") throw new Error("求助记录不存在（可能已被终态收口），请按 NEED_INPUT 文本协议重问");
-      // pending：继续等
-    }
+    const data = (await reg.json()) as { approvalRegistered?: boolean; duplicate?: boolean; existingQuestion?: string };
+    const dupNote = data.duplicate
+      ? `注意：已有一个待答复的问题（${data.existingQuestion ?? "见求助卡"}），用户答复后一并处理，不要重复提问。`
+      : "";
+    // 哨兵（defer 收口）：worker 在留痕里识别本工具的成功调用并按
+    // 「求助已发出」收口本轮（不 finish 节点）；文本同时约束模型停轮。
     return {
-      content: [{ type: "text", text: "尚未收到答复（等待上限已到）。可再次调用本工具继续等待，或按任务情况收口。" }],
+      content: [
+        {
+          type: "text",
+          text:
+            `[ASK_REGISTERED:${ticket}] 求助已登记，等待用户答复。本轮到此为止：` +
+            "不要再调用任何工具、不要提问、不要输出最终结果，直接结束回复。" +
+            "用户答复后平台会带着答复和你此前的进度重新启动任务，已完成的工作不会丢。" +
+            dupNote,
+        },
+      ],
     };
   },
 };
