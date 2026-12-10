@@ -34,7 +34,7 @@ bash "$REPO/services/doc-mcp/build-bundle.sh"
 echo ""
 echo "════════ ③ 登录 agwmngr ════════"
 if [ -n "${MGR_USER:-}" ] && [ -n "${MGR_PASS:-}" ]; then
-  echo "  使用注入凭据（$MGR_USER）"
+  echo "  使用注入凭据（${MGR_USER}）"
 else
   read -r -p "agwmngr 平台管理员用户名: " MGR_USER
   read -r -s -p "密码: " MGR_PASS && echo
@@ -60,7 +60,7 @@ if [ -z "$OID" ]; then
   echo "✘ 上传失败，服务端响应：$PKG"
   exit 1
 fi
-echo "  ✅ 已上传（offering=$OID, version=$VER）"
+echo "  ✅ 已上传（offering=$OID, version=${VER}）"
 
 # ── ⑤ 更新 parse_document 工具定义指向新 offering ───────────────────────
 echo ""
@@ -71,7 +71,7 @@ BODY="{\"name\":\"$TOOL_NAME\",\"description\":\"$TOOL_DESC\",\"offering_id\":\"
 if [ -n "$EXISTING_ID" ]; then
   api -X PUT "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools/$EXISTING_ID" \
     -H "Content-Type: application/json" -d "$BODY" >/dev/null \
-    && echo "  ✅ 已更新既有工具 $TOOL_NAME（$EXISTING_ID）→ offering $OID" \
+    && echo "  ✅ 已更新既有工具 ${TOOL_NAME}（${EXISTING_ID}）→ offering $OID" \
     || { echo "✘ 更新工具定义失败"; exit 1; }
   TOOL_ID="$EXISTING_ID"
 else
@@ -98,7 +98,7 @@ print('true' if '$TOOL_ID' in bound else 'false')")
   REL=$(api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a/releases" \
     -H "Content-Type: application/json" \
     -d "{\"expected_version\": $VER2}" | jsonget "d.get('number','')") \
-    || { FAILED=$((FAILED+1)); echo "  [FAIL] $a（发布）"; continue; }
+    || { FAILED=$((FAILED+1)); echo "  [FAIL] ${a}（发布）"; continue; }
   DEPS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments" \
     | jsonget "','.join(x['id'] for x in d.get('items',[]) if x.get('definitionId')=='$a' and str(x.get('lifecycleState','')).lower()=='active')")
   for dep in ${DEPS//,/ }; do
