@@ -78,7 +78,7 @@ def call(method, path, token=None, body=None, ctype="application/json"):
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         else:
-            data = body
+            data = body if isinstance(body, bytes) else str(body).encode()
             headers["Content-Type"] = ctype
     req = urllib.request.Request(url, method=method, data=data, headers=headers)
     try:
