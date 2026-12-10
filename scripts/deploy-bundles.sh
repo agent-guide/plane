@@ -9,7 +9,9 @@
 #   ③ 上传 + 注册三工具包 + 存量员工绑定
 #
 # 可覆盖的 env（无安全默认值的必须显式给）：
-#   PLANE_INTERNAL_BASE          网关进程可达的 plane-api 地址（必填，如 http://127.0.0.1:18101）
+#   PLANE_INTERNAL_BASE          网关进程可达的 plane-api 地址（必填）：
+#                                podman 生产填 http://plane-api:18101（容器名，bridge 内可达）；
+#                                systemd 测试服填 http://127.0.0.1:8202（同 host 进程）
 #   PLANE_API_CONTAINER          plane-api 容器名（默认 plane-api）
 #   ORCHESTRATION_INTERNAL_TOKEN 内部令牌（缺省从 plane-api 容器读）
 #   AGWMNGR / TENANT             agwmngr 地址 / 租户（默认 http://127.0.0.1:19000 / orch-v2）
@@ -31,7 +33,7 @@ if [ -z "${ORCHESTRATION_INTERNAL_TOKEN:-}" ]; then
 else
   echo "  ✅ 使用 env 注入的 token"
 fi
-: "${PLANE_INTERNAL_BASE:?须设 PLANE_INTERNAL_BASE（网关进程可达的 plane-api 地址，如 http://127.0.0.1:18101）}"
+: "${PLANE_INTERNAL_BASE:?须设 PLANE_INTERNAL_BASE（网关进程可达的 plane-api 地址；podman 生产填 http://plane-api:18101，systemd 测试服填 http://127.0.0.1:8202）}"
 export ORCHESTRATION_INTERNAL_TOKEN PLANE_INTERNAL_BASE
 
 echo ""
