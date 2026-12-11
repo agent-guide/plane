@@ -1174,6 +1174,24 @@ def _ask_registered(trace_events: list) -> bool:
     return False
 
 
+def _success_result(reply: str, trace_events: list) -> dict:
+    """成功收口 result（node-output-passing §4.1/§4.2）：全文 output 为事实源，
+    conclusion 由 trace 配对拆出（确定性比对，对不上回退全文）；两者截断均
+    显式标注——下游读到残缺数据时必须知道数据残缺。纯函数，单测锁定。"""
+    _OUTPUT_CAP = 20000
+    _truncate_note = "……（产出超 20000 字符已截断，完整产出见执行留痕）"
+    output = reply[:_OUTPUT_CAP]
+    conclusion = narration_conclusion(trace_events, reply)
+    conclusion_truncated = len(conclusion) > _OUTPUT_CAP
+    if conclusion_truncated:
+        conclusion = conclusion[:_OUTPUT_CAP]
+    return {
+        "status": "success",
+        "output": output + (_truncate_note if len(reply) > _OUTPUT_CAP else ""),
+        "conclusion": conclusion + (_truncate_note if conclusion_truncated else ""),
+    }
+
+
 def _previous_progress(record) -> str:
     """上一轮进度摘要（defer 重跑注入）：取最近一次轮次快照的留痕，
     拼叙述段（gen 终稿文本）+ 工具调用成败清单——只陈述事实，供模型
@@ -1515,21 +1533,9 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         #（最近一条人的评论=答复评论，之后未回评过才发）。
         if had_supplements or human_answer:
             _post_supplement_ack(execution=execution, node=node, ack_text=_extract_ack(reply))
-        # 截断显式标注（node-output-passing §4.2）：下游/回放读到残缺数据时
-        # 必须知道数据残缺——不装完整。conclusion 由 trace 配对拆出（§4.1），
-        # 供下游注入与产物交接用；全文 output 保留为事实源。
-        _OUTPUT_CAP = 20000
-        _truncate_note = "……（产出超 20000 字符已截断，完整产出见执行留痕）"
-        _output_val = reply[:_OUTPUT_CAP]
-        _conclusion_val = narration_conclusion(trace_events, reply)
-        _conclusion_truncated = len(_conclusion_val) > _OUTPUT_CAP
-        if _conclusion_truncated:
-            _conclusion_val = _conclusion_val[:_OUTPUT_CAP]
-        result = {
-            "status": "success",
-            "output": _output_val + (_truncate_note if len(reply) > _OUTPUT_CAP else ""),
-            "conclusion": _conclusion_val + (_truncate_note if _conclusion_truncated else ""),
-        }
+        # 截断显式标注 + 结论拆分（node-output-passing §4.1/§4.2）：纯函数
+        # _success_result（单测锁定），全文 output 保留为事实源。
+        result = _success_result(reply, trace_events)
         if labels:
             # 条件判定（等价旧 workflow_branching）：答复→分支名；未选→节点失败
             # 而不是猜一条路；选中后把不可达节点标 skipped（DAG observe 剪枝）

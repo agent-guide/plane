@@ -26,6 +26,51 @@ def _tool(name: str, clock: dict, out: str = '{"ok":true}') -> list[dict]:
     return [start, end]
 
 
+class TestSuccessResult(TestCase):
+    """收口 result 构造（worker._success_result）：结论拆分 + 截断显式标注。"""
+
+    def _trace(self) -> list[dict]:
+        c = {"t": 0}
+        trace = _gen("我先查资料。", c) + _tool("query", c) + _gen("结论：毛重 480 KGM。", c)
+        return trace
+
+    def test_conclusion_and_output(self):
+        from plane.orchestration.worker import _success_result
+        reply = "我先查资料。结论：毛重 480 KGM。"
+        result = _success_result(reply, self._trace())
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["output"], reply)  # 全文事实源
+        self.assertEqual(result["conclusion"], "结论：毛重 480 KGM。")
+
+    def test_truncation_marked(self):
+        from plane.orchestration.worker import _success_result
+        reply = "甲" * 25_000
+        result = _success_result(reply, [])
+        self.assertTrue(result["output"].endswith("已截断，完整产出见执行留痕）"))
+        self.assertEqual(len(result["output"]), 20_000 + len("……（产出超 20000 字符已截断，完整产出见执行留痕）"))
+        # 无 trace → 结论回退全文，同样截断标注
+        self.assertTrue(result["conclusion"].endswith("已截断，完整产出见执行留痕）"))
+
+    def test_conclusion_truncated_but_output_short(self):
+        from plane.orchestration.worker import _success_result
+        # 叙述极长、结论短（两段 gen，与真实留痕同构）：output 截断标注，
+        # conclusion 完整无标注
+        narration = "叙述" * 12_000  # 24000 字符
+        trace = _gen(narration, {"t": 0})
+        c = {"t": 99}
+        trace += _gen("结论：完成", c)
+        reply = narration + "结论：完成"
+        result = _success_result(reply, trace)
+        self.assertTrue(result["output"].endswith("已截断，完整产出见执行留痕）"))
+        self.assertEqual(result["conclusion"], "结论：完成")
+
+    def test_trace_reply_mismatch_falls_back_with_mark(self):
+        from plane.orchestration.worker import _success_result
+        # trace 与正文对不上（异常/历史数据）→ 结论回退全文，不丢字、带标注
+        result = _success_result("甲" * 25_000, [{"k": "gen", "s": "end", "text": "别的"}])
+        self.assertEqual(result["conclusion"], result["output"])
+
+
 class TestPairTraceSegments(TestCase):
     def test_prefix_stripped(self):
         from plane.orchestration.trace_rules import pair_trace_segments
