@@ -262,22 +262,16 @@ def _extract_rtf_text(data: bytes) -> str:
     if text:
         return text
 
-    # 引擎 2：RTF 是带控制码的文本，剥离控制码保留可读内容
-    decoded = data.decode("utf-8", errors="replace")
-    # 去掉 \par（段落）和 \line（换行）之外的控制码
-    decoded = re.sub(r"\\par[d]?\b", "\n", decoded)
-    decoded = re.sub(r"\\line\b", "\n", decoded)
-    decoded = re.sub(r"\\tab\b", "\t", decoded)
-    # 去掉纯控制码（\word123 或 \word）
-    decoded = re.sub(r"\\[a-z]+\d* ?", "", decoded, flags=re.IGNORECASE)
-    # 去掉分组符和转义
-    decoded = re.sub(r"[{}]", "", decoded)
-    decoded = re.sub(r"\\'[0-9a-fA-F]{2}", "", decoded)
-    # 压缩多余空行
-    decoded = re.sub(r"\n{3,}", "\n\n", decoded).strip()
-    if not decoded:
+    # 引擎 2：striprtf（PyPI 事实标准的 RTF→文本库，正确处理组嵌套、
+    # \uN unicode 转义、字体/颜色表——手写正则会丢文本或产出垃圾）
+    try:
+        from striprtf.striprtf import rtf_to_text
+    except ImportError as exc:
+        raise ValueError("RTF 解析需要 striprtf（LibreOffice 不可用时的兜底）") from exc
+    decoded = rtf_to_text(data.decode("utf-8", errors="replace"))
+    if not decoded or not decoded.strip():
         raise ValueError("no readable text in RTF")
-    return decoded
+    return decoded.strip()
 
 
 def _extract_odf_text(data: bytes, ext: str) -> str:

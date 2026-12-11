@@ -88,6 +88,7 @@ dependencies = [
     # HTML→文本主内容提取（trafilatura 2.4 是业界正文抽取事实标准，
     # document-parsing 的 _html_to_text 依赖；自动去导航/广告/脚本）
     "trafilatura==2.4.0",
+    "striprtf==0.0.35",
     "pypdf==7.0.1",
     "python-docx==1.2.0",
     "python-pptx==1.0.2",
