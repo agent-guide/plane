@@ -91,7 +91,7 @@ if status // 100 != 2:
 agents = json.loads(b).get("items", [])
 print(f"── 员工 {len(agents)} 个")
 
-bound = skipped = failed = 0
+bound = failed = 0
 for a in agents:
     aid = a["id"]
     try:
@@ -104,8 +104,9 @@ for a in agents:
         removed = [t for t in tools if t.startswith(PKG_PREFIXES)]
         tools = [t for t in tools if not t.startswith(PKG_PREFIXES)]
         missing = [t for t in want_ids if t not in tools]
-        if not removed and not missing:
-            print(f"  [SKIP] {aid}（已是终态）"); skipped += 1; continue
+        # 不再 SKIP「草稿已终态」的员工：其部署实例可能仍挂在脏 release 上
+        # （12-11 实证：release 4 冻结了重名配置，重部署同版本也带冲突）——
+        # 一律重发版+新实例，保证脱离历史脏配置。代价是每次运行都出新版本。
         tools.extend(t for t in want_ids if t not in tools)
         draft["resources"]["toolDefinitionIds"] = tools
         if removed:
@@ -138,6 +139,6 @@ for a in agents:
     except Exception as exc:
         print(f"  [FAIL] {aid}（异常: {exc}）"); failed += 1
 
-print(f"── 完成：绑定 {bound} / 跳过 {skipped} / 失败 {failed}")
+print(f"── 完成：绑定 {bound} / 失败 {failed}")
 sys.exit(1 if failed else 0)
 PY
