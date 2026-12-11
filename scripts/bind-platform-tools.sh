@@ -40,30 +40,38 @@ for TNAME in request_human_input read_attachment request_supplements upload_file
   fi
 done
 [ -n "$TOOL_IDS" ] || { echo "FAIL: 无任何工具可绑定"; exit 1; }
+# 旧「platform-tools」整包定义（v1 遗留，2026-12-11 实证）必须从 draft 摘除：
+# 不摘则新实例同时注入新旧两套 request_human_input，模型可能调到旧阻塞版
+LEGACY_IDS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" | jsonget "','.join(t['id'] for t in d.get('items',[]) if t.get('name')=='platform-tools')")
 # 遍历员工
 AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))")
 BOUND=0; SKIPPED=0; FAILED=0
 for a in ${AGENTS//,/ }; do
   DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a")
   VER=$(echo "$DETAIL" | jsonget "d['version']")
-  # 检查是否全部已绑定
+  # 检查是否全部已绑定（且无遗留旧包）
   ALL_BOUND=$(echo "$DETAIL" | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
 bound = set(d.get('draft',{}).get('resources',{}).get('toolDefinitionIds',[]))
 want = '$TOOL_IDS'.split()
+legacy = '$LEGACY_IDS'.split(',')
 missing = [t for t in want if t not in bound]
-print('true' if not missing else 'false')")
+stale = [t for t in legacy if t and t in bound]
+print('true' if not missing and not stale else 'false')")
   if [ "$ALL_BOUND" = "true" ]; then
     SKIPPED=$((SKIPPED+1)); status "SKIP" "$a（已全部绑定）"; continue; fi
-  # 改稿（追加缺失的工具，幂等）
+  # 改稿（追加缺失的平台工具 + 摘除旧整包，幂等）
   DRAFT=$(echo "$DETAIL" | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
 draft = d['draft']
 tools = draft['resources']['toolDefinitionIds']
+legacy = [t for t in '$LEGACY_IDS'.split(',') if t]
+tools = [t for t in tools if t not in legacy]
 for tid in '$TOOL_IDS'.split():
     if tid not in tools: tools.append(tid)
+draft['resources']['toolDefinitionIds'] = tools
 print(json.dumps(draft))")
   api -X PUT "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a" \
     -H "Content-Type: application/json" \
@@ -74,17 +82,25 @@ print(json.dumps(draft))")
     -H "Content-Type: application/json" \
     -d "{\"expected_version\": $VER2}" | jsonget "d.get('number','')")
   [ -n "$REL" ] || { FAILED=$((FAILED+1)); status "FAIL" "$a（发布）"; continue; }
-  # 升级 active 部署（如有）
-  DEPS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments" | jsonget "','.join(x['id'] for x in d.get('items',[]) if x.get('definitionId')=='$a' and str(x.get('lifecycleState','')).lower()=='active')")
-  if [ -n "$DEPS" ]; then
-    for dep in ${DEPS//,/ }; do
-      api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments/$dep/upgrade" \
-        -H "Content-Type: application/json" \
-        -d "{\"release_number\": $REL, \"request_key\": \"bind-$a-$RANDOM\"}" >/dev/null \
-        && status "OK" "$a → 部署已升级到 release $REL" \
-        || { FAILED=$((FAILED+1)); status "FAIL" "$a 部署升级"; }
-    done
-  fi
+  # 部署新实例（upgrade 已退役，12-10：create → key-binding → apply(offline) → online）
+  NEWDEP=$(api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments" \
+    -H "Content-Type: application/json" \
+    -d "{\"definition_id\": \"$a\", \"release_number\": $REL, \"gateway_id\": \"default\", \"request_key\": \"bind-$a-$RANDOM\"}" \
+    | jsonget "d['id']")
+  if [ -z "$NEWDEP" ]; then
+    FAILED=$((FAILED+1)); status "FAIL" "$a（新建部署实例）"; continue; fi
+  api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments/$NEWDEP/key-binding" \
+    -H "Content-Type: application/json" -d "{}" >/dev/null \
+    || { FAILED=$((FAILED+1)); status "FAIL" "$a（绑密钥）"; continue; }
+  api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments/$NEWDEP/apply" \
+    -H "Content-Type: application/json" \
+    -d "{\"start_offline\": true, \"request_key\": \"bind-apply-$RANDOM\"}" >/dev/null \
+    || { FAILED=$((FAILED+1)); status "FAIL" "$a（离线部署）"; continue; }
+  api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/deployments/$NEWDEP/online" \
+    -H "Content-Type: application/json" \
+    -d "{\"request_key\": \"bind-online-$RANDOM\"}" >/dev/null \
+    && status "OK" "$a → release $REL → 新实例 $NEWDEP 已部署上线" \
+    || { FAILED=$((FAILED+1)); status "FAIL" "$a（上线）"; }
   BOUND=$((BOUND+1))
 done
 echo "── 完成：绑定 $BOUND / 跳过 $SKIPPED / 失败 $FAILED"
