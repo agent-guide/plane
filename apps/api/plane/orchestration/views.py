@@ -2115,6 +2115,78 @@ UPLOAD_MAX_BYTES = 5 * 1024 * 1024
 UPLOAD_EXT_WHITELIST = {"xlsx", "docx", "pdf", "csv", "txt", "png", "jpg", "json", "xml", "html"}
 
 
+class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
+    """GET /api/internal/platform-tools/attachments/<file_id>/?ticket= —— 附件取件。
+
+    read_attachment 工具（platform-tools-mcp）凭票据读附件/节点产物：服务端
+    归属校验（fail-closed，越界与不存在同一文案防枚举）→ minio 取流 →
+    document-parsing 解析 → 文本分段返回（attachment v2 §2.3）。不返回
+    presigned URL——agent 不接触地址，key 由 FileAsset 记录现取（与登录态
+    下载同源解析，杜绝 v1「拼接路径不可达」类故障）。
+    """
+
+    # 解析文本分段（§2.3：分段在 v1 即实现）
+    READ_CHUNK = 50_000
+
+    def get(self, request, file_id):
+        if not self._auth(request):
+            return Response({"error": "unauthorized"}, status=401)
+        grant = _load_grant(str(request.query_params.get("ticket") or ""))
+        if grant is None:
+            return Response({"error": "invalid or expired ticket"}, status=403)
+
+        from django.core.files.storage import default_storage
+        from plane.db.models import FileAsset
+        from plane.utils.exception_logger import log_exception
+
+        # 归属校验（fail-closed）：仅限本执行工作项的附件（直接挂卡或评论挂卡）；
+        # 不存在/已删/未传完/跨卡——同一文案防枚举
+        issue_id = grant.execution.issue_id
+        asset = FileAsset.objects.filter(id=file_id).select_related("comment").first()
+        asset_issue_id = None
+        if asset is not None:
+            asset_issue_id = asset.issue_id or (
+                asset.comment.issue_id if asset.comment_id else None)
+        if (asset is None or asset.is_deleted or not asset.is_uploaded
+                or asset_issue_id != issue_id):
+            return Response({"error": "not_found_or_not_owned",
+                             "message": "编号不存在或不属于本任务，请从附件清单原样复制 file_id"},
+                            status=404)
+
+        try:
+            with default_storage.open(asset.asset.name, "rb") as f:
+                data = f.read()
+        except Exception:
+            log_exception()
+            return Response({"error": "storage_error",
+                             "message": "存储异常，暂不可读；可求助用户或标注缺件继续"}, status=500)
+
+        filename = (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1]
+        from document_parsing import parse_attachment_bytes
+        try:
+            full_text = parse_attachment_bytes(filename, data)
+        except Exception as exc:  # 解析包对不可解析格式抛 ValueError
+            log_exception()
+            return Response({"error": "unparsable_format",
+                             "message": f"文件《{filename}》是暂不支持解析的格式，无法提供正文"},
+                            status=415)
+
+        import mimetypes
+        offset = 0
+        try:
+            offset = max(0, int(request.query_params.get("offset") or 0))
+        except (TypeError, ValueError):
+            offset = 0
+        text = full_text[offset:offset + self.READ_CHUNK]
+        next_offset = (offset + self.READ_CHUNK) if offset + self.READ_CHUNK < len(full_text) else None
+        return Response({
+            "file_id": str(asset.id), "filename": filename,
+            "mime": mimetypes.guess_type(filename)[0] or "", "size": int(asset.size or len(data)),
+            "total_chars": len(full_text), "offset": offset,
+            "text": text, "truncated": next_offset is not None, "next_offset": next_offset,
+        })
+
+
 class PlatformUploadView(PlatformToolsAuthMixin, BaseAPIView):
     """POST /api/internal/platform-tools/uploads/ —— agent 产出文件上传。
 

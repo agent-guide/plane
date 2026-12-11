@@ -128,39 +128,19 @@ class CommentInjectionTest(TestCase):
         storage.aws_storage_bucket_name = "plane-uploads"
         return storage
 
-    def test_attachment_url_injected_from_file_asset(self):
-        """附件（attachment-url-pipeline §2.2）：S3 存储 → presigned URL 行注入，
-        不再做服务端文本解析（mock default_storage，不触真实 S3）。"""
-        from unittest.mock import patch
-        self._attach("data.xlsx", key="p1/abc-data.xlsx")
-        storage = self._s3_storage()
-        with patch("django.core.files.storage.default_storage", storage):
-            out = _card_comment_history(self.issue)
-        self.assertIn("- data.xlsx — https://minio.local/plane-uploads/p1/abc-data.xlsx", out)
+    def test_attachment_ref_injected_from_file_asset(self):
+        """附件（attachment v2 §2.2）：file_id 引用行注入，无任何 URL/签名
+        （签名不进模型上下文——v1 内网地址不可达实证后作废）。"""
+        from plane.db.models.asset import FileAsset
+        comment = self._attach("data.xlsx", key="p1/abc-data.xlsx")
+        out = _card_comment_history(self.issue)
+        asset = FileAsset.objects.get(comment=comment)
+        self.assertIn("- data.xlsx", out)
+        self.assertIn(f"file_id={asset.id}", out)
+        self.assertNotIn("http", out)
+        self.assertNotIn("X-Amz-Signature", out)
         # 旧文本解析产物不再出现
         self.assertNotIn("内容：", out)
-
-    def test_attachment_url_generation_failure_failsoft(self):
-        """URL 生成失败（S3 异常）→ 降级提示行，不炸节点（§6.5 fail-soft）。"""
-        from unittest.mock import patch
-        self._attach("data.xlsx")
-        storage = self._s3_storage(url=OSError("S3 unreachable"))
-        with patch("django.core.files.storage.default_storage", storage):
-            out = _card_comment_history(self.issue)
-        self.assertIn("data.xlsx", out)
-        self.assertIn("暂不可访问", out)
-        self.assertIn("请联系管理员", out)
-
-    def test_attachment_local_storage_url_fallback(self):
-        """本地 FileField 存储（无 s3_client）→ storage.url() 相对路径行（本地栈标注可达性）。"""
-        from unittest.mock import patch
-        self._attach("data.xlsx")
-        storage = self._s3_storage()
-        storage.s3_client = None
-        storage.url.return_value = "/media/p1/abc-data.xlsx"
-        with patch("django.core.files.storage.default_storage", storage):
-            out = _card_comment_history(self.issue)
-        self.assertIn("- data.xlsx — /media/p1/abc-data.xlsx", out)
 
     def test_attachment_name_falls_back_to_path(self):
         """attributes 缺 name → 从存储 key 取文件名，不空行。"""

@@ -27,6 +27,7 @@ import urllib.error
 import urllib.request
 from plane.errors import RUNTIME_ERROR_CODES, CodedError  # noqa: E402
 from . import ask_protocol  # noqa: E402 —— 求助协议文案唯一事实源
+from .trace_rules import narration_conclusion  # noqa: E402 —— 留痕规则（与前端同源）
 
 # 本地出站（Plane 内部端点/agwmngr）绕过系统代理（macOS Clash 拦截 127.0.0.1）
 _local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -551,6 +552,10 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
         "- **upload_file**（上传产出文件）：生成文件（如报表/单据）供用户下载时调用，"
         "参数 ticket=" + ticket + "（同上）。上传后在回复中提及文件名即可，"
         "用户可在卡片附件区下载；上传失败时把内容以文本形式直接输出。\n"
+        "- **read_attachment**（读取附件/产物内容）：附件清单与产物清单中的文件"
+        "是任务输入，需要内容时调用本工具，参数 file_id=清单中的编号"
+        "（长文件用 offset 分段读）。仅用于平台附件/产物——外部网址才用 "
+        "parse_document，两者不要混用。\n"
         + ask_protocol.FALLBACK_RULE +
         " 补料在产出中注明未查成——不阻断任务。")
 
@@ -1363,7 +1368,9 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         match_branch_label, pruned_node_keys, _card_comment_history)
     from .node_runtime import NodeRuntimeRecord
     prior_outputs = [
-        {"node_key": r.node_key, "output": (r.result or {}).get("output", "")}
+        {"node_key": r.node_key,
+         "output": (r.result or {}).get("output", ""),
+         "conclusion": (r.result or {}).get("conclusion", "")}
         for r in NodeRuntimeRecord.objects.filter(
             execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
         ).exclude(node_key=node_key).order_by("updated_at")
@@ -1508,7 +1515,21 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         #（最近一条人的评论=答复评论，之后未回评过才发）。
         if had_supplements or human_answer:
             _post_supplement_ack(execution=execution, node=node, ack_text=_extract_ack(reply))
-        result = {"status": "success", "output": reply[:20000]}
+        # 截断显式标注（node-output-passing §4.2）：下游/回放读到残缺数据时
+        # 必须知道数据残缺——不装完整。conclusion 由 trace 配对拆出（§4.1），
+        # 供下游注入与产物交接用；全文 output 保留为事实源。
+        _OUTPUT_CAP = 20000
+        _truncate_note = "……（产出超 20000 字符已截断，完整产出见执行留痕）"
+        _output_val = reply[:_OUTPUT_CAP]
+        _conclusion_val = narration_conclusion(trace_events, reply)
+        _conclusion_truncated = len(_conclusion_val) > _OUTPUT_CAP
+        if _conclusion_truncated:
+            _conclusion_val = _conclusion_val[:_OUTPUT_CAP]
+        result = {
+            "status": "success",
+            "output": _output_val + (_truncate_note if len(reply) > _OUTPUT_CAP else ""),
+            "conclusion": _conclusion_val + (_truncate_note if _conclusion_truncated else ""),
+        }
         if labels:
             # 条件判定（等价旧 workflow_branching）：答复→分支名；未选→节点失败
             # 而不是猜一条路；选中后把不可达节点标 skipped（DAG observe 剪枝）

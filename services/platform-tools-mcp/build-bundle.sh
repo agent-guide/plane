@@ -28,7 +28,7 @@ cat > "$WORK/manifest.json" << EOF
 {
   "manifest_version": "1.0",
   "name": "platform-tools",
-  "description": "平台工具：请求人工输入（登记即返回）+ 查询补充资料 + 上传产出文件",
+  "description": "平台工具：请求人工输入（登记即返回）+ 读取附件产物 + 查询补充资料 + 上传产出文件",
   "server": {
     "type": "node",
     "entry_point": "stdio.mjs",
@@ -43,6 +43,10 @@ cat > "$WORK/manifest.json" << EOF
     {
       "name": "request_human_input",
       "description": "向用户提出问题并登记求助。当任务缺少必要信息、需要用户确认或做出决策时调用。调用后立即返回并结束本轮；用户答复后平台会带着答复和你的进度重新启动任务。"
+    },
+    {
+      "name": "read_attachment",
+      "description": "读取任务附件与节点产物的内容（解析后的文本）。附件清单/产物清单中的 file_id 即参数，原样复制；长文件用 offset 分段读取。仅用于平台附件/产物——外部网址请用 parse_document。"
     },
     {
       "name": "request_supplements",

@@ -4,13 +4,14 @@
  */
 import type { McpTool } from "./tool.ts";
 import { ask } from "./tools/ask.ts";
+import { readAttachment } from "./tools/read-attachment.ts";
 import { supplements } from "./tools/supplements.ts";
 import { uploadFile } from "./tools/upload-file.ts";
 
 export const PROTOCOL_VERSION = "2025-06-18";
 
 /** 工具注册表：新增工具在此登记（模块在 tools/ 下实现） */
-export const TOOLS: McpTool[] = [ask, supplements, uploadFile];
+export const TOOLS: McpTool[] = [ask, readAttachment, supplements, uploadFile];
 
 export type JsonRpcId = string | number | null;
 export const rpcResult = (id: JsonRpcId, result: unknown) => ({ jsonrpc: "2.0", id, result });
