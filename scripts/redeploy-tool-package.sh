@@ -14,6 +14,9 @@
 #     doc-parser services/doc-mcp/build-bundle.sh read_url
 #
 # 可覆盖 env：AGWMNGR / TENANT / MGR_USER / MGR_PASS
+#   SKIP_AGENTS=yes —— 只更新工具定义、不重发版/不部署员工（多包连续发布
+#   时用：全部包改完，最后由 bind-platform-tools.sh 统一一次部署，避免
+#   每个包各触发一轮员工重部署）
 # 构建 env（PLANE_INTERNAL_BASE / ORCHESTRATION_INTERNAL_TOKEN 等）直接透传给 build 脚本。
 #
 # 关键（12-10 真机验证）：
@@ -153,6 +156,9 @@ for name in TOOL_NAMES:
         print(f"  ✅ 创建工具 {name}")
 
 # 重发版 + 升级部署（物化新 offering）
+if os.environ.get("SKIP_AGENTS", "").lower() == "yes":
+    print("── SKIP_AGENTS=yes：工具定义已更新，跳过员工重发版/部署（稍后由绑定脚本统一部署）")
+    sys.exit(0)
 status, b = call("GET", f"/api/platform/v1/tenants/{TENANT}/agents", token)
 if status // 100 != 2:
     fail("读员工列表失败", status, b)
