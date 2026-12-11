@@ -1,5 +1,5 @@
 /**
- * request_supplements — 执行中补料查询（11-25 终态设计 §三）。
+ * read_supplements — 执行中补料查询（11-25 终态设计 §三）。
  *
  * 替代长 URL curl（手抄事故根除）：短票据参数由任务指令提供，服务凭票据
  * 反查执行并返回结构化补充快照。查询是读快照不是等待机制——prompt 纪律
@@ -11,7 +11,7 @@ const PLANE_BASE = (process.env.PLANE_INTERNAL_BASE ?? "http://127.0.0.1:8001").
 const TOKEN = process.env.ORCHESTRATION_INTERNAL_TOKEN ?? "";
 
 export const supplements: McpTool = {
-  name: "request_supplements",
+  name: "read_supplements",
   description:
     "查询用户在任务执行期间有没有补充新信息（评论/附件）。每个主要阶段完成后调用一次；" +
     "返回 hasNew=false 说明无新增，立即继续既定流程。不要轮询等待。",
