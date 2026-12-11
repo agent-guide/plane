@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """doc-mcp — 文档解析 MCP 服务（设计 docs/v2/document-parsing-and-email-capability.md §二）。
 
-parse_document(content_base64+filename | url) → {text, filename, mime_type, truncated}
+read_url(url) → {text, filename, mime_type, truncated}——读取外部网址内容（平台附件用 read_attachment，勿混用）
 定位：agent 主动解析的兜底能力——用户上传的文件走平台自动解析注入（四种场景），
 本工具服务「agent 通过工具主动拿到、未被平台解析」的文件（邮件附件、未来
 文件产物/知识库文档等）。解析实现来自 packages/document-parsing（单一权威源，
@@ -101,7 +101,7 @@ def _parse_with_timeout(filename: str, data: bytes) -> tuple[str, bool]:
             raise TimeoutError(f"解析超过 {PARSE_TIMEOUT_S}s") from None
 
 
-def call_parse_document(args: dict) -> dict:
+def call_read_url(args: dict) -> dict:
     content_b64 = args.get("content_base64")
     url = args.get("url")
     filename = args.get("filename")
@@ -131,14 +131,13 @@ def call_parse_document(args: dict) -> dict:
 
 
 TOOLS = [{
-    "name": "parse_document",
+    "name": "read_url",
     # 工具描述是 prompt 工程的一部分：明确「何时调/何时不调」，防误用
     #（曾因 url_reader 描述未排除附件导致 agent 误调，11-19 教训）。
     "description": (
-        "把文档内容解析成纯文本（支持 pdf/docx/xlsx/pptx/html/md/txt/csv/json/xml/log/doc/ppt）。"
-        "仅当「通过工具主动拿到了文档内容、且它没有被解析成文本」时调用——例如邮件附件"
-        "（base64 或下载链接）、其他工具返回的文件内容。用户上传的附件内容已随消息自动"
-        "注入，不需要调用本工具。不支持图片 OCR。内网地址会被安全策略拒绝。"
+        "读取外部网址的内容并解析成纯文本（支持网页 html 及 pdf/docx/xlsx/pptx/md/txt/csv 等文档型 URL）。"
+        "用于任务中出现的公网链接。平台附件/节点产物不要用本工具——它们在附件/产物清单里，"
+        "用 read_attachment（参数 file_id）读取。不支持图片 OCR。内网地址会被安全策略拒绝。"
     ),
     "inputSchema": {
         "type": "object",
@@ -169,17 +168,17 @@ def handle_message(msg):
         name = str(params.get("name") or "")
         args = params.get("arguments") or {}
         try:
-            if name != "parse_document":
+            if name != "read_url":
                 raise ValueError(f"未知工具：{name}")
-            data = call_parse_document(args)
+            data = call_read_url(args)
             import time
-            print(f"[doc-mcp] parse_document(filename={data['filename']}) ok", flush=True)
+            print(f"[doc-mcp] read_url(filename={data['filename']}) ok", flush=True)
             return 200, {"jsonrpc": "2.0", "id": id_, "result": {
                 "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
                 "isError": False}}
         except Exception as exc:  # noqa: BLE001 —— 工具错误回传给 agent（人话 message）
             message = str(exc)
-            print(f"[doc-mcp] parse_document({args.get('filename') or args.get('url') or ''}) error: {message}",
+            print(f"[doc-mcp] read_url({args.get('filename') or args.get('url') or ''}) error: {message}",
                   flush=True)
             return 200, {"jsonrpc": "2.0", "id": id_, "result": {
                 "content": [{"type": "text", "text": message}], "isError": True}}

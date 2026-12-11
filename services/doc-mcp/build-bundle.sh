@@ -1,5 +1,5 @@
 #!/bin/bash
-# doc-mcp Stdio MCP Bundle（Python/uv）：parse_document 工具
+# doc-mcp Stdio MCP Bundle（Python/uv）：read_url 工具（原 parse_document，2026-12-11 按动作命名规范改名）
 # 产出 dist/doc-parser-bundle.zip（含 pyproject.toml + stdio.py + document_parsing + ssrf）
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -19,7 +19,7 @@ cat > "$WORK/pyproject.toml" << 'EOF'
 [project]
 name = "doc-mcp-bundle"
 version = "0.1.0"
-description = "Document parsing MCP tool (parse_document)"
+description = "Read and parse content from external URLs (read_url)"
 requires-python = ">=3.12"
 dependencies = [
     "pypdf==7.0.1",
@@ -39,15 +39,15 @@ cat > "$WORK/manifest.json" << 'EOF'
 {
   "manifest_version": "1.0",
   "name": "doc-parser",
-  "description": "文档解析工具（pdf/docx/xlsx/pptx 等）",
+  "description": "读取外部网址内容（read_url，原 parse_document）",
   "server": {
     "type": "uv",
     "entry_point": "stdio.py"
   },
   "tools": [
     {
-      "name": "parse_document",
-      "description": "解析文档内容（pdf/docx/xlsx/pptx/txt 等），返回提取的文本。支持 base64 文件内容或公网 URL 两种输入方式。"
+      "name": "read_url",
+      "description": "读取外部网址的内容并解析成纯文本（网页 html 及文档型 URL）。平台附件/产物用 read_attachment，勿用本工具。"
     }
   ]
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # platform-tools-mcp Stdio MCP Bundle：三个工具
-# （request_human_input + request_supplements + upload_file）
+# （request_human_input + read_attachment + read_supplements + upload_file）
 #
 # 工具进程由网关 hostd 以 env -i 空白环境启动——进程 env 唯一来源是本
 # manifest 的 server.mcp_config.env（12-07 与同事定案：按当前设计走）。
@@ -28,7 +28,7 @@ cat > "$WORK/manifest.json" << EOF
 {
   "manifest_version": "1.0",
   "name": "platform-tools",
-  "description": "平台工具：请求人工输入（登记即返回）+ 读取附件产物 + 查询补充资料 + 上传产出文件",
+  "description": "平台工具：请求人工输入（登记即返回）+ 读取附件产物 + 读取用户补充 + 上传产出文件",
   "server": {
     "type": "node",
     "entry_point": "stdio.mjs",
@@ -49,8 +49,8 @@ cat > "$WORK/manifest.json" << EOF
       "description": "读取任务附件与节点产物的内容（解析后的文本）。附件清单/产物清单中的 file_id 即参数，原样复制；长文件用 offset 分段读取。仅用于平台附件/产物——外部网址请用 parse_document。"
     },
     {
-      "name": "request_supplements",
-      "description": "查询用户在任务执行期间补充的资料（评论/附件快照）。每个主要阶段完成后调用一次；返回 hasNew=false 表示无新增，立即继续既定流程，不要轮询等待。"
+      "name": "read_supplements",
+      "description": "读取用户在任务执行期间补充的资料快照（评论/附件）。每个主要阶段完成后调用一次；返回 hasNew=false 表示无新增，立即继续既定流程，不要轮询等待。"
     },
     {
       "name": "upload_file",

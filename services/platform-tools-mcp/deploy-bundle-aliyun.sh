@@ -4,7 +4,7 @@
 #       需带 PLANE_INTERNAL_BASE + ORCHESTRATION_INTERNAL_TOKEN 环境）
 # 用法：在阿里云服务器上 bash deploy-bundle-aliyun.sh [bundle路径]
 #
-# 一个包（platform-tools）含三工具：request_human_input / request_supplements /
+# 一个包（platform-tools）含三工具：request_human_input / read_supplements /
 # upload_file —— 按 manifest.tools 逐个建租户工具（tool_name 选包内工具）。
 # 管理端凭据从 /opt/plane/env/ 读取或交互输入（不硬编码）。
 set -euo pipefail
@@ -37,11 +37,11 @@ echo "  ✅ 工具包已上传（offering: $OID）"
 
 echo "==== [4/6] 建租户工具（三工具逐个建，tool_name 选包内工具）===="
 # name=工具名；offering_id=包 offering；tool_name=manifest.tools[].name
-for TNAME in request_human_input read_attachment request_supplements upload_file; do
+for TNAME in request_human_input read_attachment read_supplements upload_file; do
   case "$TNAME" in
     request_human_input) TDESC="平台工具：请求人工输入（登记即返回）" ;;
     read_attachment)     TDESC="平台工具：读取附件与节点产物内容（file_id 引用）" ;;
-    request_supplements) TDESC="平台工具：票据查询执行中补充资料" ;;
+    read_supplements) TDESC="平台工具：票据查询执行中补充资料" ;;
     upload_file)         TDESC="平台工具：上传产出文件供用户下载" ;;
   esac
   TD=$(curl -sf -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
