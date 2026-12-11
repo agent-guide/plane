@@ -98,6 +98,8 @@ with open(os.environ['BODY_FILE'], 'w') as f:
   rm -f "$BODY_FILE"
   if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
     status "FAIL" "$a（改稿 HTTP $HTTP: $(head -c 200 "$ERR_FILE")）"
+    echo "  ↳ 请求体已保留：/tmp/bind-fail-body.json（$(wc -c < "$BODY_FILE") 字节），对比排查用"
+    cp "$BODY_FILE" /tmp/bind-fail-body.json
     rm -f "$ERR_FILE"; FAILED=$((FAILED+1)); continue; fi
   rm -f "$ERR_FILE"
   # 发布
