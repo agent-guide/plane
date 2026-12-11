@@ -43,39 +43,48 @@ for TNAME in request_human_input read_attachment request_supplements upload_file
   fi
 done
 [ -n "$TOOL_IDS" ] || { echo "FAIL: 无任何工具可绑定"; exit 1; }
+export AGWMNGR TENANT TOKEN TOOL_IDS
 # 旧 HTTP API 工具定义必须从 draft 摘除（2026-12-11 定案：统一 Stdio MCP）：
-# - 「platform-tools」整包（v1 遗留）——不摘则新旧两套 request_human_input 并存
+# - 「platform-tools」整包（v1 遗留）——不摘则新旧两套 request_human_input
+#   并存，Gateway 工具重名注册终止 → turn 502（12-11 同事实证）
 # - 「url_reader」（gateway-backed HTTP API）——功能由 parse_document 覆盖
-LEGACY_IDS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" | jsonget "','.join(t['id'] for t in d.get('items',[]) if t.get('name') in ('platform-tools','url_reader'))")
+# 摘除判定按**逐 id 反查定义名**而非列表按名过滤：归档（archived）定义不在
+# 列表 API 返回里，按名匹配会扑空（12-11 实证的假摘除）；按 id GET 归档
+# 定义仍可命中。查不到（404）= 死引用，一并摘除。
+LEGACY_NAMES="platform-tools url_reader"
+export LEGACY_NAMES
 # 遍历员工
 AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))")
 BOUND=0; SKIPPED=0; FAILED=0
 for a in ${AGENTS//,/ }; do
   DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a")
   VER=$(echo "$DETAIL" | jsonget "d['version']")
-  # 检查是否全部已绑定（且无遗留旧包）
-  ALL_BOUND=$(echo "$DETAIL" | python3 -c "
-import json,sys
-d = json.load(sys.stdin)
-bound = set(d.get('draft',{}).get('resources',{}).get('toolDefinitionIds',[]))
-want = '$TOOL_IDS'.split()
-legacy = '$LEGACY_IDS'.split(',')
-missing = [t for t in want if t not in bound]
-stale = [t for t in legacy if t and t in bound]
-print('true' if not missing and not stale else 'false')")
-  if [ "$ALL_BOUND" = "true" ]; then
-    SKIPPED=$((SKIPPED+1)); status "SKIP" "$a（已全部绑定）"; continue; fi
-  # 改稿（追加缺失的平台工具 + 摘除旧整包，幂等）
+  # 改稿（追加缺失的平台工具 + 逐 id 反查摘除旧定义，幂等）
   DRAFT=$(echo "$DETAIL" | python3 -c "
-import json,sys
+import json,sys,os,urllib.request
 d = json.load(sys.stdin)
 draft = d['draft']
-tools = draft['resources']['toolDefinitionIds']
-legacy = [t for t in '$LEGACY_IDS'.split(',') if t]
-tools = [t for t in tools if t not in legacy]
-for tid in '$TOOL_IDS'.split():
-    if tid not in tools: tools.append(tid)
-draft['resources']['toolDefinitionIds'] = tools
+base = os.environ['AGWMNGR'].rstrip('/') + '/api/platform/v1/tenants/' + os.environ['TENANT'] + '/tools/'
+hdr = {'Authorization': 'Bearer ' + os.environ['TOKEN']}
+want = [t for t in os.environ['TOOL_IDS'].split(',') if t]
+legacy_names = set(os.environ['LEGACY_NAMES'].split())
+kept, removed = [], []
+for tid in draft['resources']['toolDefinitionIds']:
+    if tid in want:
+        kept.append(tid); continue
+    try:
+        with urllib.request.Request(base + tid, headers=hdr) as r:
+            name = json.load(urllib.request.urlopen(r, timeout=30)).get('name', '')
+    except Exception:
+        name = ''
+    if name in legacy_names or not name:
+        removed.append(f'{tid}({name or \"死引用\"})'); continue
+    kept.append(tid)
+for tid in want:
+    if tid not in kept: kept.append(tid)
+if removed:
+    print('REMOVED:' + ','.join(removed), file=sys.stderr)
+draft['resources']['toolDefinitionIds'] = kept
 print(json.dumps(draft))")
   api -X PUT "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a" \
     -H "Content-Type: application/json" \
