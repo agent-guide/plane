@@ -69,8 +69,8 @@ for a in ${AGENTS//,/ }; do
   # 改稿（追加缺失的平台工具 + 摘除平台整包引用，幂等）。
   # PUT body 经临时文件传给 curl——draft 含引号/换行，shell 字符串拼接会
   # 打碎 JSON（12-11 实证：全程 400 被误报为「改稿失败」）
-  BODY_FILE=$(mktemp)
-  ERR_FILE=$(mktemp)
+  BODY_FILE=$(mktemp); export BODY_FILE
+  ERR_FILE=$(mktemp); export ERR_FILE
   echo "$DETAIL" | python3 -c "
 import json,sys,os
 d = json.load(sys.stdin)
