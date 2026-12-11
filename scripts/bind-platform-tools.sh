@@ -69,7 +69,7 @@ def call2(method, path, body=None):
         return e.code, e.read()
 
 # 工具定义 id（按名单取，缺失的报 WARN 跳过——如 doc-parser 未发布）
-status, b = call2("/tools")
+status, b = call2("GET", "/tools")
 if status // 100 != 2:
     print(f"✘ 读工具列表失败（HTTP {status}）"); sys.exit(1)
 by_name = {t["name"]: t["id"] for t in json.loads(b).get("items", [])}
@@ -85,7 +85,7 @@ if not want_ids:
     print("✘ 无任何工具可绑定"); sys.exit(1)
 
 # 遍历员工
-status, b = call2("/agents")
+status, b = call2("GET", "/agents")
 if status // 100 != 2:
     print(f"✘ 读员工列表失败（HTTP {status}）"); sys.exit(1)
 agents = json.loads(b).get("items", [])
@@ -95,7 +95,7 @@ bound = skipped = failed = 0
 for a in agents:
     aid = a["id"]
     try:
-        status, b = call2(f"/agents/{aid}")
+        status, b = call2("GET", f"/agents/{aid}")
         if status // 100 != 2:
             print(f"  [FAIL] {aid}（读详情 HTTP {status}）"); failed += 1; continue
         detail = json.loads(b)
@@ -110,26 +110,26 @@ for a in agents:
         draft["resources"]["toolDefinitionIds"] = tools
         if removed:
             print(f"  REMOVED:{','.join(removed)}")
-        status, b = call2(f"/agents/{aid}",
+        status, b = call2("PUT", f"/agents/{aid}",
                           {"expected_version": ver, "draft": draft})
         if status // 100 != 2:
             print(f"  [FAIL] {aid}（改稿 HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; continue
-        status, b = call2(f"/agents/{aid}")
+        status, b = call2("GET", f"/agents/{aid}")
         ver2 = json.loads(b)["version"]
-        status, b = call2(f"/agents/{aid}/releases", {"expected_version": ver2})
+        status, b = call2("POST", f"/agents/{aid}/releases", {"expected_version": ver2})
         if status // 100 != 2:
             print(f"  [FAIL] {aid}（发布 HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; continue
         rel = json.loads(b).get("number")
         import random
         rk = f"bind-{aid.split(':')[-1]}-{random.randint(0, 999999)}"
-        status, b = call2("/deployments", {"definition_id": aid, "release_number": rel,
+        status, b = call2("POST", "/deployments", {"definition_id": aid, "release_number": rel,
                                            "gateway_id": "default", "request_key": rk})
         if status // 100 != 2:
             print(f"  [FAIL] {aid}（新建实例 HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; continue
         newdep = json.loads(b)["id"]
         for step, body in (("key-binding", {}), ("apply", {"start_offline": True, "request_key": rk + "-apply"}),
                            ("online", {"request_key": rk + "-online"})):
-            status, b = call2(f"/deployments/{newdep}/{step}", body)
+            status, b = call2("POST", f"/deployments/{newdep}/{step}", body)
             if status // 100 != 2:
                 print(f"  [FAIL] {aid}（{step} HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; break
         else:
