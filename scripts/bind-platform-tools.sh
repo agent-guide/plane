@@ -60,8 +60,12 @@ BOUND=0; SKIPPED=0; FAILED=0
 for a in ${AGENTS//,/ }; do
   DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a")
   VER=$(echo "$DETAIL" | jsonget "d['version']")
-  # 改稿（追加缺失的平台工具 + 摘除平台整包引用，幂等）
-  DRAFT=$(echo "$DETAIL" | python3 -c "
+  # 改稿（追加缺失的平台工具 + 摘除平台整包引用，幂等）。
+  # PUT body 经临时文件传给 curl——draft 含引号/换行，shell 字符串拼接会
+  # 打碎 JSON（12-11 实证：全程 400 被误报为「改稿失败」）
+  BODY_FILE=$(mktemp)
+  ERR_FILE=$(mktemp)
+  echo "$DETAIL" | python3 -c "
 import json,sys,os
 d = json.load(sys.stdin)
 draft = d['draft']
@@ -78,10 +82,18 @@ for tid in want:
 if removed:
     print('REMOVED:' + ','.join(removed), file=sys.stderr)
 draft['resources']['toolDefinitionIds'] = kept
-print(json.dumps(draft))")
-  api -X PUT "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a" \
-    -H "Content-Type: application/json" \
-    -d "{\"expected_version\": $VER, \"draft\": $DRAFT}" >/dev/null || { FAILED=$((FAILED+1)); status "FAIL" "$a（改稿）"; continue; }
+with open(os.environ['BODY_FILE'], 'w') as f:
+    json.dump({'expected_version': d['version'], 'draft': draft}, f, ensure_ascii=False)
+" 2>"$ERR_FILE"
+  cat "$ERR_FILE" >&2
+  HTTP=$(curl -s -o "$ERR_FILE" -w '%{http_code}' -X PUT "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    --data-binary @"$BODY_FILE")
+  rm -f "$BODY_FILE"
+  if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
+    status "FAIL" "$a（改稿 HTTP $HTTP: $(head -c 200 "$ERR_FILE")）"
+    rm -f "$ERR_FILE"; FAILED=$((FAILED+1)); continue; fi
+  rm -f "$ERR_FILE"
   # 发布
   VER2=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a" | jsonget "d['version']")
   REL=$(api -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a/releases" \
