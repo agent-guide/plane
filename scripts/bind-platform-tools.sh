@@ -54,11 +54,17 @@ export AGWMNGR TENANT TOKEN TOOL_IDS
 # （hong-dou-shan：15/17/56；新租户接入时先查 platform_tenant_tool_packages）。
 PLATFORM_PACKAGE_OFFERINGS="${PLATFORM_PACKAGE_OFFERINGS:-15,17,56}"
 export PLATFORM_PACKAGE_OFFERINGS
-# 遍历员工
-AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))")
+# 遍历员工（fetch 失败必须显式报错——set -e 下静默退出曾致排障多跑四轮）
+AGENTS_JSON=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents") \
+  || { echo "FAIL: 员工列表读取失败（curl 退出码 $?）"; exit 1; }
+[ -n "$AGENTS_JSON" ] || { echo "FAIL: 员工列表响应为空"; exit 1; }
+AGENTS=$(echo "$AGENTS_JSON" | jsonget "','.join(a['id'] for a in d.get('items',[]))") \
+  || { echo "FAIL: 员工列表解析失败，响应开头：$(echo "$AGENTS_JSON" | head -c 200)"; exit 1; }
+echo "── 员工清单：$AGENTS"
 BOUND=0; SKIPPED=0; FAILED=0
 for a in ${AGENTS//,/ }; do
-  DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a")
+  DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a") \
+    || { echo "FAIL: $a 详情读取失败（curl 退出码 $?）"; FAILED=$((FAILED+1)); continue; }
   VER=$(echo "$DETAIL" | jsonget "d['version']")
   # 改稿（追加缺失的平台工具 + 摘除平台整包引用，幂等）。
   # PUT body 经临时文件传给 curl——draft 含引号/换行，shell 字符串拼接会
