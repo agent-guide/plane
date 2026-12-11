@@ -112,15 +112,29 @@ offering = json.loads(b)
 offering_id = offering["offeringId"]
 print(f"  ✅ 已上传 {PKG_NAME} → offering {offering_id}（version {offering.get('version')}）")
 
-# 更新/创建工具定义（PUT 优先，POST 兜底）
+# 更新/创建工具定义（PUT 优先，POST 兜底；支持改名映射）
+# RENAMES="旧名:新名,..." —— 工具改名时**原地 PUT 旧定义**（改名字段+指向新
+# offering），定义 id 不变、draft 引用保持有效。12-11 实证：无改名支持时
+# 走 POST 新建，旧定义残留 → 员工 draft 引用悬空 + 新旧工具并存。
 status, b = call("GET", f"/api/platform/v1/tenants/{TENANT}/tools", token)
 if status // 100 != 2:
     fail("读工具列表失败", status, b)
 tool_by_name = {t["name"]: t for t in json.loads(b).get("items", [])}
 
+renames = {}
+for pair in os.environ.get("RENAMES", "").split(","):
+    if pair.strip():
+        old, new = pair.split(":", 1)
+        renames[old.strip()] = new.strip()
+
 tool_ids = set()
 for name in TOOL_NAMES:
     existing = tool_by_name.get(name)
+    if not existing:
+        old = renames.get(name)
+        if old and tool_by_name.get(old):
+            existing = tool_by_name[old]
+            print(f"  ↳ 改名：{old} → {name}（原地 PUT，定义 id 不变）")
     if existing:
         body = {"name": name, "description": existing.get("description", ""),
                 "offering_id": offering_id, "tool_name": name}
