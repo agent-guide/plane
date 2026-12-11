@@ -44,41 +44,34 @@ for TNAME in request_human_input read_attachment request_supplements upload_file
 done
 [ -n "$TOOL_IDS" ] || { echo "FAIL: 无任何工具可绑定"; exit 1; }
 export AGWMNGR TENANT TOKEN TOOL_IDS
-# 旧 HTTP API 工具定义必须从 draft 摘除（2026-12-11 定案：统一 Stdio MCP）：
-# - 「platform-tools」整包（v1 遗留）——不摘则新旧两套 request_human_input
-#   并存，Gateway 工具重名注册终止 → turn 502（12-11 同事实证）
-# - 「url_reader」（gateway-backed HTTP API）——功能由 parse_document 覆盖
-# 摘除判定按**逐 id 反查定义名**而非列表按名过滤：归档（archived）定义不在
-# 列表 API 返回里，按名匹配会扑空（12-11 实证的假摘除）；按 id GET 归档
-# 定义仍可命中。查不到（404）= 死引用，一并摘除。
-LEGACY_NAMES="platform-tools url_reader"
-export LEGACY_NAMES
+# 旧「platform-tools」**整包引用**必须从 draft 摘除（2026-12-11 同事实证）：
+# draft 里的旧绑定形态是 tool:package:{offering}:{digest}（整包引用，非定义
+# 引用）——重发版时自动重解析到最新 offering，导致旧三件套与新单项工具
+# 长期并存，Gateway 跨 Connector 工具重名注册终止 → turn 502（1ms/0 调用）。
+# 按名摘除永远扑空（包引用无定义名）；按定义 id 反查也扑空（包引用不是
+# 定义 id）。唯一可靠判据：tool:package: 前缀 + platform-tools 的 offering 号。
+# PLATFORM_PACKAGE_OFFERINGS 须随该租户 platform-tools 的历史 offering 更新
+# （hong-dou-shan：15/17/56；新租户接入时先查 platform_tenant_tool_packages）。
+PLATFORM_PACKAGE_OFFERINGS="${PLATFORM_PACKAGE_OFFERINGS:-15,17,56}"
+export PLATFORM_PACKAGE_OFFERINGS
 # 遍历员工
 AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))")
 BOUND=0; SKIPPED=0; FAILED=0
 for a in ${AGENTS//,/ }; do
   DETAIL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a")
   VER=$(echo "$DETAIL" | jsonget "d['version']")
-  # 改稿（追加缺失的平台工具 + 逐 id 反查摘除旧定义，幂等）
+  # 改稿（追加缺失的平台工具 + 摘除平台整包引用，幂等）
   DRAFT=$(echo "$DETAIL" | python3 -c "
-import json,sys,os,urllib.request
+import json,sys,os
 d = json.load(sys.stdin)
 draft = d['draft']
-base = os.environ['AGWMNGR'].rstrip('/') + '/api/platform/v1/tenants/' + os.environ['TENANT'] + '/tools/'
-hdr = {'Authorization': 'Bearer ' + os.environ['TOKEN']}
 want = [t for t in os.environ['TOOL_IDS'].split(',') if t]
-legacy_names = set(os.environ['LEGACY_NAMES'].split())
+legacy_prefixes = tuple(f'tool:package:{n}:' for n in os.environ['PLATFORM_PACKAGE_OFFERINGS'].split(','))
+tools = draft['resources']['toolDefinitionIds']
 kept, removed = [], []
-for tid in draft['resources']['toolDefinitionIds']:
-    if tid in want:
-        kept.append(tid); continue
-    try:
-        with urllib.request.Request(base + tid, headers=hdr) as r:
-            name = json.load(urllib.request.urlopen(r, timeout=30)).get('name', '')
-    except Exception:
-        name = ''
-    if name in legacy_names or not name:
-        removed.append(f'{tid}({name or \"死引用\"})'); continue
+for tid in tools:
+    if tid.startswith(legacy_prefixes):
+        removed.append(tid); continue
     kept.append(tid)
 for tid in want:
     if tid not in kept: kept.append(tid)
