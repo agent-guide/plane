@@ -101,8 +101,9 @@ for a in agents:
         detail = json.loads(b)
         ver, draft = detail["version"], detail["draft"]
         tools = draft.setdefault("resources", {}).setdefault("toolDefinitionIds", [])
-        removed = [t for t in tools if t.startswith(PKG_PREFIXES)]
-        tools = [t for t in tools if not t.startswith(PKG_PREFIXES)]
+        strip_ids = [t for t in os.environ.get("STRIP_DEFINITION_IDS", "").split(",") if t]
+        removed = [t for t in tools if t.startswith(PKG_PREFIXES) or t in strip_ids]
+        tools = [t for t in tools if not t.startswith(PKG_PREFIXES) and t not in strip_ids]
         missing = [t for t in want_ids if t not in tools]
         # 不再 SKIP「草稿已终态」的员工：其部署实例可能仍挂在脏 release 上
         # （12-11 实证：release 4 冻结了重名配置，重部署同版本也带冲突）——
