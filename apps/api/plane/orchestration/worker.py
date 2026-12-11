@@ -970,8 +970,7 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                     return "".join(pieces)
                 elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
                     from .chat import parse_tool_event
-                    parsed = parse_tool_event(envelope["data"], _titles)
-                    if parsed:
+                    for parsed in parse_tool_event(envelope["data"], _titles):
                         _emit("tool", parsed["phase"], parsed["name"], parsed["cid"],
                               parsed["out"], parsed.get("input", ""), parsed.get("error", ""))
                         _ask_key = parsed["cid"] or parsed["name"]

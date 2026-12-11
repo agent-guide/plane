@@ -470,12 +470,16 @@ class ParseToolEventTests(TestCase):
     """共享工具事件解析（会话进度行与执行留痕同源，11-24）。"""
 
     def test_builtin_shapes(self):
+        """builtin 多调用帧拆成多条 start（2026-12-11）：「、」拼接致 start/end
+        配对错位、看板丢工具行（read_attachment 实证）。"""
         from plane.orchestration.chat import parse_tool_event
         got = parse_tool_event({"calls": [{"name": "dict"}, {"name": "rate"}]}, {})
-        self.assertEqual((got["phase"], got["name"]), ("start", "dict、rate"))
+        self.assertEqual([(g["phase"], g["name"]) for g in got],
+                         [("start", "dict"), ("start", "rate")])
         got = parse_tool_event({"name": "dict", "output": "结果文本"}, {})
-        self.assertEqual((got["phase"], got["name"], got["out"]), ("end", "dict", "结果文本"))
-        self.assertIsNone(parse_tool_event({"irrelevant": 1}, {}))
+        self.assertEqual([(g["phase"], g["name"], g["out"]) for g in got],
+                         [("end", "dict", "结果文本")])
+        self.assertEqual(parse_tool_event({"irrelevant": 1}, {}), [])
 
     def test_acp_shapes(self):
         from plane.orchestration.chat import parse_tool_event
@@ -484,25 +488,26 @@ class ParseToolEventTests(TestCase):
         self.assertEqual(
             parse_tool_event({"sessionUpdate": "tool_call", "toolCallId": "tc1",
                               "title": "agwmngr_service2_customs_dict", "status": "pending"}, cache),
-            {"phase": "start", "name": "customs_dict", "cid": "tc1", "out": "", "input": ""})
+            [{"phase": "start", "name": "customs_dict", "cid": "tc1", "out": "", "input": ""}])
         # completed 帧无 title：按 toolCallId 回查缓存
         self.assertEqual(
             parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "tc1",
                               "content": "词典命中 3 条", "status": "completed"}, cache),
-            {"phase": "end", "name": "customs_dict", "cid": "tc1", "out": "词典命中 3 条"})
+            [{"phase": "end", "name": "customs_dict", "cid": "tc1", "out": "词典命中 3 条"}])
         # 长命令 title 单行化但不截断（对齐 Claude Code 全量显示）
         got = parse_tool_event({"sessionUpdate": "tool_call", "toolCallId": "tc2",
                                 "title": "bash: python3 -c 'import os; " + "x" * 60 + "'",
                                 "status": "in_progress"}, cache)
-        self.assertEqual(got["phase"], "start")
-        self.assertIn("x" * 60, got["name"])
-        self.assertNotIn("\n", got["name"])
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["phase"], "start")
+        self.assertIn("x" * 60, got[0]["name"])
+        self.assertNotIn("\n", got[0]["name"])
         # failed：进留痕标注（phase=failed），会话进度行不重复报错
         got = parse_tool_event({"sessionUpdate": "tool_call_update",
                                 "toolCallId": "tc3", "title": "x", "status": "failed"}, cache)
-        self.assertEqual(got["phase"], "failed")
+        self.assertEqual(got[0]["phase"], "failed")
         # 非工具 sessionUpdate 忽略
-        self.assertIsNone(parse_tool_event({"sessionUpdate": "agent_status"}, cache))
+        self.assertEqual(parse_tool_event({"sessionUpdate": "agent_status"}, cache), [])
 
     def test_platform_prefix_stripped_for_both_shapes(self):
         """平台服务标识前缀不出现在工具名里（看板方案 §4.5 第一步）——builtin 的
@@ -511,15 +516,15 @@ class ParseToolEventTests(TestCase):
         # builtin 发起帧（多工具逐个剥）
         got = parse_tool_event({"calls": [{"name": "agwmngr_package21_request_human_input"},
                                           {"name": "dict"}]}, {})
-        self.assertEqual(got["name"], "request_human_input、dict")
+        self.assertEqual([g["name"] for g in got], ["request_human_input", "dict"])
         # builtin 结果帧
         got = parse_tool_event({"name": "agwmngr_package21_request_supplements", "output": "x"}, {})
-        self.assertEqual(got["name"], "request_supplements")
+        self.assertEqual(got[0]["name"], "request_supplements")
         # ACP 发起帧（package 前缀此前只剥了 service 一种）
         cache: dict = {}
         got = parse_tool_event({"sessionUpdate": "tool_call", "toolCallId": "p1",
                                 "title": "agwmngr_package37_add_bizdata", "status": "pending"}, cache)
-        self.assertEqual(got["name"], "add_bizdata")
+        self.assertEqual(got[0]["name"], "add_bizdata")
         # 无前缀的名字原样保留；前缀只剥开头一处
         self.assertEqual(strip_platform_tool_prefix("add_bizdata"), "add_bizdata")
         self.assertEqual(strip_platform_tool_prefix("x_agwmngr_package37_y"), "x_agwmngr_package37_y")
@@ -535,22 +540,22 @@ class ParseToolEventTests(TestCase):
             "title": "agwmngr_package37_create_work_order", "status": "failed",
             "content": [{"type": "content", "content": {"type": "text", "text": "服务内容名称未匹配"}}]},
             cache)
-        self.assertEqual((got["phase"], got["name"], got["error"]),
+        self.assertEqual((got[0]["phase"], got[0]["name"], got[0]["error"]),
                          ("failed", "create_work_order", "服务内容名称未匹配"))
         # 裸字符串 content
         got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f2",
                                 "title": "x", "status": "failed", "content": "超时"}, cache)
-        self.assertEqual(got["error"], "超时")
+        self.assertEqual(got[0]["error"], "超时")
         # content 缺失 → 退 rawOutput.error（字符串时）
         got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f3",
                                 "title": "x", "status": "failed",
                                 "rawOutput": {"error": "连接被拒"}}, cache)
-        self.assertEqual(got["error"], "连接被拒")
+        self.assertEqual(got[0]["error"], "连接被拒")
         # 都没有 → 空串（看板不显示空的原因块）
         got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f4",
                                 "title": "x", "status": "failed"}, cache)
-        self.assertEqual(got["error"], "")
+        self.assertEqual(got[0]["error"], "")
         # 上限 500
         got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f5",
                                 "title": "x", "status": "failed", "content": "误" * 800}, cache)
-        self.assertEqual(len(got["error"]), 500)
+        self.assertEqual(len(got[0]["error"]), 500)

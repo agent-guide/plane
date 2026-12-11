@@ -255,8 +255,13 @@ def _acp_content_text(td: dict) -> str:
     return ""
 
 
-def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
-    """网关 tool_call 事件 → {"phase","name","cid","out"}；非可展示工具事件返回 None。
+def parse_tool_event(td: dict, title_cache: dict) -> list[dict]:
+    """网关 tool_call 事件 → [{"phase","name","cid","out",...}, ...]；非可展示
+    工具事件返回 []。
+
+    返回列表（2026-12-11）：builtin 多调用帧 {calls:[...]} 拆成多条 start——
+    曾用「、」拼成一条 start 名，与逐条到达的 end 帧配对错位，执行留痕/看板
+    丢工具行（read_attachment 实证）。
 
     phase: "start"|"end"|"failed"；cid：ACP toolCallId（并行同名工具配对），builtin ""；
     out：end 帧的结果摘录（builtin output / ACP completed content），start 帧 ""；
@@ -274,17 +279,17 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
     （点开可见）；会话进度行不重复报错文本（错误经 result.error 路径呈现）。
     """
     if isinstance(td.get("calls"), list) and td["calls"]:
-        names = "、".join(
-            strip_platform_tool_prefix(str(c.get("name", "工具")))
-            for c in td["calls"] if isinstance(c, dict))
-        return {"phase": "start", "name": names, "cid": "", "out": "", "input": ""} if names else None
+        starts = [{"phase": "start", "name": strip_platform_tool_prefix(str(c.get("name", "工具"))),
+                   "cid": "", "out": "", "input": ""}
+                  for c in td["calls"] if isinstance(c, dict)]
+        return [s for s in starts if s["name"]]
     if isinstance(td.get("name"), str):
-        return {"phase": "end", "name": strip_platform_tool_prefix(td["name"]), "cid": "",
-                "out": str(td.get("output") or "")[:2000]}
+        return [{"phase": "end", "name": strip_platform_tool_prefix(td["name"]), "cid": "",
+                 "out": str(td.get("output") or "")[:2000]}]
     if isinstance(td.get("sessionUpdate"), str):
         su = td["sessionUpdate"]
         if su not in ("tool_call", "tool_call_update"):
-            return None
+            return []
         raw_title = strip_platform_tool_prefix(str(td.get("title") or ""))
         # bash 等本地工具的 title 是完整命令：换行压成单行后完整保留
         # （对齐 Claude Code：无任何字符上限，容器自行换行/滚动）
@@ -294,7 +299,7 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
             title_cache[call_id] = raw_title
         title = raw_title or title_cache.get(call_id, "")
         if not title:
-            return None
+            return []
         if td.get("status") == "failed":
             # 失败也进过程留痕（Claude Code：每个工具有成败状态）。错误原文随段
             # 保存（看板点开可见原因）；content 取不到时退 rawOutput.error。
@@ -305,8 +310,8 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
                 raw_error = raw_output.get("error") if isinstance(raw_output, dict) else None
                 if isinstance(raw_error, str):
                     error = raw_error
-            return {"phase": "failed", "name": title, "cid": call_id, "out": "",
-                    "error": error[:_TOOL_ERROR_CAP]}
+            return [{"phase": "failed", "name": title, "cid": call_id, "out": "",
+                     "error": error[:_TOOL_ERROR_CAP]}]
         if su == "tool_call" or td.get("status") == "in_progress":
             # rawInput=实际调用参数（Claude Code 展示的输入）：紧凑序列化，
             # title 已含命令的 bash 场景不重复带；cwd 等运行时管道参数过滤
@@ -320,12 +325,12 @@ def parse_tool_event(td: dict, title_cache: dict) -> dict | None:
                         input_s = json.dumps(ri, ensure_ascii=False)[:500]
                     except (TypeError, ValueError):
                         input_s = str(ri)[:500]
-            return {"phase": "start", "name": title, "cid": call_id, "out": "", "input": input_s}
+            return [{"phase": "start", "name": title, "cid": call_id, "out": "", "input": input_s}]
         if td.get("status") == "completed":
-            return {"phase": "end", "name": title, "cid": call_id,
-                    "out": _acp_content_text(td)[:2000]}
-        return None
-    return None
+            return [{"phase": "end", "name": title, "cid": call_id,
+                     "out": _acp_content_text(td)[:2000]}]
+        return []
+    return []
 
 
 def _close_quietly(response_ctx) -> None:
@@ -478,8 +483,8 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
                 elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
                     # 进度透传（协议 v2 §六），解析归 parse_tool_event（与执行
                     # 留痕 worker trace 同源，两处不各养一套）
-                    parsed = parse_tool_event(envelope["data"], _acp_tool_titles)
-                    if parsed:
+                    parsed_list = parse_tool_event(envelope["data"], _acp_tool_titles)
+                    for parsed in parsed_list:
                         phase, name = parsed["phase"], parsed["name"]
                         # 截断过的 title 已带尾省略号，不再叠「…」
                         suffix = "" if name.endswith("…") else "…"
