@@ -17,7 +17,7 @@
 #     均扑空，须按 tool:package: 前缀 + 该租户 platform-tools 历史
 #     offering 号（PLATFORM_PACKAGE_OFFERINGS）判定；
 #   - url_reader（gateway-backed HTTP API 旧形态）一并摘除，功能由
-#     parse_document（stdio）覆盖。
+#     read_url（原 parse_document，stdio）覆盖。
 set -euo pipefail
 AGWMNGR="${AGWMNGR:-http://127.0.0.1:19000}"
 TENANT="${TENANT:?用法: TENANT=<租户slug> ...}"
@@ -38,7 +38,7 @@ AGWMNGR = os.environ["AGWMNGR"].rstrip("/")
 TENANT = os.environ["TENANT"]
 BASE = AGWMNGR + "/api/platform/v1/tenants/" + TENANT
 PKG_PREFIXES = tuple(f"tool:package:{n}:" for n in os.environ["PLATFORM_PACKAGE_OFFERINGS"].split(","))
-TOOL_NAMES = ["request_human_input", "read_attachment", "request_supplements", "upload_file", "parse_document"]
+TOOL_NAMES = ["request_human_input", "read_attachment", "read_supplements", "upload_file", "read_url"]
 
 def call(method, path, body=None):
     req = urllib.request.Request(AGWMNGR + path, method=method,

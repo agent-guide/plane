@@ -7,11 +7,11 @@
 # 例（platform-tools，podman 生产）：
 #   PLANE_INTERNAL_BASE=http://plane-api:18101 bash scripts/redeploy-tool-package.sh \
 #     platform-tools services/platform-tools-mcp/build-bundle.sh \
-#     request_human_input,request_supplements,upload_file
+#     request_human_input,read_attachment,read_supplements,upload_file
 #
 # 例（doc-parser）：
 #   bash scripts/redeploy-tool-package.sh \
-#     doc-parser services/doc-mcp/build-bundle.sh parse_document
+#     doc-parser services/doc-mcp/build-bundle.sh read_url
 #
 # 可覆盖 env：AGWMNGR / TENANT / MGR_USER / MGR_PASS
 # 构建 env（PLANE_INTERNAL_BASE / ORCHESTRATION_INTERNAL_TOKEN 等）直接透传给 build 脚本。

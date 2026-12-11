@@ -546,7 +546,7 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
         "\n\n【平台工具】本环境提供以下平台工具（已自动配置，直接调用，**必须调用**）：\n"
         "- **request_human_input**（请求人工输入）："
         + ask_protocol.tool_first_rule(ticket) + "\n"
-        "- **request_supplements**（查补充资料）：每完成一个主要阶段调用一次，"
+        "- **read_supplements**（读用户补充）：每完成一个主要阶段调用一次，"
         "查看用户执行期间有没有补充信息，参数 ticket=" + ticket + "。"
         "返回 hasNew=false 就继续既定流程（是查快照不是等待机制，禁止轮询）。\n"
         "- **upload_file**（上传产出文件）：生成文件（如报表/单据）供用户下载时调用，"
@@ -555,7 +555,7 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
         "- **read_attachment**（读取附件/产物内容）：附件清单与产物清单中的文件"
         "是任务输入，需要内容时调用本工具，参数 file_id=清单中的编号"
         "（长文件用 offset 分段读）。仅用于平台附件/产物——外部网址才用 "
-        "parse_document，两者不要混用。\n"
+        "read_url，两者不要混用。\n"
         + ask_protocol.FALLBACK_RULE +
         " 补料在产出中注明未查成——不阻断任务。")
 

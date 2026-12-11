@@ -114,12 +114,15 @@ class StreamAgentTurnMappingTests(TestCase):
             list(self._run(opener))
         self.assertEqual(ctx.exception.code, "rate_limit")
 
-    def test_multiple_tools_joined_in_label(self):
+    def test_multiple_tools_split_into_stages(self):
+        """builtin 多调用帧拆成逐工具 stage（2026-12-11）：旧「、」拼接致
+        start/end 配对错位、看板丢工具行（read_attachment 实证）。"""
         sse = _sse(("tool_call", {"data": {"calls": [
             {"name": "url_reader"}, {"name": "parse_document"}]}}))
         opener = _FakeOpener(_setup() + [sse])
         events = self._run(opener)
-        self.assertEqual(events[0]["label"], "正在调用 url_reader、parse_document…")
+        labels = [e["label"] for e in events if "label" in e]
+        self.assertEqual(labels, ["正在调用 url_reader…", "正在调用 parse_document…"])
 
     def test_acp_sessionupdate_tool_call_mapping(self):
         """ACP（sessionUpdate 协议）tool_call 形态 → stage；title 剥网关服务前缀。"""

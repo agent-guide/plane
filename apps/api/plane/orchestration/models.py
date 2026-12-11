@@ -270,7 +270,7 @@ class PlatformToolGrant(OrchestrationBaseModel):
     """平台工具票据（11-25 终态设计 §三）：worker 每次节点执行签发一张，
     绑定 execution+node+时效——MCP 工具服务凭票据反查执行（网关 MCP 转发
     不传调用方上下文，代码实证），替代长 URL 手抄（32 位 ID+签名抄错实测）。
-    一张票据同时供 request_human_input / request_supplements 使用。
+    一张票据同时供 request_human_input / read_supplements 等平台工具使用。
     """
 
     ticket = models.CharField(max_length=16, unique=True)

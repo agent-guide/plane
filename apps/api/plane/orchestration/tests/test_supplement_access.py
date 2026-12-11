@@ -117,7 +117,7 @@ class SupplementAccessTests(TestCase):
         execution = WorkItemExecution.objects.create(issue=issue, binding=binding)
         text = _platform_tools_discipline(execution_id=execution.id, node_key="analyze_0")
         self.assertIn("request_human_input", text)
-        self.assertIn("request_supplements", text)
+        self.assertIn("read_supplements", text)
         grant = PlatformToolGrant.objects.get(execution=execution, node_key="analyze_0")
         self.assertIn(grant.ticket, text)
         self.assertLessEqual(len(grant.ticket), 16)
