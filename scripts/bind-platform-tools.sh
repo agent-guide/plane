@@ -29,7 +29,10 @@ TOKEN=$(curl -sf -X POST "$AGWMNGR/api/admin/auth/login" \
   || { echo "FAIL: agwmngr 登录失败"; exit 1; }
 # 工具 id（五个：platform-tools 三工具 ask/supplements/upload + url_reader + parse_document）
 TOOL_IDS=""
-for TNAME in request_human_input read_attachment request_supplements upload_file url_reader parse_document; do
+# 绑定清单（2026-12-11 定案）：只绑 Stdio MCP 工具；url_reader 是
+# gateway-backed HTTP API 旧形态，由 parse_document（stdio，带 URL 取回）
+# 功能覆盖——移出绑定清单、随 HTTP API 旧工具一并摘除
+for TNAME in request_human_input read_attachment request_supplements upload_file parse_document; do
   TID=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
     | jsonget "next((t['id'] for t in d.get('items',[]) if t.get('name')=='$TNAME'), '')")
   if [ -z "$TID" ]; then
@@ -40,9 +43,10 @@ for TNAME in request_human_input read_attachment request_supplements upload_file
   fi
 done
 [ -n "$TOOL_IDS" ] || { echo "FAIL: 无任何工具可绑定"; exit 1; }
-# 旧「platform-tools」整包定义（v1 遗留，2026-12-11 实证）必须从 draft 摘除：
-# 不摘则新实例同时注入新旧两套 request_human_input，模型可能调到旧阻塞版
-LEGACY_IDS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" | jsonget "','.join(t['id'] for t in d.get('items',[]) if t.get('name')=='platform-tools')")
+# 旧 HTTP API 工具定义必须从 draft 摘除（2026-12-11 定案：统一 Stdio MCP）：
+# - 「platform-tools」整包（v1 遗留）——不摘则新旧两套 request_human_input 并存
+# - 「url_reader」（gateway-backed HTTP API）——功能由 parse_document 覆盖
+LEGACY_IDS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" | jsonget "','.join(t['id'] for t in d.get('items',[]) if t.get('name') in ('platform-tools','url_reader'))")
 # 遍历员工
 AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))")
 BOUND=0; SKIPPED=0; FAILED=0
