@@ -13,14 +13,32 @@ from olefile.olefile import NotOleFileError as _NotOleFileError
 
 
 def _html_to_text(raw: str) -> str:
-    """HTML 源码 → 正文文本（去 script/style/注释/标签，保留段落换行）。
+    """HTML 源码 → 正文文本（主路径：trafilatura 2.4 主内容提取）。
 
-    与 url-mcp 的 extractHtml 同口径：网页保存件（.html）直接 decode 会带进
-    几十条 <link>/<script> 资源 URL，agent 会误当成用户给的链接去读；这里抽
-    正文，只留页面可读内容。
+    业界正文抽取事实标准（自动去导航/广告/脚本，保留表格与段落），
+    output_format="markdown" 输出对 agent 最友好；极简页/提取失败时
+    回退正则版（_html_to_text_regex），保证任何页面都有可用输出。
+    消费方按需钉版本（apps/api pyproject 与 doc-mcp requirements 同钉
+    trafilatura==2.4.0）。
     """
-    raw = re.sub(r"<script[\s\S]*?</script>", "", raw, flags=re.IGNORECASE)
-    raw = re.sub(r"<style[\s\S]*?</style>", "", raw, flags=re.IGNORECASE)
+    try:
+        import trafilatura
+        text = trafilatura.extract(raw, output_format="markdown",
+                                   include_tables=True, include_comments=False,
+                                   favor_recall=True)
+        if text and text.strip():
+            return text.strip()
+    except Exception:  # noqa: BLE001 —— 提取失败回退正则，绝不空返回
+        pass
+    return _html_to_text_regex(raw)
+
+
+def _html_to_text_regex(raw: str) -> str:
+    """正则版 HTML→文本（兜底路径）：trafilatura 不可用或提取失败时使用。"""
+    # 闭合标签容忍空白（压缩器会产出 </style\n\t\t\t> 形态——plane.so/pricing
+    # 实证：不容忍则 style 块整段漏剥，CSS 全文残留进正文）
+    raw = re.sub(r"<script[\s\S]*?</script\s*>", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"<style[\s\S]*?</style\s*>", "", raw, flags=re.IGNORECASE)
     raw = re.sub(r"<!--[\s\S]*?-->", "", raw)
     raw = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
     raw = re.sub(r"</(p|div|li|h[1-6]|tr|td|section)>", "\n", raw, flags=re.IGNORECASE)
