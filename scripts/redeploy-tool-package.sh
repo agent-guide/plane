@@ -121,11 +121,12 @@ if status // 100 != 2:
     fail("读工具列表失败", status, b)
 tool_by_name = {t["name"]: t for t in json.loads(b).get("items", [])}
 
+# 映射方向：新名 → 旧名（按新名在清单里找不到定义时，反查它改名前的旧定义）
 renames = {}
 for pair in os.environ.get("RENAMES", "").split(","):
     if pair.strip():
         old, new = pair.split(":", 1)
-        renames[old.strip()] = new.strip()
+        renames[new.strip()] = old.strip()
 
 tool_ids = set()
 for name in TOOL_NAMES:
