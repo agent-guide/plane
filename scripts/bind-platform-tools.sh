@@ -129,14 +129,31 @@ for a in agents:
         if status // 100 != 2:
             print(f"  [FAIL] {aid}（新建实例 HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; continue
         newdep = json.loads(b)["id"]
-        for step, body in (("key-binding", {}), ("apply", {"start_offline": True, "request_key": rk + "-apply"}),
-                           ("online", {"request_key": rk + "-online"})):
+        ok = False
+        for step, body in (("key-binding", {}), ("apply", {"start_offline": True, "request_key": rk + "-apply"})):
             status, b = call2("POST", f"/deployments/{newdep}/{step}", body)
             if status // 100 != 2:
                 print(f"  [FAIL] {aid}（{step} HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; break
         else:
-            print(f"  [OK] {aid} → release {rel} → 新实例 {newdep} 已部署上线")
-            bound += 1
+            # apply 异步物化：轮询等 applied_release 就绪再 online（12-11 实证：
+            # 立即 online 撞「no applied release」409，晚于物化窗口则稳）
+            import time
+            for _ in range(24):  # 最多 120s
+                status, b = call2("GET", f"/deployments/{newdep}")
+                dep = json.loads(b)
+                if (dep.get("appliedReleaseNumber") == rel
+                        and dep.get("operationState") == "stable"):
+                    ok = True; break
+                time.sleep(5)
+            if not ok:
+                print(f"  [FAIL] {aid}（apply 物化 120s 未完成，deployment {newdep} 留待 retry）"); failed += 1
+            else:
+                status, b = call2("POST", f"/deployments/{newdep}/online", {"request_key": rk + "-online"})
+                if status // 100 != 2:
+                    print(f"  [FAIL] {aid}（online HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1
+                else:
+                    print(f"  [OK] {aid} → release {rel} → 新实例 {newdep} 已部署上线")
+                    bound += 1
     except Exception as exc:
         print(f"  [FAIL] {aid}（异常: {exc}）"); failed += 1
 
