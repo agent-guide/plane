@@ -61,6 +61,18 @@ export function ApprovalAnswerArea({
   // 驳回/终止必填理由；通过（非 terminal）不强制。
   const optionDisabled = (value: string, terminal?: boolean) => answering !== "" || (!!terminal && !hasReason);
 
+  // 人工确认节点的默认动作：后端只存 ASCII 语义值（Approve/Reject——库字符集
+  // 不接受中文），用户文案由前端按 value 用 i18n 映射。此前只有「仅选项」形态
+  // 做了映射，「自由文本 + 选项」形态把英文原样显示成按钮（12-10 实证）。
+  const isDefaultHumanAction = (option: { value: string }) =>
+    !!approval.humanNode && !approval.customOptions && (option.value === "approve" || option.value === "reject");
+  const optionLabel = (option: { value: string; label: string }) =>
+    isDefaultHumanAction(option)
+      ? option.value === "approve"
+        ? t("agent_teams_panel_approve")
+        : t("agent_teams_inbox_confirm_reject")
+      : option.label;
+
   const textArea = (submitOnEnter?: () => void) => (
     <TextArea
       value={textAnswer}
@@ -111,7 +123,7 @@ export function ApprovalAnswerArea({
                   attachmentIds ?? []
                 )
               }
-              label={option.label}
+              label={optionLabel(option)}
             />
           ))}
         </div>
@@ -157,15 +169,7 @@ export function ApprovalAnswerArea({
         {attachmentSlot}
         <div className="flex flex-wrap gap-2">
           {options.map((option) => {
-            const isDefaultHumanAction =
-              approval.humanNode &&
-              !approval.customOptions &&
-              (option.value === "approve" || option.value === "reject");
-            const label = isDefaultHumanAction
-              ? option.value === "approve"
-                ? t("agent_teams_panel_approve")
-                : t("agent_teams_inbox_confirm_reject")
-              : option.label;
+            const label = optionLabel(option);
             return (
               <Button
                 stretch="auto"
