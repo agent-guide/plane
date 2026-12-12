@@ -864,6 +864,117 @@ class TeamActiveTasksEndpoint(OrchestrationBaseView):
 
 
 
+class TeamMemberWorkloadEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
+    """团队概览「成员工作量」视图（agent-teams-ui-redesign 2026-12-12 §7.3/
+    visual-quality §7.5）：本团队绑定下各成员的在办/完成计数与最近活动——
+    替代团队页 Active work items 表格（工作项归项目维度，团队页归成员
+    维度，12-12 UI 改版定案）。
+
+    归因口径（数据实态：执行完成时 current_member 被摘牌置空，不能按
+    current_member 归因完成）：
+    - agent 成员：按流程定义的节点归属（节点 expertId → 团队内同
+      agent_definition_id 的成员）统计节点 success/进行中；
+    - 人类成员：按 BusinessApproval.answered_by 统计审批处理数；
+    - 列表覆盖团队全员（含零工作量成员，供「每人干了多少工作」完整
+      视图）；按总工作量降序。
+    """
+
+    def get(self, request, slug, team_id):
+        from .execution_context import frozen_definition
+        from .node_runtime import NodeRuntimeRecord
+        team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
+        if not team:
+            return Response({"error": "not found"}, status=404)
+        names = _agent_names_for(team)
+        visible = _visible_project_ids(request.user, slug)
+        team_bindings = ProjectTeamBinding.objects.filter(
+            team_id=team_id, status=ProjectTeamBinding.Status.ACTIVE)
+        executions = WorkItemExecution.objects.filter(binding__in=team_bindings)
+        if visible is not None:
+            executions = executions.filter(binding__project_id__in=visible)
+        exec_ids = list(executions.values_list("id", flat=True))
+
+        # 节点→成员归属：逐执行取冻结定义（同 workflow_version 复用缓存）
+        node_owner: dict = {}  # (execution_id, node_key) → member
+        def_cache: dict = {}
+        members_list = list(team.members.all())
+        for e in executions.select_related("binding__workflow_version"):
+            key = str(e.binding.workflow_version_id)
+            if key not in def_cache:
+                def_cache[key] = frozen_definition(e)
+            for nd in (def_cache[key].get("nodes") or []):
+                expert = str(nd.get("expertId") or "")
+                if not expert:
+                    continue
+                m = next((mm for mm in members_list
+                          if mm.kind == "agent" and mm.agent_definition_id == expert), None)
+                if m is not None:
+                    node_owner[(str(e.id), str(nd.get("key")))] = m
+
+        # 聚合：节点记录（agent 成员）+ 审批（人类成员）
+        agg: dict = {}
+
+        def entry_for(m):
+            return agg.setdefault(str(m.id), {
+                "member": m, "inProgress": 0, "completed": 0, "lastActiveAt": None,
+            })
+
+        def touch(entry, when):
+            if when is None:
+                return
+            if entry["lastActiveAt"] is None or when > entry["lastActiveAt"]:
+                entry["lastActiveAt"] = when
+
+        node_records = NodeRuntimeRecord.objects.filter(execution_id__in=exec_ids)
+        for n in node_records:
+            owner = node_owner.get((str(n.execution_id), n.node_key))
+            if owner is None:
+                continue
+            entry = entry_for(owner)
+            if n.status == "success":
+                entry["completed"] += 1
+            elif n.status in ("running", "retrying"):
+                entry["inProgress"] += 1
+            touch(entry, n.updated_at)
+
+        # 人类成员：审批处理（approved/rejected 且 answered_by=本人）
+        approvals = BusinessApproval.objects.filter(
+            execution_id__in=exec_ids,
+            result__in=[BusinessApproval.Result.APPROVED, BusinessApproval.Result.REJECTED],
+            answered_by__isnull=False,
+        ).select_related("answered_by")
+        human_by_user = {m.user_id: m for m in members_list
+                         if m.kind == "human" and m.user_id}
+        for a in approvals:
+            m = human_by_user.get(a.answered_by_id)
+            if m is None:
+                continue
+            entry = entry_for(m)
+            entry["completed"] += 1
+            touch(entry, a.answered_at)
+
+        items = []
+        for m in members_list:
+            entry = agg.get(str(m.id))
+            if m.kind == "human":
+                name = m.user.display_name if m.user else None
+            else:
+                name = names.get(m.agent_definition_id)
+            items.append({
+                "memberId": str(m.id),
+                "kind": m.kind,
+                "name": name,
+                "inProgress": entry["inProgress"] if entry else 0,
+                "completed": entry["completed"] if entry else 0,
+                "lastActiveAt": (entry["lastActiveAt"].isoformat()
+                                 if entry and entry["lastActiveAt"] else None),
+            })
+        items.sort(key=lambda x: (-(x["inProgress"] + x["completed"]),
+                                  x["name"] or ""))
+        return Response(items)
+
+
 class ProjectWorkflowsEndpoint(OrchestrationBaseView):
     project_roles = (PJ_GUEST, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def get(self, request, slug, project_id):
