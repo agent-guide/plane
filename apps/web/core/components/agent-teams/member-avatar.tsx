@@ -5,41 +5,42 @@
  *
  * Agent Teams extension — 成员头像（首字母标 + 类型点 overlay）。
  * 与项目成员列表形态一致（设计 2026-10-20 整改）。
+ *
+ * 身份色体系（visual-quality-upgrade-design.md §7.3，12-12 宪法修正案）：
+ * 人 = teamAccent 哈希身份色（Gmail/Slack initial 头像模式，复用既有
+ * TEAM_ACCENTS 色板）、agent = sage 青绿家族（品牌规则「sage 专标记
+ * 智能体在场」）；形状语义人圆/agent 方。
+ * 决策逻辑抽为纯函数 memberAvatarSpec（规则层单测约定，与
+ * agent-turn-trace 同款）；组件只做渲染。
  */
 import { useTranslation } from "@plane/i18n";
-import { teamAccent, teamInk } from "@/components/agent-teams/helper";
-/** 头像渲染所需的最小成员结构（结构化接口，避免消费方强转完整类型）。 */
-export type AvatarMember = {
-  kind: string;
-  role: string;
-  displayName?: string | null;
-  enabled?: boolean;
-};
+import { memberAvatarSpec, type AvatarMember, type AvatarSize } from "./avatar-identity";
 
-export function MemberAvatar({
-  member,
-  size = "md",
-}: {
-  member: AvatarMember;
-  /** md=24px（列表/菜单默认）、lg=32px（团队概览成员行） */
-  size?: "md" | "lg";
-}) {
+export type { AvatarMember, AvatarSize } from "./avatar-identity";
+
+/** 头像渲染所需的最小成员结构（结构化接口，避免消费方强转完整类型）。 */
+
+export interface AvatarSpec {
+  className: string;
+  style: Record<string, string>;
+  monogram: string;
+  isAgent: boolean;
+}
+
+/** 头像决策纯函数：身份色（人=teamAccent 哈希、agent=sage 家族）、形状
+ * 语义（人圆/agent 方）、尺寸阶梯（md=24/lg=32）、首字符 monogram。
+ * 无 React 依赖，规则层单测直接覆盖。 */
+
+export function MemberAvatar({ member, size = "md" }: { member: AvatarMember; size?: AvatarSize }) {
   const { t } = useTranslation();
-  const isAgent = member.kind === "agent";
-  // 身份色（visual-quality §7.3）：人 = teamAccent 哈希身份色（Gmail/Slack
-  // initial 头像模式，TEAM_ACCENTS 既有色板复用）；agent = sage 青绿家族
-  // （品牌规则「sage 专标记智能体在场」）。形状语义：人圆、agent 方。
-  const identity = teamAccent(member.displayName ?? member.role);
-  const sizeCls = size === "lg" ? "size-8 text-caption-sm-medium" : "size-7 text-caption-sm-medium";
+  const spec = memberAvatarSpec(member, size);
   return (
     <span
-      className={`flex ${sizeCls} flex-shrink-0 items-center justify-center ${
-        isAgent ? "bg-sage-100 text-sage-700 rounded-md" : "rounded-full text-white"
-      }`}
-      style={!isAgent ? { backgroundColor: identity } : undefined}
-      title={isAgent ? t("agent_teams_kind_agent") : t("agent_teams_kind_human")}
+      className={spec.className}
+      style={spec.style}
+      title={spec.isAgent ? t("agent_teams_kind_agent") : t("agent_teams_kind_human")}
     >
-      {(member.displayName ?? member.role).slice(0, 1).toUpperCase()}
+      {spec.monogram}
     </span>
   );
 }
