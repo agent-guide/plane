@@ -115,7 +115,12 @@ for a in agents:
         status, b = call2("PUT", f"/agents/{aid}",
                           {"expected_version": ver, "draft": draft})
         if status // 100 != 2:
-            print(f"  [FAIL] {aid}（改稿 HTTP {status}: {b.decode(errors='replace')[:200]}）"); failed += 1; continue
+            body = b.decode(errors="replace")
+            # 归档/退役员工（not editable）不需要绑工具——正确跳过，不算失败
+            #（2026-12-11 orch-v2 实证：6 个 archived 员工误报 FAIL）
+            if "not editable" in body:
+                print(f"  [SKIP] {aid}（已归档/退役，无需绑定）"); skipped += 1; continue
+            print(f"  [FAIL] {aid}（改稿 HTTP {status}: {body[:200]}）"); failed += 1; continue
         status, b = call2("GET", f"/agents/{aid}")
         ver2 = json.loads(b)["version"]
         status, b = call2("POST", f"/agents/{aid}/releases", {"expected_version": ver2})
