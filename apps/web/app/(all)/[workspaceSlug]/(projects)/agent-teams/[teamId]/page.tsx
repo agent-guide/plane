@@ -13,18 +13,15 @@ import { useCallback, useEffect, useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { useParams } from "react-router";
+import { Archive, Power, Settings } from "lucide-react";
 import { TeamStatusIcon } from "@/components/agent-teams/team-status";
+import { MemberAvatar } from "@/components/agent-teams/member-avatar";
 import { useTranslation } from "@plane/i18n";
-import { controlStateLabel } from "@/services/agent-teams/state-view";
 import { Button as PropelButton } from "@makeplane/propel/components/button";
 import { EmptyStateDetailed } from "@/plane-compat/empty-state";
 import { ContentWrapper, ERowVariant, Table } from "@/core/ui-compat";
 import type { TTableColumn } from "@/core/ui-compat";
-import { calculateTimeAgo } from "@plane/utils";
 // icons
-import { StateGroupIcon } from "@plane/blocks/icons";
-import type { TStateGroups as StateGroup } from "@plane/types";
-import { Archive, Power, Settings, User } from "lucide-react";
 // components
 import { EmptyRow, Section } from "@/components/agent-teams/section";
 import { TeamSettingsModal, AddMemberModal } from "@/components/agent-teams/team-manage-modals";
@@ -37,8 +34,8 @@ import {
   orchestrationService,
   type OrchestrationTeam,
   type OrchestrationTeamMember,
+  type OrchestrationTeamMemberWorkload,
   type OrchestrationTeamProject,
-  type OrchestrationActiveTask,
 } from "@/services/agent-teams/orchestration.service";
 import { classifyRuntimeFailure, type RuntimeFailureKind } from "@/services/agent-teams/runtime-errors";
 // hooks
@@ -100,7 +97,7 @@ const detailSkeleton = (
 type TTeamDetailData = {
   team: OrchestrationTeam;
   members: OrchestrationTeamMember[];
-  activeTasks: OrchestrationActiveTask[];
+  memberWorkload: OrchestrationTeamMemberWorkload[];
 };
 
 function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
@@ -155,12 +152,12 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
     setLoading(true);
     setFailure(null);
     try {
-      const [team, projectList, activeTasks] = await Promise.all([
+      const [team, projectList, memberWorkload] = await Promise.all([
         orchestrationService.getTeam(workspaceSlug, teamId),
         orchestrationService.listTeamProjects(workspaceSlug, teamId),
-        orchestrationService.listTeamActiveTasks(workspaceSlug, teamId),
+        orchestrationService.getTeamMemberWorkload(workspaceSlug, teamId),
       ]);
-      setData({ team, members: team.members ?? [], activeTasks });
+      setData({ team, members: team.members ?? [], memberWorkload });
       setProjects(projectList);
       setProjectTotal(projectList.length);
     } catch (error) {
@@ -177,73 +174,6 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
   const statusLabel = (key: string) => t(`agent_teams_status_${key}`);
 
   // 列表统一走 @plane/ui Table（与成员/流程子页同款：表头分隔线 + 左对齐表头）。
-  const taskColumns: TTableColumn<OrchestrationActiveTask>[] = [
-    {
-      key: "work_item",
-      content: t("agent_teams_column_work_item"),
-      tdRender: (task) => {
-        const cardHref =
-          task.externalProjectId && task.externalItemId && workspaceSlug
-            ? `/${workspaceSlug}/projects/${task.externalProjectId}/issues/${task.externalItemId}`
-            : null;
-        return cardHref ? (
-          <Link href={cardHref} className="block truncate text-primary hover:text-accent-primary hover:underline">
-            {task.taskName}
-          </Link>
-        ) : (
-          <span className="block truncate text-primary">{task.taskName}</span>
-        );
-      },
-    },
-    {
-      key: "status",
-      content: t("agent_teams_panel_status"),
-      tdRender: (task) =>
-        // 与工作项列表同源的状态徽章（名+色）；无状态视图回退控制态文本
-        task.stateName ? (
-          <span className="inline-flex items-center gap-1.5 text-caption-sm-medium text-secondary">
-            <StateGroupIcon
-              stateGroup={(task.stateGroup ?? "started") as StateGroup}
-              color={task.stateColor ?? undefined}
-              className="size-3.5 flex-shrink-0"
-            />
-            <span className="truncate">{task.stateName}</span>
-          </span>
-        ) : (
-          <span className="text-secondary">{controlStateLabel(task, t)}</span>
-        ),
-    },
-    {
-      key: "project",
-      content: t("agent_teams_column_project"),
-      tdRender: (task) =>
-        task.projectName ? (
-          <span className="block max-w-60 truncate text-secondary">{task.projectName}</span>
-        ) : (
-          <span className="text-tertiary">—</span>
-        ),
-    },
-    {
-      key: "member",
-      content: t("agent_teams_panel_member"),
-      tdRender: (task) =>
-        task.activeMemberName ? (
-          <span className="inline-flex items-center gap-1 text-secondary">
-            <User className="size-3 text-tertiary" aria-hidden />
-            {task.activeMemberName}
-          </span>
-        ) : (
-          <span className="text-tertiary">—</span>
-        ),
-    },
-    {
-      key: "updated",
-      content: t("agent_teams_column_updated"),
-      tdRender: (task) => (
-        <span className="text-tertiary">{task.updatedAt ? calculateTimeAgo(task.updatedAt) : "—"}</span>
-      ),
-    },
-  ];
 
   const projectColumns: TTableColumn<OrchestrationTeamProject>[] = [
     {
@@ -489,42 +419,48 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                     <a
                       href="#team-active-tasks"
                       className={`transition-colors hover:underline ${
-                        data.activeTasks.length > 0 ? "font-medium text-accent-primary" : ""
+                        data.memberWorkload.some((m) => m.inProgress > 0) ? "font-medium text-accent-primary" : ""
                       }`}
                     >
-                      {t("agent_teams_run_count", { count: data.activeTasks.length })}
+                      {t("agent_teams_run_count", {
+                        count: data.memberWorkload.reduce((sum, m) => sum + m.inProgress, 0),
+                      })}
                     </a>
                   </div>
-                  {/* Active work items — in-flight only; finished/failed history
-                      lives in the projects (retry/review on the card, §12.3 panel). */}
-                  <div id="team-active-tasks" className="scroll-mt-24" />
+                  {/* 成员工作量视图（agent-teams-ui-redesign 12-12 §7.3）：
+                      team 管人和 Agent、project 管事——在干的工作归项目概览，
+                      团队页呈现成员维度。数据：member-workload 聚合接口。 */}
                   <Section
-                    label={t("agent_teams_work_items_title")}
-                    count={data.activeTasks.length}
-                    description={t("agent_teams_work_items_description")}
+                    label={t("agent_teams_member_workload_title")}
+                    description={t("agent_teams_member_workload_description")}
                   >
-                    {data.activeTasks.length === 0 ? (
-                      <EmptyRow
-                        assetKey="work-item"
-                        label={t("agent_teams_empty_tasks")}
-                        description={t("agent_teams_empty_tasks_hint")}
-                      />
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <Table
-                          data={data.activeTasks}
-                          columns={taskColumns}
-                          keyExtractor={(task) => task.taskBindingId}
-                          tHeadClassName="border-b border-subtle"
-                          tHeadTrClassName="divide-x-0"
-                          thClassName="text-left font-medium text-placeholder"
-                          tBodyTrClassName="divide-x-0"
-                          tdClassName="py-3"
-                        />
-                      </div>
-                    )}
+                    <div className="divide-y divide-subtle">
+                      {data.memberWorkload.map((m) => (
+                        <div key={m.memberId} className="flex items-center gap-3 py-2.5">
+                          <MemberAvatar member={{ kind: m.kind, role: "", displayName: m.name }} size="lg" />
+                          <div className="min-w-0 flex-grow">
+                            <div className="truncate text-body-sm-medium">
+                              {m.name ?? t("agent_teams_member_fallback")}
+                            </div>
+                            <div className="text-caption-sm-regular text-tertiary">
+                              {m.kind === "agent" ? "AI" : t("agent_teams_member_kind_human")}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-4 text-body-sm-regular tabular-nums">
+                            <span className="text-ink-secondary">
+                              {t("agent_teams_member_workload_in_progress")}
+                              <span className="text-ink-primary ml-1 font-medium">{m.inProgress}</span>
+                            </span>
+                            <span className="text-ink-secondary">
+                              {t("agent_teams_member_workload_completed")}
+                              <span className="text-ink-primary ml-1 font-medium">{m.completed}</span>
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </Section>
-
+                  <div id="team-active-tasks" className="scroll-mt-24" />
                   {/* Projects — Plane-native load-more: pages append on scroll
                       (sentinel) or via the fallback row until total is reached. */}
                   <Section label={t("agent_teams_projects_title")} count={projectTotal}>

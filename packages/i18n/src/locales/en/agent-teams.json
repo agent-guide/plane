@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Needs your input",
   "agent_teams_decision_answered": "Replied to {name} for more input",
   "agent_teams_round_auto_retry": "Auto-retried {count} times",
-  "agent_teams_nav_queued": "Up next"
+  "agent_teams_nav_queued": "Up next",
+  "agent_teams_member_workload_title": "Member workload",
+  "agent_teams_member_workload_description": "How much each team member has been handling, by completed and in-progress work items.",
+  "agent_teams_member_workload_in_progress": "In progress",
+  "agent_teams_member_workload_completed": "Completed",
+  "agent_teams_member_workload_last_active": "Last active",
+  "agent_teams_member_menu": "Members"
 }

@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Cần bạn bổ sung",
   "agent_teams_decision_answered": "Đã trả lời yêu cầu của {name}",
   "agent_teams_round_auto_retry": "Tự động thử lại {count} lần",
-  "agent_teams_nav_queued": "Sắp tới"
+  "agent_teams_nav_queued": "Sắp tới",
+  "agent_teams_member_workload_title": "Khối lượng công việc của thành viên",
+  "agent_teams_member_workload_description": "Mỗi thành viên nhóm đã xử lý gì, theo mục đã hoàn thành và đang thực hiện.",
+  "agent_teams_member_workload_in_progress": "Đang thực hiện",
+  "agent_teams_member_workload_completed": "Hoàn thành",
+  "agent_teams_member_workload_last_active": "Hoạt động gần nhất",
+  "agent_teams_member_menu": "Thành viên"
 }

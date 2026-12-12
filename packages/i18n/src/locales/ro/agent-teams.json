@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Se necesită contribuția dvs.",
   "agent_teams_decision_answered": "A răspuns cererii lui {name}",
   "agent_teams_round_auto_retry": "Reîncercat automat de {count} ori",
-  "agent_teams_nav_queued": "Urmează"
+  "agent_teams_nav_queued": "Urmează",
+  "agent_teams_member_workload_title": "Sarcina membrilor",
+  "agent_teams_member_workload_description": "Ce a gestionat fiecare membru al echipei, după elemente finalizate și în curs.",
+  "agent_teams_member_workload_in_progress": "În curs",
+  "agent_teams_member_workload_completed": "Finalizate",
+  "agent_teams_member_workload_last_active": "Ultima activitate",
+  "agent_teams_member_menu": "Membri"
 }

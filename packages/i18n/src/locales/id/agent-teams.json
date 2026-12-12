@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Perlu masukan Anda",
   "agent_teams_decision_answered": "Menjawab permintaan {name}",
   "agent_teams_round_auto_retry": "Otomatis dicoba ulang {count} kali",
-  "agent_teams_nav_queued": "Berikutnya"
+  "agent_teams_nav_queued": "Berikutnya",
+  "agent_teams_member_workload_title": "Beban kerja anggota",
+  "agent_teams_member_workload_description": "Apa yang telah ditangani setiap anggota tim, berdasarkan item yang selesai dan sedang berjalan.",
+  "agent_teams_member_workload_in_progress": "Sedang berjalan",
+  "agent_teams_member_workload_completed": "Selesai",
+  "agent_teams_member_workload_last_active": "Aktivitas terakhir",
+  "agent_teams_member_menu": "Anggota"
 }

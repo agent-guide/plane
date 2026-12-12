@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "საჭიროა თქვენი შეტანა",
   "agent_teams_decision_answered": "უპასუხა {name}-ის მოთხოვნას",
   "agent_teams_round_auto_retry": "ავტომატურად გამეორდა {count}-ჯერ",
-  "agent_teams_nav_queued": "შემდეგი"
+  "agent_teams_nav_queued": "შემდეგი",
+  "agent_teams_member_workload_title": "წევრების დატვირთვა",
+  "agent_teams_member_workload_description": "რა შეასრულა გუნდის თითოეულმა წევრმა, დასრულებული და მიმდინარე დავალებების მიხედვით.",
+  "agent_teams_member_workload_in_progress": "მიმდინარე",
+  "agent_teams_member_workload_completed": "დასრულებული",
+  "agent_teams_member_workload_last_active": "ბოლო აქტივობა",
+  "agent_teams_member_menu": "წევრები"
 }

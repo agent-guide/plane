@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Требуется ваш ввод",
   "agent_teams_decision_answered": "Ответил(а) на запрос {name}",
   "agent_teams_round_auto_retry": "Автоповтор ×{count}",
-  "agent_teams_nav_queued": "Далее"
+  "agent_teams_nav_queued": "Далее",
+  "agent_teams_member_workload_title": "Загрузка участников",
+  "agent_teams_member_workload_description": "Что обработал каждый участник команды: по завершённым и текущим задачам.",
+  "agent_teams_member_workload_in_progress": "В работе",
+  "agent_teams_member_workload_completed": "Завершено",
+  "agent_teams_member_workload_last_active": "Последняя активность",
+  "agent_teams_member_menu": "Участники"
 }

@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Precisa da sua entrada",
   "agent_teams_decision_answered": "Respondeu ao pedido de {name}",
   "agent_teams_round_auto_retry": "Repetido automaticamente {count}×",
-  "agent_teams_nav_queued": "A seguir"
+  "agent_teams_nav_queued": "A seguir",
+  "agent_teams_member_workload_title": "Carga de trabalho dos membros",
+  "agent_teams_member_workload_description": "O que cada membro da equipe vem tratando, por itens concluídos e em andamento.",
+  "agent_teams_member_workload_in_progress": "Em andamento",
+  "agent_teams_member_workload_completed": "Concluídos",
+  "agent_teams_member_workload_last_active": "Última atividade",
+  "agent_teams_member_menu": "Membros"
 }

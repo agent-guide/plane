@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "需要你补充",
   "agent_teams_decision_answered": "答复了 {name} 的补充请求",
   "agent_teams_round_auto_retry": "系统自动重试了 {count} 次",
-  "agent_teams_nav_queued": "待开始"
+  "agent_teams_nav_queued": "待开始",
+  "agent_teams_member_workload_title": "成员工作量",
+  "agent_teams_member_workload_description": "团队成员各自承担的工作：按已完成与进行中工作项统计。",
+  "agent_teams_member_workload_in_progress": "进行中",
+  "agent_teams_member_workload_completed": "已完成",
+  "agent_teams_member_workload_last_active": "最近活动",
+  "agent_teams_member_menu": "成员"
 }

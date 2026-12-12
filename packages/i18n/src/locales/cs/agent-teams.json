@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Je potřen váš vstup",
   "agent_teams_decision_answered": "Odpovězeno na žádost {name}",
   "agent_teams_round_auto_retry": "Automaticky ×{count}",
-  "agent_teams_nav_queued": "Další"
+  "agent_teams_nav_queued": "Další",
+  "agent_teams_member_workload_title": "Výkon členů",
+  "agent_teams_member_workload_description": "Co zpracoval každý člen týmu, podle dokončených a probíhajících úkolů.",
+  "agent_teams_member_workload_in_progress": "V řešení",
+  "agent_teams_member_workload_completed": "Dokončeno",
+  "agent_teams_member_workload_last_active": "Poslední aktivita",
+  "agent_teams_member_menu": "Členové"
 }

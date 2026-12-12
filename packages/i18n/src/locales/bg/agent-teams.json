@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Необходимо е ваше въвеждане",
   "agent_teams_decision_answered": "Отговори на заявката на {name}",
   "agent_teams_round_auto_retry": "Автоматично повторено {count} пъти",
-  "agent_teams_nav_queued": "Предстои"
+  "agent_teams_nav_queued": "Предстои",
+  "agent_teams_member_workload_title": "Натоварване на членовете",
+  "agent_teams_member_workload_description": "Какво е обработил всеки член на екипа, по завършени и текущи задачи.",
+  "agent_teams_member_workload_in_progress": "В ход",
+  "agent_teams_member_workload_completed": "Завършени",
+  "agent_teams_member_workload_last_active": "Последна активност",
+  "agent_teams_member_menu": "Членове"
 }

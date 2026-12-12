@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "입력이 필요합니다",
   "agent_teams_decision_answered": "{name}의 요청에 답했습니다",
   "agent_teams_round_auto_retry": "시스템이 자동으로 {count}회 재시도했습니다",
-  "agent_teams_nav_queued": "시작 대기"
+  "agent_teams_nav_queued": "시작 대기",
+  "agent_teams_member_workload_title": "멤버 작업량",
+  "agent_teams_member_workload_description": "팀원 각자가 처리한 업무: 완료 및 진행 중 워크아이템 기준.",
+  "agent_teams_member_workload_in_progress": "진행 중",
+  "agent_teams_member_workload_completed": "완료",
+  "agent_teams_member_workload_last_active": "최근 활동",
+  "agent_teams_member_menu": "멤버"
 }

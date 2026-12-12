@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Jouw invoer is nodig",
   "agent_teams_decision_answered": "Gereageerd op het verzoek van {name}",
   "agent_teams_round_auto_retry": "Automatisch {count}× opnieuw",
-  "agent_teams_nav_queued": "Volgende"
+  "agent_teams_nav_queued": "Volgende",
+  "agent_teams_member_workload_title": "Werklast van leden",
+  "agent_teams_member_workload_description": "Wat elk teamlid heeft behandeld, naar voltooide en lopende werkitems.",
+  "agent_teams_member_workload_in_progress": "In uitvoering",
+  "agent_teams_member_workload_completed": "Voltooid",
+  "agent_teams_member_workload_last_active": "Laatst actief",
+  "agent_teams_member_menu": "Leden"
 }

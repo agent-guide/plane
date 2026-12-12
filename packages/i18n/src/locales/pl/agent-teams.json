@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Wymaga Twojego wpisu",
   "agent_teams_decision_answered": "Odpowiedziano na prośbę {name}",
   "agent_teams_round_auto_retry": "Automatycznie ×{count}",
-  "agent_teams_nav_queued": "Następne"
+  "agent_teams_nav_queued": "Następne",
+  "agent_teams_member_workload_title": "Obciążenie członków",
+  "agent_teams_member_workload_description": "Co każdy członek zespołu realizował, według ukończonych i bieżących zadań.",
+  "agent_teams_member_workload_in_progress": "W toku",
+  "agent_teams_member_workload_completed": "Ukończone",
+  "agent_teams_member_workload_last_active": "Ostatnia aktywność",
+  "agent_teams_member_menu": "Członkowie"
 }

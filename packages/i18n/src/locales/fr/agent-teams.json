@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Votre contribution est nécessaire",
   "agent_teams_decision_answered": "Répondu à la demande de {name}",
   "agent_teams_round_auto_retry": "Réessayé automatiquement {count}×",
-  "agent_teams_nav_queued": "À venir"
+  "agent_teams_nav_queued": "À venir",
+  "agent_teams_member_workload_title": "Charge des membres",
+  "agent_teams_member_workload_description": "Ce que chaque membre de l'équipe a traité, par éléments terminés et en cours.",
+  "agent_teams_member_workload_in_progress": "En cours",
+  "agent_teams_member_workload_completed": "Terminés",
+  "agent_teams_member_workload_last_active": "Dernière activité",
+  "agent_teams_member_menu": "Membres"
 }

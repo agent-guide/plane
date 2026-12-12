@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "あなたの入力が必要です",
   "agent_teams_decision_answered": "{name} の依頼に回答しました",
   "agent_teams_round_auto_retry": "システムが自動で {count} 回再試行しました",
-  "agent_teams_nav_queued": "開始待ち"
+  "agent_teams_nav_queued": "開始待ち",
+  "agent_teams_member_workload_title": "メンバーの作業量",
+  "agent_teams_member_workload_description": "チームメンバーそれぞれの担当状況：完了済みと進行中のワークアイテムで集計。",
+  "agent_teams_member_workload_in_progress": "進行中",
+  "agent_teams_member_workload_completed": "完了",
+  "agent_teams_member_workload_last_active": "最終アクティビティ",
+  "agent_teams_member_menu": "メンバー"
 }

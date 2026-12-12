@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Girişiniz gerekli",
   "agent_teams_decision_answered": "{name} talebine yanıt verdi",
   "agent_teams_round_auto_retry": "Otomatik olarak {count} kez yeniden denendi",
-  "agent_teams_nav_queued": "Sırada"
+  "agent_teams_nav_queued": "Sırada",
+  "agent_teams_member_workload_title": "Üye iş yükü",
+  "agent_teams_member_workload_description": "Her ekip üyesinin üstlendiği işler: tamamlanan ve sürmekte olan kalemler bazında.",
+  "agent_teams_member_workload_in_progress": "Devam eden",
+  "agent_teams_member_workload_completed": "Tamamlanan",
+  "agent_teams_member_workload_last_active": "Son etkinlik",
+  "agent_teams_member_menu": "Üyeler"
 }

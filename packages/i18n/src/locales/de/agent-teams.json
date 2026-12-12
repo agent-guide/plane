@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Deine Eingabe wird benötigt",
   "agent_teams_decision_answered": "Auf die Anfrage von {name} geantwortet",
   "agent_teams_round_auto_retry": "Automatisch {count}× wiederholt",
-  "agent_teams_nav_queued": "Als Nächstes"
+  "agent_teams_nav_queued": "Als Nächstes",
+  "agent_teams_member_workload_title": "Mitglieder-Auslastung",
+  "agent_teams_member_workload_description": "Was jedes Teammitglied übernommen hat, nach abgeschlossenen und laufenden Arbeiten.",
+  "agent_teams_member_workload_in_progress": "In Bearbeitung",
+  "agent_teams_member_workload_completed": "Abgeschlossen",
+  "agent_teams_member_workload_last_active": "Zuletzt aktiv",
+  "agent_teams_member_menu": "Mitglieder"
 }

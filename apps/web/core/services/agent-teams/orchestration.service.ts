@@ -88,6 +88,15 @@ export interface OrchestrationTeamProject {
 }
 
 /** 团队详情页「进行中工作项」——字段对齐旧 AgentTeamActiveTask 消费面。 */
+export interface OrchestrationTeamMemberWorkload {
+  memberId: string;
+  kind: string; // human | agent
+  name: string | null;
+  inProgress: number;
+  completed: number;
+  lastActiveAt: string | null;
+}
+
 export interface OrchestrationActiveTask {
   taskBindingId: string;
   issueId: string;
@@ -224,6 +233,13 @@ export async function listTeamActiveTasks(workspace: string, teamId: string): Pr
 }
 
 // ---------------------------------------------------------------- 成员域
+
+export async function getTeamMemberWorkload(
+  workspace: string,
+  teamId: string
+): Promise<OrchestrationTeamMemberWorkload[]> {
+  return request(`${WS(workspace)}/agent-teams/${teamId}/member-workload/`);
+}
 
 export async function listMembers(workspace: string, teamId: string): Promise<OrchestrationTeamMember[]> {
   return request(`${WS(workspace)}/agent-teams/${teamId}/members/`);
@@ -804,6 +820,7 @@ export const orchestrationService = {
   getTeamQuota,
   listTeamProjects,
   listTeamActiveTasks,
+  getTeamMemberWorkload,
   listMembers,
   listAgentCatalog,
   addMember,

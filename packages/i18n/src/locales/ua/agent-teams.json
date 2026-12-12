@@ -611,5 +611,11 @@
   "agent_teams_ask_label": "Потрібне ваше введення",
   "agent_teams_decision_answered": "Відповів(ла) на запит {name}",
   "agent_teams_round_auto_retry": "Автоповтор ×{count}",
-  "agent_teams_nav_queued": "Далі"
+  "agent_teams_nav_queued": "Далі",
+  "agent_teams_member_workload_title": "Завантаження учасників",
+  "agent_teams_member_workload_description": "Що опрацював кожен учасник команди: за завершеними та поточними завданнями.",
+  "agent_teams_member_workload_in_progress": "В роботі",
+  "agent_teams_member_workload_completed": "Завершені",
+  "agent_teams_member_workload_last_active": "Остання активність",
+  "agent_teams_member_menu": "Учасники"
 }
