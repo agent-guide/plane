@@ -7,6 +7,7 @@
 import { isEmpty } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
+import { useLocation } from "react-router";
 // plane helpers
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -14,6 +15,7 @@ import { useTranslation } from "@plane/i18n";
 import { SidebarWrapper } from "@/components/sidebar/sidebar-wrapper";
 import { SidebarAgentTeamsList } from "@/components/workspace/sidebar/agent-teams-list";
 import { SidebarFavoritesMenu } from "@/components/workspace/sidebar/favorites/favorites-menu";
+import { ChatHistorySidebar } from "@/components/agent-teams/chat/history-sidebar";
 import { SidebarProjectsList } from "@/components/workspace/sidebar/projects-list";
 import { SidebarQuickActions } from "@/components/workspace/sidebar/quick-actions";
 import { SidebarMenuItems } from "@/components/workspace/sidebar/sidebar-menu-items";
@@ -27,6 +29,8 @@ export const AppSidebar = observer(function AppSidebar() {
   const { t } = useTranslation();
   // derived values
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
+  const location = useLocation();
+  const pathname = location.pathname;
   /* 第二栏视图：轨道主菜单「项目 / 团队」切换（路由跟随在轨道层统一驱动） */
   const sidebarView = useSidebarView();
   // store hooks
@@ -44,6 +48,17 @@ export const AppSidebar = observer(function AppSidebar() {
   );
 
   const isFavoriteEmpty = isEmpty(groupedFavorites);
+
+  /* 会话页（/agent-teams/chat）：主侧栏直接呈现第一竖栏聊天历史
+    （redesign 12-13 终态）——项目结构退出，团队列表也不重复；
+     选中态经 ?agent= 与会话页共享。 */
+  if (pathname?.startsWith(`/${workspaceSlug}/agent-teams/chat`)) {
+    return (
+      <SidebarWrapper title={t("agent_teams_chat_col_agents")}>
+        <ChatHistorySidebar workspaceSlug={workspaceSlug ?? ""} />
+      </SidebarWrapper>
+    );
+  }
 
   /* 团队视图：只渲染团队列表（组头即团队列表页入口）；项目视图保持原有
      「工作区菜单 + 收藏 + 项目列表」，团队组不再混排（已上提轨道主菜单）。 */

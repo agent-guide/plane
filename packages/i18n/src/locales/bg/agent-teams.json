@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Умения и инструменти",
   "agent_teams_profile_empty_caps": "За този член не са конфигурирани умения или инструменти.",
   "agent_teams_profile_tech": "Технически детайли",
-  "agent_teams_sidebar_no_members": "Все още няма членове"
+  "agent_teams_sidebar_no_members": "Все още няма членове",
+  "agent_teams_chat_col_agents": "Дигитални служители",
+  "agent_teams_chat_empty_history": "Още няма разговори — започнете първото сътрудничество от страница на екип.",
+  "agent_teams_chat_pick_agent": "Изберете дигитален служител отляво или започнете нов разговор."
 }

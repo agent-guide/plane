@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Keahlian & alat",
   "agent_teams_profile_empty_caps": "Anggota ini belum memiliki keahlian atau alat yang dikonfigurasi.",
   "agent_teams_profile_tech": "Detail teknis",
-  "agent_teams_sidebar_no_members": "Belum ada anggota"
+  "agent_teams_sidebar_no_members": "Belum ada anggota",
+  "agent_teams_chat_col_agents": "Karyawan digital",
+  "agent_teams_chat_empty_history": "Belum ada percakapan — mulai kolaborasi pertama dari halaman tim.",
+  "agent_teams_chat_pick_agent": "Pilih karyawan digital di kiri, atau mulai percakapan baru."
 }

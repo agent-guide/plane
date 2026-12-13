@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Habilidades y herramientas",
   "agent_teams_profile_empty_caps": "Este miembro no tiene habilidades ni herramientas configuradas.",
   "agent_teams_profile_tech": "Detalles técnicos",
-  "agent_teams_sidebar_no_members": "Aún sin miembros"
+  "agent_teams_sidebar_no_members": "Aún sin miembros",
+  "agent_teams_chat_col_agents": "Empleados digitales",
+  "agent_teams_chat_empty_history": "Aún no hay conversaciones: inicia tu primera colaboración desde una página de equipo.",
+  "agent_teams_chat_pick_agent": "Elige un empleado digital a la izquierda o inicia una nueva conversación."
 }

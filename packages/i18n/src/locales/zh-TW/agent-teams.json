@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "能力與工具",
   "agent_teams_profile_empty_caps": "該成員還沒有配置能力與工具。",
   "agent_teams_profile_tech": "技術資訊",
-  "agent_teams_sidebar_no_members": "暫無成員"
+  "agent_teams_sidebar_no_members": "暫無成員",
+  "agent_teams_chat_col_agents": "數位員工",
+  "agent_teams_chat_empty_history": "還沒有對話——在團隊頁向數位員工發起第一次協作。",
+  "agent_teams_chat_pick_agent": "從左側選擇一位數位員工，或發起新會話。"
 }

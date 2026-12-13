@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "スキルとツール",
   "agent_teams_profile_empty_caps": "このメンバーにはスキル・ツールが設定されていません。",
   "agent_teams_profile_tech": "技術情報",
-  "agent_teams_sidebar_no_members": "メンバーはまだいません"
+  "agent_teams_sidebar_no_members": "メンバーはまだいません",
+  "agent_teams_chat_col_agents": "デジタル社員",
+  "agent_teams_chat_empty_history": "まだ会話はありません。チームページから最初の協力を始めましょう。",
+  "agent_teams_chat_pick_agent": "左からデジタル社員を選ぶか、新しい会話を開始してください。"
 }

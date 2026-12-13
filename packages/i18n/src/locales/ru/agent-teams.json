@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Навыки и инструменты",
   "agent_teams_profile_empty_caps": "Для этого участника не настроены навыки или инструменты.",
   "agent_teams_profile_tech": "Технические детали",
-  "agent_teams_sidebar_no_members": "Пока нет участников"
+  "agent_teams_sidebar_no_members": "Пока нет участников",
+  "agent_teams_chat_col_agents": "Цифровые сотрудники",
+  "agent_teams_chat_empty_history": "Диалогов пока нет — начните первое сотрудничество со страницы команды.",
+  "agent_teams_chat_pick_agent": "Выберите цифрового сотрудника слева или начните новый диалог."
 }

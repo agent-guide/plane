@@ -71,7 +71,9 @@ export function useSidebarViewRouteSync(workspaceSlug: string | undefined, pathn
     if (!workspaceSlug || !pathname) return;
     const teamsBase = `/${workspaceSlug}/agent-teams/`;
     const projectsBase = `/${workspaceSlug}/projects/`;
-    if (pathname.startsWith(teamsBase) && !pathname.includes("/chat/")) {
+    // /agent-teams/chat/ 同样切团队视图（12-13 §7.2「侧栏去项目结构」）：
+    // 聊天主战场只挂团队结构，项目列表不再混入。
+    if (pathname.startsWith(teamsBase)) {
       setSidebarView("teams");
     } else if (pathname.startsWith(projectsBase)) {
       setSidebarView("projects");

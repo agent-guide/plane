@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Skills & tools",
   "agent_teams_profile_empty_caps": "No skills or tools configured for this member.",
   "agent_teams_profile_tech": "Technical details",
-  "agent_teams_sidebar_no_members": "No members yet"
+  "agent_teams_sidebar_no_members": "No members yet",
+  "agent_teams_chat_col_agents": "Digital employees",
+  "agent_teams_chat_empty_history": "No conversations yet — start your first collaboration from a team page.",
+  "agent_teams_chat_pick_agent": "Pick a digital employee on the left, or start a new conversation."
 }

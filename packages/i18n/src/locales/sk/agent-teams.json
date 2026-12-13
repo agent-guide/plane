@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Zručnosti a nástroje",
   "agent_teams_profile_empty_caps": "Tento člen nemá nakonfigurované žiadne zručnosti ani nástroje.",
   "agent_teams_profile_tech": "Technické detaily",
-  "agent_teams_sidebar_no_members": "Zatiaľ bez členov"
+  "agent_teams_sidebar_no_members": "Zatiaľ bez členov",
+  "agent_teams_chat_col_agents": "Digitálni zamestnanci",
+  "agent_teams_chat_empty_history": "Zatiaľ žiadne konverzácie — zahajte prvú spoluprácu zo stránky tímu.",
+  "agent_teams_chat_pick_agent": "Vľavo vyberte digitálneho zamestnanca alebo začnite novú konverzáciu."
 }

@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Fähigkeiten & Tools",
   "agent_teams_profile_empty_caps": "Für dieses Mitglied sind keine Fähigkeiten oder Tools konfiguriert.",
   "agent_teams_profile_tech": "Technische Details",
-  "agent_teams_sidebar_no_members": "Noch keine Mitglieder"
+  "agent_teams_sidebar_no_members": "Noch keine Mitglieder",
+  "agent_teams_chat_col_agents": "Digitale Mitarbeiter",
+  "agent_teams_chat_empty_history": "Noch keine Unterhaltungen — starte die erste Kollaboration von einer Teamseite.",
+  "agent_teams_chat_pick_agent": "Wähle links einen digitalen Mitarbeiter oder starte eine neue Unterhaltung."
 }

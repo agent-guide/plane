@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Yetenekler ve araçlar",
   "agent_teams_profile_empty_caps": "Bu üye için yetenek veya araç yapılandırılmamış.",
   "agent_teams_profile_tech": "Teknik detaylar",
-  "agent_teams_sidebar_no_members": "Henüz üye yok"
+  "agent_teams_sidebar_no_members": "Henüz üye yok",
+  "agent_teams_chat_col_agents": "Dijital çalışanlar",
+  "agent_teams_chat_empty_history": "Henüz konuşma yok — ilk işbirliğini ekip sayfasından başlat.",
+  "agent_teams_chat_pick_agent": "Soldan bir dijital çalışan seç veya yeni bir konuşma başlat."
 }

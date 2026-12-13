@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Competențe și instrumente",
   "agent_teams_profile_empty_caps": "Acest membru nu are competențe sau instrumente configurate.",
   "agent_teams_profile_tech": "Detalii tehnice",
-  "agent_teams_sidebar_no_members": "Încă fără membri"
+  "agent_teams_sidebar_no_members": "Încă fără membri",
+  "agent_teams_chat_col_agents": "Angajați digitali",
+  "agent_teams_chat_empty_history": "Încă fără conversații — pornește prima colaborare din pagina unei echipe.",
+  "agent_teams_chat_pick_agent": "Alege un angajat digital din stânga sau pornește o conversație nouă."
 }

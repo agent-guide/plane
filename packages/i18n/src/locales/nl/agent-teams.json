@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Vaardigheden & tools",
   "agent_teams_profile_empty_caps": "Voor dit lid zijn geen vaardigheden of tools geconfigureerd.",
   "agent_teams_profile_tech": "Technische details",
-  "agent_teams_sidebar_no_members": "Nog geen leden"
+  "agent_teams_sidebar_no_members": "Nog geen leden",
+  "agent_teams_chat_col_agents": "Digitale medewerkers",
+  "agent_teams_chat_empty_history": "Nog geen gesprekken — start de eerste samenwerking vanaf een teampagina.",
+  "agent_teams_chat_pick_agent": "Kies links een digitale medewerker of start een nieuw gesprek."
 }

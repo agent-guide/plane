@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Kỹ năng & công cụ",
   "agent_teams_profile_empty_caps": "Thành viên này chưa có kỹ năng hoặc công cụ nào được cấu hình.",
   "agent_teams_profile_tech": "Chi tiết kỹ thuật",
-  "agent_teams_sidebar_no_members": "Chưa có thành viên"
+  "agent_teams_sidebar_no_members": "Chưa có thành viên",
+  "agent_teams_chat_col_agents": "Nhân viên số",
+  "agent_teams_chat_empty_history": "Chưa có hội thoại — bắt đầu lần cộng tác đầu tiên từ trang nhóm.",
+  "agent_teams_chat_pick_agent": "Chọn một nhân viên số bên trái hoặc bắt đầu hội thoại mới."
 }

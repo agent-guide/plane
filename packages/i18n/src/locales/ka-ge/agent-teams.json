@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "უნარები და ინსტრუმენტები",
   "agent_teams_profile_empty_caps": "ამ წევრისთვის უნარები ან ინსტრუმენტები კონფიგურირებული არ არის.",
   "agent_teams_profile_tech": "ტექნიკური დეტალები",
-  "agent_teams_sidebar_no_members": "წევრები ჯერ არ არის"
+  "agent_teams_sidebar_no_members": "წევრები ჯერ არ არის",
+  "agent_teams_chat_col_agents": "ციფრული თანამშრომლები",
+  "agent_teams_chat_empty_history": "დიალოგები ჯერ არ არის — პირველი თანამშრომლობა გუნდის გვერდიდან დაიწყეთ.",
+  "agent_teams_chat_pick_agent": "აირჩიეთ ციფრული თანამშრომელი მარცხნივ ან დაიწყეთ ახალი დიალოგი."
 }

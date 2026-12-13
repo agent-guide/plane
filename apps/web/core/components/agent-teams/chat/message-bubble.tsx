@@ -205,7 +205,7 @@ export function StreamingBubble({
         <div className="flex items-center gap-1 py-1" aria-label={t("agent_teams_chat_typing")}>
           {[0, 1, 2].map((i) => (
             <span
-              key={i}
+              key={`typing-dot-${i}`}
               className="size-1.5 animate-bounce rounded-full"
               style={{
                 background: "var(--text-color-tertiary)",

@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "Compétences & outils",
   "agent_teams_profile_empty_caps": "Aucune compétence ni outil configuré pour ce membre.",
   "agent_teams_profile_tech": "Détails techniques",
-  "agent_teams_sidebar_no_members": "Aucun membre pour l'instant"
+  "agent_teams_sidebar_no_members": "Aucun membre pour l'instant",
+  "agent_teams_chat_col_agents": "Employés numériques",
+  "agent_teams_chat_empty_history": "Pas encore de conversation — lancez votre première collaboration depuis une page d'équipe.",
+  "agent_teams_chat_pick_agent": "Choisissez un employé numérique à gauche ou démarrez une conversation."
 }

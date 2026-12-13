@@ -639,5 +639,8 @@
   "agent_teams_profile_caps_tools": "스킬 & 도구",
   "agent_teams_profile_empty_caps": "이 구성원에게 구성된 스킬/도구가 없습니다.",
   "agent_teams_profile_tech": "기술 정보",
-  "agent_teams_sidebar_no_members": "멤버가 없습니다"
+  "agent_teams_sidebar_no_members": "멤버가 없습니다",
+  "agent_teams_chat_col_agents": "디지털 직원",
+  "agent_teams_chat_empty_history": "아직 대화가 없습니다. 팀 페이지에서 첫 협업을 시작하세요.",
+  "agent_teams_chat_pick_agent": "왼쪽에서 디지털 직원을 선택하거나 새 대화를 시작하세요."
 }
