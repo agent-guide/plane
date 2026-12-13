@@ -27,17 +27,22 @@ export function Section({
   children: React.ReactNode;
 }) {
   return (
-    // 区块头提层级（2026-10-22 重排）：15px 半粗标题（无图标，Plane 原生
-    // 区块头惯例）+ 计数 chip + 13px 三级说明，与下方内容 gap-4——区块间
-    // 的分隔靠标题体量与页级 40px 节奏，不给表格套卡片。
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="text-[15px] leading-6 font-semibold text-primary">{label}</span>
-        {count !== undefined && (
-          <span className="rounded-full bg-layer-2 px-2 py-0.5 text-[12px] leading-4 text-secondary">{count}</span>
-        )}
-        {description && <span className="text-[13px] leading-5 text-tertiary">{description}</span>}
-        {action ? <span className="ml-auto self-center">{action}</span> : null}
+    // 区块头（12-12 统一规格）：15px 半粗标题 + 描边计数 chip 同行；
+    // 说明独立成行（13px 三级灰）——标题行保持干净，不与说明内联挤压
+    //（Notion 式区块头）。全站 chip 唯一规格 = 淡底 + 发丝线描边
+    //（与 header 状态 chip / 成员页 role chip 同构）。
+    <section className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="text-[15px] leading-6 font-semibold text-primary">{label}</span>
+          {count !== undefined && (
+            <span className="rounded-full border border-[rgb(0_0_0_/_6%)] bg-[rgb(0_0_0_/_4%)] px-2 py-0.5 text-[12px] leading-4 font-medium text-secondary">
+              {count}
+            </span>
+          )}
+          {action ? <span className="ml-auto self-center">{action}</span> : null}
+        </div>
+        {description && <p className="m-0 text-[13px] leading-5 text-tertiary">{description}</p>}
       </div>
       {children}
     </section>

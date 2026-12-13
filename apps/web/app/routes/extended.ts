@@ -27,9 +27,10 @@ export const extendedRoutes: RouteConfigEntry[] = [
         route(":workspaceSlug/agent-teams/:teamId", "./(all)/[workspaceSlug]/(projects)/agent-teams/[teamId]/page.tsx"),
         // 团队子列表页（2026-10-22 侧边栏成员/流程子项落点）：与工作项
         // 列表同形态的整页视图；详情 :teamId 之上注册静态段。
+        // 成员简介页（12-12 §7.3 菜单化落点）：静态段 members 之下注册动态段。
         route(
-          ":workspaceSlug/agent-teams/:teamId/members",
-          "./(all)/[workspaceSlug]/(projects)/agent-teams/[teamId]/members/page.tsx"
+          ":workspaceSlug/agent-teams/:teamId/members/:memberId",
+          "./(all)/[workspaceSlug]/(projects)/agent-teams/[teamId]/members/[memberId]/page.tsx"
         ),
 
         // Project Overview page (design §12.2, Linear-style): the project's

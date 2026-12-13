@@ -19,6 +19,7 @@ import { ComboboxField } from "@makeplane/propel/components/combobox-field";
 // 数据源切换（阶段 2′）：加成员候选改走编排域（agent=agwmngr 目录代理、
 // human=Plane 工作区成员），不再依赖 experts-backend 专家/租户目录
 import { orchestrationService } from "@/services/agent-teams/orchestration.service";
+import { memberKindLabelKey } from "@/components/agent-teams/avatar-identity";
 import { WorkspaceService } from "@/services/workspace.service";
 
 const workspaceService = new WorkspaceService();
@@ -199,14 +200,14 @@ export function AddMemberModal({
             onClick={() => setKind("agent")}
             className={`rounded px-3 py-1.5 ${kind === "agent" ? "shadow-sm bg-layer-1 font-medium text-primary" : "text-tertiary"}`}
           >
-            {t("agent_teams_member_kind_agent")}
+            {t(memberKindLabelKey("agent"))}
           </button>
           <button
             type="button"
             onClick={() => setKind("human")}
             className={`rounded px-3 py-1.5 ${kind === "human" ? "shadow-sm bg-layer-1 font-medium text-primary" : "text-tertiary"}`}
           >
-            {t("agent_teams_member_kind_human")}
+            {t(memberKindLabelKey("human"))}
           </button>
         </div>
         {errorKey ? <Banner placement="inline" variant="danger" role="alert" description={t(errorKey)} /> : null}

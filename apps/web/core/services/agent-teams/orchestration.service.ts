@@ -127,6 +127,31 @@ export interface OrchestrationTeamMember {
   updatedAt: string;
 }
 
+/** 成员简介（12-12 §7.3）：成员基础信息 + 所属团队；数字员工附 agwmngr
+ * 聚合（当前状态/工具清单摘要），聚合不可达时 agent 为 undefined。 */
+export interface OrchestrationMemberProfile extends OrchestrationTeamMember {
+  teams: Array<{ id: string; name: string; status: string }>;
+  user?: { email: string; displayName: string | null; joinedAt: string };
+  agent?: {
+    name: string;
+    description: string;
+    status: string;
+    tools: string[];
+    model: string | null;
+    runtimeType: string | null;
+    version: number | null;
+    releases: Array<{ number: number; createdAt: string }>;
+    deployment: {
+      state: string;
+      operationState: string | null;
+      appliedReleaseNumber: number | null;
+      updatedAt: string;
+    } | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+  };
+}
+
 /** 加成员候选：租户 agent 目录（draft.name，缺名回退 slug）。 */
 export interface OrchestrationAgentCatalogEntry {
   id: string;
@@ -243,6 +268,14 @@ export async function getTeamMemberWorkload(
 
 export async function listMembers(workspace: string, teamId: string): Promise<OrchestrationTeamMember[]> {
   return request(`${WS(workspace)}/agent-teams/${teamId}/members/`);
+}
+
+export async function getMemberProfile(
+  workspace: string,
+  teamId: string,
+  memberId: string
+): Promise<OrchestrationMemberProfile> {
+  return request(`${WS(workspace)}/agent-teams/${teamId}/members/${memberId}/`);
 }
 
 export async function addMember(
@@ -822,6 +855,7 @@ export const orchestrationService = {
   listTeamActiveTasks,
   getTeamMemberWorkload,
   listMembers,
+  getMemberProfile,
   listAgentCatalog,
   addMember,
   updateMember,
