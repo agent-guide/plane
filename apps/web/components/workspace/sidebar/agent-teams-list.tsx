@@ -13,17 +13,18 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
-import { UserIcon } from "lucide-react";
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
 import { ListItemLink } from "@makeplane/propel/elements/list";
+import { MemberAvatar } from "@/components/agent-teams/member-avatar";
 import { teamInk } from "@/components/agent-teams/helper";
-import {
-  SidebarSectionMenu,
-  type TSectionMenuRow,
-} from "@/components/sidebar/sidebar-section-menu";
+import { SidebarSectionMenu, type TSectionMenuRow } from "@/components/sidebar/sidebar-section-menu";
 import { agentTeamDetailPath, agentTeamsPath } from "@/components/agent-teams/helper";
 // 数据源切换（阶段 2′）：团队列表改走编排域同源 API
-import { orchestrationService, type OrchestrationTeam } from "@/services/agent-teams/orchestration.service";
+import {
+  orchestrationService,
+  type OrchestrationTeam,
+  type OrchestrationTeamMember,
+} from "@/services/agent-teams/orchestration.service";
 
 const STORAGE_KEY = "isAgentTeamsSidebarOpen";
 /** 侧栏直列上限（更多走列表页）。 */
@@ -66,6 +67,10 @@ export function SidebarAgentTeamsList({
   const [isOpen, setIsOpen] = useState(true);
   const [teams, setTeams] = useState<OrchestrationTeam[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // 侧栏成员菜单化（redesign 12-12 §五 终态）：所有可见团队直出通讯录，
+  // 点成员 → 团队域简介页。membersByTeam 按 teamId 缓存，load() 时失效
+  // 重拉（简介页启停/移除成员后侧栏同步）。
+  const [membersByTeam, setMembersByTeam] = useState<Record<string, OrchestrationTeamMember[]>>({});
 
   useEffect(() => {
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(STORAGE_KEY) : null;
@@ -91,6 +96,9 @@ export function SidebarAgentTeamsList({
       .then((items) => {
         setTeams(sortByStoredOrder(items, workspaceSlug));
         setLoaded(true);
+        // 团队列表刷新即失效通讯录缓存——简介页的启停/移除经由 load 链路
+        // 反映到侧栏（路由变化 effect 会重拉缺失的 team 条目）。
+        setMembersByTeam({});
         return null;
       })
       .catch(() => {
@@ -126,6 +134,31 @@ export function SidebarAgentTeamsList({
     load();
   }, [isOpen, showAll, load]);
 
+  const visible = showAll ? teams : teams.slice(0, SIDEBAR_TEAM_LIMIT);
+  const overflow = teams.length - visible.length;
+
+  // 通讯录数据（12-12 菜单化终态）：所有可见团队直出成员（侧栏上限 6 团队
+  // × 个位数成员，全量拉取可接受）；拉取失败该团队回退原「成员」链接。
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    visible.forEach((team) => {
+      if (membersByTeam[team.id]) return;
+      orchestrationService
+        .listMembers(workspaceSlug, team.id)
+        .then((items) => {
+          if (alive) setMembersByTeam((prev) => ({ ...prev, [team.id]: items }));
+          return null;
+        })
+        .catch(() => {
+          /* 静默：该团队无通讯录 */
+        });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, visible, workspaceSlug]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (showAll) load();
   }, [showAll, load]);
@@ -135,12 +168,8 @@ export function SidebarAgentTeamsList({
     window.localStorage.setItem(STORAGE_KEY, String(next));
   };
 
-  const visible = showAll ? teams : teams.slice(0, SIDEBAR_TEAM_LIMIT);
-  const overflow = teams.length - visible.length;
-
   const rows: TSectionMenuRow[] = visible.map((team) => {
     const href = agentTeamDetailPath(workspaceSlug, team.id);
-    const membersHref = `/${workspaceSlug}/agent-teams/${team.id}/members`;
     return {
       id: team.id,
       href,
@@ -148,28 +177,44 @@ export function SidebarAgentTeamsList({
       /* 标识与项目行同规（2026-11-30 统一）：16px 纯色 swatch，无字形；
          色取名字 hash 墨色（与团队横幅/概览徽章同源） */
       leading: (
-        <span
-          className="size-4 shrink-0 rounded-[5px]"
-          style={{ backgroundColor: teamInk(team.name) }}
-          aria-hidden
-        />
+        <span className="size-4 shrink-0 rounded-[5px]" style={{ backgroundColor: teamInk(team.name) }} aria-hidden />
       ),
-      isRouteActive: path === href,
-      highlight: path === href,
+      isRouteActive: path === href || path.startsWith(`${href}/`),
+      highlight: path === href || path.startsWith(`${href}/`),
       dragPreview: <p className="truncate text-secondary">{team.name}</p>,
-      /* 子项与项目子菜单同构：ListItem 行 + lucide 14px 图标 + 13px 文字 */
-      submenu: (
-        <ListItem density="compact">
-          <ListItemLink
-            href={membersHref}
-            render={<Link href={membersHref} />}
-            aria-current={path === membersHref ? "page" : undefined}
-          >
-            <UserIcon className="size-3.5 flex-shrink-0" aria-hidden />
-            <ListItemLabel>{t("agent_teams_members_title")}</ListItemLabel>
-          </ListItemLink>
-        </ListItem>
-      ),
+      /* 子菜单（redesign 12-12 §五 菜单化）：通讯录直出，点成员 → 团队域
+          简介页；空团队显示浅灰「暂无成员」。 */
+      submenu:
+        membersByTeam[team.id] !== undefined && membersByTeam[team.id].length === 0 ? (
+          // 空态小字提示：不占菜单行组件（避免继承行的墨色与行高），
+          // 直接用 SidebarSubmenu 容器内的小字浅提示。
+          <div className="px-2 py-1.5 text-11 text-placeholder">{t("agent_teams_sidebar_no_members")}</div>
+        ) : (membersByTeam[team.id]?.length ?? 0) > 0 ? (
+          <>
+            {/* 与 project-navigation 同构：一行一个 ListItem（12-12 用户指正
+                「挤在一个色块里」——多个行塞进同一 ListItem 会丢失行距） */}
+            {(membersByTeam[team.id] ?? []).map((member) => {
+              // §7.3：点成员 → 成员简介页（团队域内，human/agent 同规则）
+              const memberHref = `/${workspaceSlug}/agent-teams/${team.id}/members/${member.id}`;
+              const isCurrent = path === memberHref.replace(/\/+$/, "");
+              return (
+                <ListItem key={member.id} density="compact">
+                  <ListItemLink
+                    href={memberHref}
+                    render={<Link href={memberHref} />}
+                    aria-current={isCurrent ? "page" : undefined}
+                  >
+                    <MemberAvatar
+                      member={{ kind: member.kind, role: member.role, displayName: member.displayName }}
+                      size="sm"
+                    />
+                    <ListItemLabel>{member.displayName ?? member.role}</ListItemLabel>
+                  </ListItemLink>
+                </ListItem>
+              );
+            })}
+          </>
+        ) : undefined,
     };
   });
 
