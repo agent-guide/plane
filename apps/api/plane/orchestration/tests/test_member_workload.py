@@ -61,6 +61,13 @@ class MemberWorkloadTests(AgentAskTestBase):
         self.assertEqual(agent_entry["completed"], 1)
         self.assertEqual(agent_entry["inProgress"], 0)
 
+    def test_agent_name_fallback_chain(self):
+        """目录无该 agent 注册时 name 走兜底链：definition_id 尾段 → role，绝不返回空。"""
+        self._login()
+        items = {i["memberId"]: i for i in self._get_items()}
+        agent_entry = items[str(self.member_agent.id)]
+        self.assertTrue(agent_entry["name"], "agent name 兜底链不允许返回空/None")
+
     def test_agent_member_running_counted(self):
         """节点 running → 进行中计数（节点记录 (execution, node_key) 唯一，
         不能与 success 同 key 共存——分用例验证）。"""

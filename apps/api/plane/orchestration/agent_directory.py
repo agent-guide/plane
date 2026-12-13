@@ -67,10 +67,13 @@ def _latest_release_snapshot(base: str, token: str, tenant: str, definition_id: 
 
 
 def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict[str, str]:
-    """批量取 agent 显示名（definition id → 发布快照 name，缺名回退定义 ID）。
+    """批量取 agent 显示名（definition id → 最新发布快照 name，缺名回退定义 ID）。
 
-    12-10 方向 A：改走 /deployments + releases 快照，覆盖无凭证新实例
-    （consumer 只列有凭证部署，新实例取不到名）。未配置/不可达 → 空映射。
+    显示名是定义元数据，与部署生命周期无关——此前只从 active 部署的快照
+    取名（12-10 方向 A），部署一旦 partial_failure/offline 名字就消失，
+    界面退化成 id 尾段（12-12 本地栈实证：全部部署 partial_failure →
+    全员裸键名）。改为直接查 /agents/{id}/releases 快照，定义存在即可
+    解析。未配置/不可达 → 空映射（调用方走兜底链）。
     """
     ids = set(definition_ids)
     if not ids:
@@ -79,13 +82,8 @@ def resolve_agent_names(definition_ids, workspace_id: str | None = None) -> dict
     if cfg is None:
         return {}
     base, token, tenant = cfg
-    deployments = _deployments(base, token, tenant)
-    if deployments is None:
-        return {}
-    active = {d.get("definitionId") for d in deployments
-              if str(d.get("lifecycleState", "")).lower() == "active"}
     names: dict[str, str] = {}
-    for did in ids & active:
+    for did in ids:
         snap = _latest_release_snapshot(base, token, tenant, did) or {}
         if snap.get("name"):
             names[did] = snap["name"]
@@ -169,3 +167,93 @@ def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
             "description": snap.get("description") or "",
         })
     return catalog
+
+def agent_profile(definition_id: str, workspace_id: str | None = None) -> dict | None:
+    """数字员工简介聚合（成员简介页 12-12 §7.3）：显示名/描述 + 部署状态
+    （最新部署 lifecycleState）+ 工具清单摘要（发布快照 toolDefinitionIds
+    → 工具名）。任何一级失败返回 None（前端显示回退值），只读不抛。"""
+    cfg = _config(workspace_id)
+    if cfg is None:
+        return None
+    base, token, tenant = cfg
+    snap = _latest_release_snapshot(base, token, tenant, definition_id) or {}
+    tool_ids = (snap.get("resources") or {}).get("toolDefinitionIds") or []
+    model_id = (snap.get("resources") or {}).get("modelDefinitionId")
+    tools: list[str] = []
+    model_name = None
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/tools",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            items = json.loads(response.read() or b"{}").get("items") or []
+        by_id = {t.get("id"): (t.get("name") or t.get("slug") or t.get("id")) for t in items}
+        tools = [by_id.get(tid, tid) for tid in tool_ids]
+    except Exception as exc:
+        logger.debug("工具清单解析降级（agent=%s）: %s", definition_id, exc)
+    if model_id:
+        try:
+            req = urllib.request.Request(
+                f"{base}/api/platform/v1/tenants/{tenant}/models",
+                headers={"Authorization": f"Bearer {token}"})
+            with _opener.open(req, timeout=5) as response:
+                items = json.loads(response.read() or b"{}").get("items") or []
+            by_id = {m.get("id"): (m.get("name") or m.get("slug")) for m in items}
+            model_name = by_id.get(model_id, model_id)
+        except Exception as exc:
+            logger.debug("模型名解析降级（agent=%s）: %s", definition_id, exc)
+    status = None
+    deployment: dict | None = None
+    releases: list[dict] = []
+    deployments = _deployments(base, token, tenant)
+    if deployments:
+        mine = [d for d in deployments if d.get("definitionId") == definition_id]
+        if mine:
+            latest = max(mine, key=lambda d: str(d.get("updatedAt") or ""))
+            status = latest.get("lifecycleState")
+            deployment = {
+                "state": latest.get("lifecycleState"),
+                "operationState": latest.get("operationState"),
+                "appliedReleaseNumber": latest.get("appliedReleaseNumber"),
+                "updatedAt": latest.get("updatedAt"),
+            }
+    # 发布历史（number + 时间，倒序截前 5）
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/agents/{definition_id}/releases",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            items = json.loads(response.read() or b"{}").get("items") or []
+        releases = [
+            {"number": r.get("number"), "createdAt": r.get("createdAt")}
+            for r in sorted(items, key=lambda r: int(r.get("number") or 0), reverse=True)[:5]
+        ]
+    except Exception as exc:
+        logger.debug("发布历史解析降级（agent=%s）: %s", definition_id, exc)
+    # 定义详情（版本/运行时/时间）
+    version = runtime_type = created_at = updated_at = None
+    try:
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}/agents/{definition_id}",
+            headers={"Authorization": f"Bearer {token}"})
+        with _opener.open(req, timeout=5) as response:
+            detail = json.loads(response.read() or b"{}")
+        version = detail.get("version")
+        runtime_type = ((detail.get("draft") or {}).get("runtime") or {}).get("type")
+        created_at = detail.get("createdAt")
+        updated_at = detail.get("updatedAt")
+    except Exception as exc:
+        logger.debug("定义详情解析降级（agent=%s）: %s", definition_id, exc)
+    return {
+        "name": snap.get("name"),
+        "description": snap.get("description"),
+        "status": status,
+        "tools": tools,
+        "model": model_name,
+        "runtimeType": runtime_type,
+        "version": version,
+        "releases": releases,
+        "deployment": deployment,
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+    }

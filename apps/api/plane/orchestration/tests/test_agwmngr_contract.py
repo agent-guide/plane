@@ -149,13 +149,15 @@ class CatalogFilterTests(unittest.TestCase):
             self.assertIsNone(ad.list_catalog("ws"))
 
     def test_agent_names_resolve_via_deployments(self):
-        """名字解析走 /deployments + releases（无凭证新实例也能取到快照名）。"""
+        """名字解析走 releases 快照，与部署生命周期解耦（12-12 修正：
+        定义存在即可解析——部署 partial_failure/offline 不抹掉显示名，
+        否则界面退化成 id 尾段）。"""
         from plane.orchestration import agent_directory as ad
         cfg, opener, fake = self._open(self.DEPLOYMENTS_BODY, self.RELEASES_BODY)
         with cfg, opener as op:
             op.open.side_effect = fake
             names = ad.resolve_agent_names({"agent:demo:live", "agent:demo:gone"}, "ws")
-        self.assertEqual(names, {"agent:demo:live": "在线员工"})
+        self.assertEqual(names, {"agent:demo:live": "在线员工", "agent:demo:gone": "在线员工"})
 
     def test_active_deployments_derived_from_deployments(self):
         """活跃部署解析走 /deployments（lifecycleState == active）。"""

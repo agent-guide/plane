@@ -653,6 +653,44 @@ class TeamMembersEndpoint(OrchestrationBaseView):
 
 class TeamMemberDetailEndpoint(OrchestrationBaseView):
     workspace_roles = (WS_MEMBER, WS_ADMIN)  # 授权声明（default-deny 基类）
+    def get(self, request, slug, team_id, member_id):
+        """成员简介（12-12 §7.3 菜单化落点）：成员基础信息 + 所属团队列表；
+        数字员工附 agwmngr 聚合（当前状态/工具清单摘要），降级语义不抛。"""
+        from .agent_directory import agent_profile
+        team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
+        member = AgentTeamMember.objects.filter(team=team, id=member_id).first() if team else None
+        if not member:
+            return Response({"error": "not found"}, status=404)
+        names = _agent_names_for(team)
+        base = _member_json(member, names)
+        # 所属团队：同 user（human）/ 同 definition（agent）在本工作区全部团队
+        if member.kind == "human":
+            siblings = AgentTeamMember.objects.filter(
+                team__workspace__slug=slug, kind="human", user_id=member.user_id,
+            ).select_related("team")
+        else:
+            siblings = AgentTeamMember.objects.filter(
+                team__workspace__slug=slug, kind="agent",
+                agent_definition_id=member.agent_definition_id,
+            ).select_related("team")
+        base["teams"] = [
+            {"id": str(sm.team_id), "name": sm.team.name, "status": sm.team.status}
+            for sm in siblings if sm.team_id != team.id
+        ]
+        if member.kind == "agent" and member.agent_definition_id:
+            profile = agent_profile(member.agent_definition_id, str(team.workspace_id))
+            if profile:
+                base["agent"] = profile
+        else:
+            user = User.objects.filter(id=member.user_id).first()
+            if user:
+                base["user"] = {
+                    "email": user.email,
+                    "displayName": user.display_name,
+                    "joinedAt": user.date_joined.isoformat(),
+                }
+        return Response(base)
+
     def patch(self, request, slug, team_id, member_id):
         team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).first()
         member = AgentTeamMember.objects.filter(team=team, id=member_id).first() if team else None
@@ -960,7 +998,13 @@ class TeamMemberWorkloadEndpoint(OrchestrationBaseView):
             if m.kind == "human":
                 name = m.user.display_name if m.user else None
             else:
-                name = names.get(m.agent_definition_id)
+                # 兜底链与成员页同序：解析名 → 角色（团队成员页同理）→ id 尾段，
+                # 绝不让裸 id/i18n 键名裸奔到界面（12-12 本地栈实证）
+                name = (names.get(m.agent_definition_id)
+                        or m.role
+                        or (m.agent_definition_id.rsplit(":", 1)[-1]
+                            if m.agent_definition_id else "")
+                        or None)
             items.append({
                 "memberId": str(m.id),
                 "kind": m.kind,
