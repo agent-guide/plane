@@ -253,6 +253,21 @@ html:not([data-theme]) :host {
   opacity: 0.85;
 }
 
+/* ==================== 控件规格对齐（12-12 评审修复 #7）====================
+ * propel secondary 按钮实测白底 + 12% 黑边 + 6px 圆角 = 线框空盒，违反宪法
+ * Components/Buttons（secondary = 4% 黑底 + 20% 黑边 + 8px 圆角）。控制件
+ * 圆角走 propel 变量统一抬到 8px（输入件/按钮/头像同一圆角语言）；底/边
+ * 以类组合（border-strong+bg-layer-2 = secondary 形态）作定向覆盖。 */
+:root {
+  --control-radius-lg: 8px;
+  --control-radius-md: 8px;
+  --control-radius-sm: 6px;
+}
+button.border-strong.bg-layer-2 {
+  background: rgb(0 0 0 / 4%);
+  border-color: rgb(0 0 0 / 20%);
+}
+
 /* ==================== 品牌信号系统：sage 青绿 = 智能体在场（12-01 收口）====================
  * 语义唯一：黑白灰是「人」的世界，sage 只标记「机」的在场。此前把选中环与
  * hover 光条也划进 sage，等于让「人」的交互伪装成「机」的信号——已收口：
@@ -264,6 +279,18 @@ html:not([data-theme]) :host {
   --sage-500: #4a9c8e;
   --sage-600: #3a8173;
   --sage-700: #2c665b;
+}
+/* 注册进 Tailwind 主题（12-12 修）：此前只有裸 CSS 变量、未经 @theme
+ * 注册，bg-sage-100/text-sage-700/ring-sage-300 等工具类一直静默失效
+ * （agent 头像因此白底无描边）。inline 映射引用上列 :root 变量，明暗
+ * 主题切换单一事实源仍在 :root。 */
+@theme inline {
+  --color-sage-100: var(--sage-100);
+  --color-sage-200: var(--sage-200);
+  --color-sage-300: var(--sage-300);
+  --color-sage-500: var(--sage-500);
+  --color-sage-600: var(--sage-600);
+  --color-sage-700: var(--sage-700);
 }
 /* 选中签名环（概念稿 --ring）：白衬双环，比描边更「高级工具」的选中语言。
  * 2026-12-01：环色由 sage 改墨——peek 是「人打开了卡片」，不是智能体在场；

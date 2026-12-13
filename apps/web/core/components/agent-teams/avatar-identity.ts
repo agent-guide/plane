@@ -46,33 +46,60 @@ export type AvatarMember = {
   enabled?: boolean;
 };
 
-export type AvatarSize = "md" | "lg";
+export type AvatarSize = "sm" | "md" | "lg";
+
+/** 成员类型标签的 i18n 键（唯一口径）：成员页/团队页/头像 title 共用，
+ * 消费方 t(memberKindLabelKey(kind))。此前三处各写各的（两套键 +
+ * 硬编码 "AI"），同一成员在不同页显示不同类型（12-12 用户指正）。 */
+export const memberKindLabelKey = (kind: string) =>
+  kind === "agent" ? "agent_teams_kind_agent" : "agent_teams_kind_human";
 
 export interface AvatarSpec {
   className: string;
+  /** monogram 排印规格：半粗字重、字号=容器 46%、CJK 光学修正。 */
+  monogramClassName: string;
   style: Record<string, string>;
   monogram: string;
+  /** agent 渲染轨道徽记（SVG，消费方按此分支），human 渲染 monogram。 */
+  variant: "glyph" | "monogram";
   isAgent: boolean;
 }
 
-/** 头像决策纯函数：身份色（人=teamAccent 哈希、agent=sage 家族）、形状
- * 语义（人圆/agent 方）、尺寸阶梯（md=24/lg=32）、首字符 monogram。
- * 归属职责（12-12 UI 改版定案）：agent 头像 sage 青绿家族遵守品牌规则
- * 「sage 专标记智能体在场」；人类成员用其余莫奈色板哈希分配（颜色冗余
- * 编码叠加形状语义，人圆/agent 方）。
- * 零 React 依赖——规则层单测直接覆盖（member-avatar.test.ts）。 */
+/** 头像决策纯函数（12-12 终态，轨道徽记定案）：**浅底 tint + 同系深字/徽记**
+ * ——与宪法 Macaron Status Rule 同一明度语法（淡底 + 同系深字），全站
+ * 身份系统与状态 chip 同构。agent = sage-100 底 + sage-700 轨道徽记
+ * （中心呼吸圆点 + 不闭合轨道环，与 kanban 状态胶囊 sage 呼吸圆点同源，
+ * 语义「系统中的自主节点」）；human = zinc-100 底 + 墨字 monogram
+ * （黑白灰是「人」的领域色）。统一圆角方形剪影（与品牌块同形），
+ * 无边框无阴影无渐变；个体区分靠名字文字。
+ * 外部依据：Atlassian（人圆/实体方、非人类用实体图标）、NN/g（sparkle
+ * 与汉字无法承载「机器」语义）、2026 agent 头像共识（one family for
+ * many agents）。零 React 依赖——规则层单测直接覆盖。 */
 export function memberAvatarSpec(member: AvatarMember, size: AvatarSize = "md"): AvatarSpec {
   const isAgent = member.kind === "agent";
-  const monogram = (member.displayName ?? member.role).slice(0, 1).toUpperCase();
-  const sizeCls = size === "lg" ? "size-8 text-caption-sm-medium" : "size-7 text-caption-sm-medium";
-  const className = [
-    "flex",
-    sizeCls,
-    "flex-shrink-0",
-    "items-center",
-    "justify-center",
-    isAgent ? "rounded-md bg-sage-100 text-sage-700" : "rounded-full text-white",
-  ].join(" ");
-  const style = isAgent ? {} : { backgroundColor: teamAccent(member.displayName ?? member.role) };
-  return { className, style, monogram, isAgent };
+  // monogram 兜底链：displayName → role → "?"——空名绝不渲染空头像
+  const monogram = ((member.displayName ?? member.role) || "?").slice(0, 1).toUpperCase();
+  const sizeCls =
+    size === "lg" ? "size-8 rounded-[9px]" : size === "sm" ? "size-4 rounded-[5px]" : "size-7 rounded-[8px]";
+  const className = ["flex", sizeCls, "flex-shrink-0", "items-center", "justify-center"].join(" ");
+  // monogram 排印：字号=容器 46%，半粗骨架，CJK 半像素光学修正
+  const monogramClassName =
+    size === "lg"
+      ? "select-none leading-none font-semibold tracking-[-0.02em] text-[15px] pt-[0.5px]"
+      : size === "sm"
+        ? "select-none leading-none font-semibold text-[9px]"
+        : "select-none leading-none font-semibold tracking-[-0.02em] text-[13px] pt-[0.5px]";
+  // 浅底 tint：agent sage-100 底（徽记 sage-700，消费方 SVG 着色）、
+  // human zinc-100 底（≈ layer-2 的 4% 黑）+ 墨字
+  const style: Record<string, string> = isAgent
+    ? { backgroundColor: "var(--sage-100)" }
+    : { backgroundColor: "var(--bg-layer-3, #e4e4e7)", color: "var(--text-primary, #101012)" };
+  return {
+    className,
+    monogramClassName,
+    style,
+    monogram,
+    variant: isAgent ? "glyph" : "monogram",
+    isAgent,
+  };
 }
