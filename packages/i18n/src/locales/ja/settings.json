@@ -76,6 +76,7 @@
       "time_zone": "タイムゾーン"
     },
     "stats": {
+      "workload": "ワークロード",
       "overview": "概要",
       "created": "作成した作業項目",
       "assigned": "割り当てられた作業項目",

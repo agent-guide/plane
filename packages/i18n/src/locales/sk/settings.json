@@ -76,6 +76,7 @@
       "time_zone": "Časové pásmo"
     },
     "stats": {
+      "workload": "Pracovná záťaž",
       "overview": "Prehľad",
       "created": "Vytvorené položky",
       "assigned": "Priradené položky",

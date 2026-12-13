@@ -76,6 +76,7 @@
       "time_zone": "Strefa czasowa"
     },
     "stats": {
+      "workload": "Obciążenie pracą",
       "overview": "Przegląd",
       "created": "Utworzone elementy",
       "assigned": "Przypisane elementy",

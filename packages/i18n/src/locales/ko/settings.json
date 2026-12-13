@@ -76,6 +76,7 @@
       "time_zone": "시간대"
     },
     "stats": {
+      "workload": "업무량",
       "overview": "개요",
       "created": "생성된 작업 항목",
       "assigned": "할당된 작업 항목",

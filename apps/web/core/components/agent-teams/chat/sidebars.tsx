@@ -274,7 +274,7 @@ export function ConversationHeader({
       await mutate((previous) => [created, ...(previous ?? [])], { revalidate: false });
       navigate(conversationPath(workspaceSlug, created.id));
     } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("common.error"), message: t("agent_teams_action_failed") });
+      setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: t("agent_teams_action_failed") });
     } finally {
       setCreating(false);
     }
@@ -343,7 +343,7 @@ export function ConversationSidebar({
       // 删的是打开中的会话 → 回到未选中态（面板随选中态卸载）
       if (target.id === conversation.id) navigate(chatPath(workspaceSlug), { replace: true });
     } catch {
-      setToast({ type: TOAST_TYPE.ERROR, title: t("common.error"), message: t("agent_teams_action_failed") });
+      setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: t("agent_teams_action_failed") });
     }
   };
 

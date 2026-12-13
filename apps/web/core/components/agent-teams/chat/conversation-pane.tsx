@@ -293,7 +293,7 @@ export function ConversationPane({
             : msg.includes("CONFIRM_SETTLED")
               ? t("agent_teams_chat_confirm_settled")
               : t("agent_teams_chat_error");
-        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error"), message: detail });
+        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: detail });
       } finally {
         setConfirmBusy("");
       }
@@ -333,7 +333,7 @@ export function ConversationPane({
           );
         }
       } catch {
-        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error"), message: t("agent_teams_chat_error") });
+        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: t("agent_teams_chat_error") });
       } finally {
         setShareBusy(false);
       }

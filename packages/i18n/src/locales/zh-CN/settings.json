@@ -76,6 +76,7 @@
       "time_zone": "时区"
     },
     "stats": {
+      "workload": "工作量",
       "overview": "概览",
       "created": "已创建的工作项",
       "assigned": "已分配的工作项",

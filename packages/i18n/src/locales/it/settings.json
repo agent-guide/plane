@@ -76,6 +76,7 @@
       "time_zone": "Fuso orario"
     },
     "stats": {
+      "workload": "Carico di lavoro",
       "overview": "Panoramica",
       "created": "Elementi di lavoro creati",
       "assigned": "Elementi di lavoro assegnati",

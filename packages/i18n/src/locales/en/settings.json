@@ -76,6 +76,7 @@
       "time_zone": "Timezone"
     },
     "stats": {
+      "workload": "Workload",
       "overview": "Overview",
       "created": "Work items created",
       "assigned": "Work items assigned",

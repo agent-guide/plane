@@ -76,6 +76,7 @@
       "time_zone": "Fuseau horaire"
     },
     "stats": {
+      "workload": "Charge de travail",
       "overview": "Vue d’ensemble",
       "created": "Éléments de travail créés",
       "assigned": "Éléments de travail assignés",

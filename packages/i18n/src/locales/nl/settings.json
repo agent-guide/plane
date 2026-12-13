@@ -76,6 +76,7 @@
       "time_zone": "Tijdzone"
     },
     "stats": {
+      "workload": "Werklast",
       "overview": "Overzicht",
       "created": "Aangemaakte werkitems",
       "assigned": "Toegewezen werkitems",

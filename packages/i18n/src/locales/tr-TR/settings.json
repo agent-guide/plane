@@ -76,6 +76,7 @@
       "time_zone": "Saat Dilimi"
     },
     "stats": {
+      "workload": "İş yükü",
       "overview": "Genel Bakış",
       "created": "Oluşturulan iş öğeleri",
       "assigned": "Atanan iş öğeleri",

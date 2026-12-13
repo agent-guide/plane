@@ -84,7 +84,7 @@ function AgentTeamsChatPage() {
         const message = /member_not_found/.test((error as Error).message)
           ? t("agent_teams_chat_member_disabled")
           : t("agent_teams_action_failed");
-        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error"), message });
+        setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message });
         navigate(chatPath(workspaceSlug), { replace: true });
       }
     })();

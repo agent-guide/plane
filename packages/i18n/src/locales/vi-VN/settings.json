@@ -76,6 +76,7 @@
       "time_zone": "Múi giờ"
     },
     "stats": {
+      "workload": "Khối lượng công việc",
       "overview": "Tổng quan",
       "created": "Mục công việc đã tạo",
       "assigned": "Mục công việc đã giao",
