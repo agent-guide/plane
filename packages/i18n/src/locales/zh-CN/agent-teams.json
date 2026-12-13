@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "正在处理资料",
   "agent_teams_chat_input_placeholder": "给 TA 发消息…",
   "agent_teams_chat_send": "发送",
-  "agent_teams_chat_no_session": "选择或开始一个会话。",
   "agent_teams_chat_with": "与 {name} 对话",
   "agent_teams_chat_send_failed": "生成失败，请重试。",
   "agent_teams_chat_copy": "复制",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "添加选项",
   "agent_teams_canvas_delete_node": "删除节点",
   "agent_teams_canvas_select_node_hint": "点击画布上的节点编辑属性；从节点下方的圆点拖出连线到下一个节点。Delete/Backspace 删除选中节点。",
-  "agent_teams_chat_empty_hint": "在团队成员列表里点「对话」，或选择一位员工开始",
   "agent_teams_chat_new": "发起对话",
   "agent_teams_chat_summary_hint": "较早的对话已自动摘要",
   "agent_teams_chat_confirm_title": "确认创建",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "未找到匹配的卡片",
   "agent_teams_chat_share_live": "执行中·员工将自动读取",
   "agent_teams_chat_shared": "已分享到《{name}》",
-  "agent_teams_chat_pick_team": "从左侧选择团队查看会话",
-  "agent_teams_chat_team_session_count": "{count} 个会话",
-  "agent_teams_chat_back_to_teams": "返回团队列表",
   "agent_teams_chat_shared_to": "已分享到《{name}》",
   "agent_teams_panel_retry_node": "重新执行「{node}」",
   "agent_teams_panel_retry_full": "从头执行全部步骤",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "暂无成员",
   "agent_teams_chat_col_agents": "数字员工",
   "agent_teams_chat_empty_history": "还没有对话——在团队页向数字员工发起第一次协作。",
-  "agent_teams_chat_pick_agent": "从左侧选择一位数字员工，或发起新会话。"
+  "agent_teams_chat_pick_agent": "从左侧选择一位数字员工。",
+  "agent_teams_chat_start_from_team": "去团队页发起对话",
+  "agent_teams_chat_session_not_found": "该会话不存在或已被删除。",
+  "agent_teams_chat_unread": "未读",
+  "agent_teams_chat_unread_count": "{count} 个未读",
+  "agent_teams_chat_member_disabled": "该数字员工已停用，无法发起对话。",
+  "agent_teams_chat_send_first": "发第一条消息开始对话"
 }

@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Procesez materialul",
   "agent_teams_chat_input_placeholder": "Trimite mesaj…",
   "agent_teams_chat_send": "Trimite",
-  "agent_teams_chat_no_session": "Selectează sau începe o conversație.",
   "agent_teams_chat_with": "Conversație cu {name}",
   "agent_teams_chat_send_failed": "Generarea a eșuat. Reîncearcă.",
   "agent_teams_chat_copy": "Copiază",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Adaugă o opțiune",
   "agent_teams_canvas_delete_node": "Șterge nodul",
   "agent_teams_canvas_select_node_hint": "Dă clic pe un nod de pe pânză pentru a-i edita proprietățile. Trage din punctul de sub un nod pentru a-l conecta la următorul. Delete/Backspace șterge nodul selectat.",
-  "agent_teams_chat_empty_hint": "Atinge „Chat” pe un membru al echipei sau alege un membru AI",
   "agent_teams_chat_new": "Începe conversația",
   "agent_teams_chat_summary_hint": "Conversația anterioară a fost rezumată automat",
   "agent_teams_chat_confirm_title": "Confirmă crearea",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Niciun card potrivit",
   "agent_teams_chat_share_live": "În execuție · angajatul îl va prelua automat",
   "agent_teams_chat_shared": "Distribuit la „{name}”",
-  "agent_teams_chat_pick_team": "Alege o echipă în stânga pentru a-i vedea conversațiile",
-  "agent_teams_chat_team_session_count": "{count, plural, one {# conversație} few {# conversații} other {# de conversații}}",
-  "agent_teams_chat_back_to_teams": "Înapoi la echipe",
   "agent_teams_chat_shared_to": "Distribuit la „{name}”",
   "agent_teams_panel_retry_node": "Rulează din nou „{node}\"",
   "agent_teams_panel_retry_full": "Rulează toți pașii de la început",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Încă fără membri",
   "agent_teams_chat_col_agents": "Angajați digitali",
   "agent_teams_chat_empty_history": "Încă fără conversații — pornește prima colaborare din pagina unei echipe.",
-  "agent_teams_chat_pick_agent": "Alege un angajat digital din stânga sau pornește o conversație nouă."
+  "agent_teams_chat_pick_agent": "Alege un angajat digital din stânga.",
+  "agent_teams_chat_start_from_team": "Începe din pagina unei echipe",
+  "agent_teams_chat_session_not_found": "Această conversație nu există sau a fost ștearsă.",
+  "agent_teams_chat_unread": "Necitit",
+  "agent_teams_chat_unread_count": "{count} necitite",
+  "agent_teams_chat_member_disabled": "Acest angajat digital este dezactivat și nu poate purta conversații.",
+  "agent_teams_chat_send_first": "Trimite primul mesaj ca să începi"
 }

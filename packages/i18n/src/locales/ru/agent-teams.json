@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Обработка материалов",
   "agent_teams_chat_input_placeholder": "Отправить сообщение…",
   "agent_teams_chat_send": "Отправить",
-  "agent_teams_chat_no_session": "Выберите или начните диалог.",
   "agent_teams_chat_with": "Чат с {name}",
   "agent_teams_chat_send_failed": "Не удалось сгенерировать. Повторите.",
   "agent_teams_chat_copy": "Копировать",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Добавить вариант",
   "agent_teams_canvas_delete_node": "Удалить узел",
   "agent_teams_canvas_select_node_hint": "Нажмите на узел холста, чтобы изменить его свойства. Потяните от точки под узлом связь к следующему узлу. Delete/Backspace удаляет выбранный узел.",
-  "agent_teams_chat_empty_hint": "Нажмите «Чат» у участника команды или выберите ИИ-сотрудника",
   "agent_teams_chat_new": "Начать чат",
   "agent_teams_chat_summary_hint": "Ранняя переписка была автоматически сокращена",
   "agent_teams_chat_confirm_title": "Подтвердить создание",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Подходящих карточек не найдено",
   "agent_teams_chat_share_live": "Выполняется · сотрудник прочитает автоматически",
   "agent_teams_chat_shared": "Отправлено в «{name}»",
-  "agent_teams_chat_pick_team": "Выберите команду слева, чтобы посмотреть её чаты",
-  "agent_teams_chat_team_session_count": "{count, plural, one {# чат} few {# чата} many {# чатов} other {# чатов}}",
-  "agent_teams_chat_back_to_teams": "Назад к командам",
   "agent_teams_chat_shared_to": "Отправлено в «{name}»",
   "agent_teams_panel_retry_node": "Повторить «{node}»",
   "agent_teams_panel_retry_full": "Выполнить все шаги с начала",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Пока нет участников",
   "agent_teams_chat_col_agents": "Цифровые сотрудники",
   "agent_teams_chat_empty_history": "Диалогов пока нет — начните первое сотрудничество со страницы команды.",
-  "agent_teams_chat_pick_agent": "Выберите цифрового сотрудника слева или начните новый диалог."
+  "agent_teams_chat_pick_agent": "Выберите цифрового сотрудника слева.",
+  "agent_teams_chat_start_from_team": "Начать со страницы команды",
+  "agent_teams_chat_session_not_found": "Этот диалог не существует или был удалён.",
+  "agent_teams_chat_unread": "Не прочитано",
+  "agent_teams_chat_unread_count": "Непрочитанных: {count}",
+  "agent_teams_chat_member_disabled": "Этот цифровой сотрудник отключён — диалог недоступен.",
+  "agent_teams_chat_send_first": "Отправьте первое сообщение, чтобы начать"
 }

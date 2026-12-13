@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "Обработка на материали",
   "agent_teams_chat_input_placeholder": "Напишете им съобщение…",
   "agent_teams_chat_send": "Изпращане",
-  "agent_teams_chat_no_session": "Изберете или започнете разговор.",
   "agent_teams_chat_with": "Разговор с {name}",
   "agent_teams_chat_send_failed": "Генерирането не бе успешно. Моля, опитайте отново.",
   "agent_teams_chat_copy": "Копиране",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Добавяне на опция",
   "agent_teams_canvas_delete_node": "Изтриване на възел",
   "agent_teams_canvas_select_node_hint": "Щракнете върху възел на платното, за да редактирате свойствата му. Изтеглете от точката под възел, за да го свържете със следващия. Delete/Backspace изтрива избрания възел.",
-  "agent_teams_chat_empty_hint": "Докоснете „Разговор“ върху член на екипа или изберете дигитален сътрудник, за да започнете",
   "agent_teams_chat_new": "Разговор",
   "agent_teams_chat_summary_hint": "По-ранният разговор бе обобщен автоматично",
   "agent_teams_chat_confirm_title": "Създаване",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Няма съответстващи карти",
   "agent_teams_chat_share_live": "В изпълнение · агентът ще я прочете автоматично",
   "agent_teams_chat_shared": "Споделено към „{name}“",
-  "agent_teams_chat_pick_team": "Изберете екип отляво, за да видите разговорите му",
-  "agent_teams_chat_team_session_count": "{count} разговора",
-  "agent_teams_chat_back_to_teams": "Обратно към екипите",
   "agent_teams_chat_shared_to": "Споделено към „{name}“",
   "agent_teams_panel_retry_node": "Повторно изпълнение на „{node}“",
   "agent_teams_panel_retry_full": "Изпълнение на всички стъпки отначало",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Все още няма членове",
   "agent_teams_chat_col_agents": "Дигитални служители",
   "agent_teams_chat_empty_history": "Още няма разговори — започнете първото сътрудничество от страница на екип.",
-  "agent_teams_chat_pick_agent": "Изберете дигитален служител отляво или започнете нов разговор."
+  "agent_teams_chat_pick_agent": "Изберете дигитален служител отляво.",
+  "agent_teams_chat_start_from_team": "Започнете от страница на екип",
+  "agent_teams_chat_session_not_found": "Този разговор не съществува или е изтрит.",
+  "agent_teams_chat_unread": "Непрочетено",
+  "agent_teams_chat_unread_count": "Непрочетени: {count}",
+  "agent_teams_chat_member_disabled": "Този дигитален служител е деактивиран и не може да води разговори.",
+  "agent_teams_chat_send_first": "Изпратете първото съобщение, за да започнете"
 }

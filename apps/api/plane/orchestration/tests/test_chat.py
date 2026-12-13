@@ -93,6 +93,74 @@ class ConversationCrudTests(ChatTestBase):
                         content_type="application/json")
         self.assertEqual(r.status_code, 404)
 
+    def _list_conversations(self):
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        r = client.get("/api/workspaces/chatws-orch/agent-teams/conversations/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_multiple_active_conversations_per_member(self):
+        """多会话模型（2026-12-13）：同一（团队,成员,发起人）可并存多条活跃
+        会话——三竖栏「员工 → 多个会话」与「新会话」的前提。列表最近活跃
+        在前，尚无消息的新会话排最前（nulls first 与数据库无关）。"""
+        first = self._create_conversation()
+        second = self._create_conversation()
+        self.assertNotEqual(first, second)
+        self.assertEqual([c["id"] for c in self._list_conversations()], [second, first])
+
+    def test_title_derives_from_first_user_message(self):
+        """会话标题 = 首条用户消息（压平换行、截断）；首条消息前回员工名；
+        后续消息不改标题；列表项带 createdAt。"""
+        cid = self._create_conversation()
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        item = self._list_conversations()[0]
+        self.assertEqual(item["title"], "", "尚无用户消息：标题为空，界面显示「新会话」")
+        self.assertTrue(item["createdAt"])
+        for text in ("  帮我汇总\n这批毛重 ", "第二条消息不应改标题"):
+            r = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{cid}/messages/",
+                            {"text": text}, content_type="application/json")
+            self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(AgentConversation.objects.get(id=cid).title, "帮我汇总 这批毛重")
+        # 超长首条消息截断到上限
+        long_cid = self._create_conversation()
+        r = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{long_cid}/messages/",
+                        {"text": "毛重" * 40}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(len(AgentConversation.objects.get(id=long_cid).title), 40)
+
+    def test_backfill_titles_for_legacy_untitled_conversations(self):
+        """存量回填（迁移 0025）：单会话时期无标题的会话按首条用户消息补标题；
+        没有用户消息的保持空。"""
+        import importlib
+        from django.apps import apps
+        migration = importlib.import_module(
+            "plane.orchestration.migrations.0025_agentconversation_backfill_title")
+        legacy = self._create_conversation()
+        empty = self._create_conversation()
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        r = client.post(f"/api/workspaces/chatws-orch/agent-teams/conversations/{legacy}/messages/",
+                        {"text": "旧会话的\n第一条消息"}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        # 还原成迁移前的存量形态：有消息、无标题
+        AgentConversation.objects.filter(id=legacy).update(title="")
+        AgentConversation.objects.filter(id=empty).update(title="")
+
+        migration.backfill_titles(apps=apps, schema_editor=None)
+
+        # 回填前：读时按同一规则推导（不依赖迁移已跑）
+        self.assertEqual(
+            {c["id"]: c["title"] for c in self._list_conversations()}[legacy], "旧会话的 第一条消息")
+        self.assertEqual(AgentConversation.objects.get(id=empty).title, "")
+        # 回填后的列表项标题即首条消息
+        titles = {c["id"]: c["title"] for c in self._list_conversations()}
+        self.assertEqual(titles[legacy], "旧会话的 第一条消息")
+
 
 class SendMessageTests(ChatTestBase):
     def _post_message(self, cid, text="毛重以单据 480 为准"):

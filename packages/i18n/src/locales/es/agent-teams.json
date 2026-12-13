@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Procesando material",
   "agent_teams_chat_input_placeholder": "Enviar mensaje…",
   "agent_teams_chat_send": "Enviar",
-  "agent_teams_chat_no_session": "Selecciona o inicia una conversación.",
   "agent_teams_chat_with": "Chatear con {name}",
   "agent_teams_chat_send_failed": "Error de generación. Reintenta.",
   "agent_teams_chat_copy": "Copiar",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Añadir opción",
   "agent_teams_canvas_delete_node": "Eliminar nodo",
   "agent_teams_canvas_select_node_hint": "Haz clic en un nodo del lienzo para editar sus propiedades; arrastra desde el punto bajo un nodo para conectarlo con el siguiente. Delete/Backspace elimina el nodo seleccionado.",
-  "agent_teams_chat_empty_hint": "Toca «Chat» en un miembro del equipo o elige un miembro de IA para empezar",
   "agent_teams_chat_new": "Iniciar chat",
   "agent_teams_chat_summary_hint": "La conversación anterior se resumió automáticamente",
   "agent_teams_chat_confirm_title": "Confirmar creación",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "No se encontraron tarjetas coincidentes",
   "agent_teams_chat_share_live": "En ejecución · el empleado lo leerá automáticamente",
   "agent_teams_chat_shared": "Compartido a «{name}»",
-  "agent_teams_chat_pick_team": "Elige un equipo a la izquierda para ver sus conversaciones",
-  "agent_teams_chat_team_session_count": "{count} conversaciones",
-  "agent_teams_chat_back_to_teams": "Volver a equipos",
   "agent_teams_chat_shared_to": "Compartido a «{name}»",
   "agent_teams_panel_retry_node": "Reejecutar «{node}»",
   "agent_teams_panel_retry_full": "Ejecutar todo desde el principio",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Aún sin miembros",
   "agent_teams_chat_col_agents": "Empleados digitales",
   "agent_teams_chat_empty_history": "Aún no hay conversaciones: inicia tu primera colaboración desde una página de equipo.",
-  "agent_teams_chat_pick_agent": "Elige un empleado digital a la izquierda o inicia una nueva conversación."
+  "agent_teams_chat_pick_agent": "Elige un empleado digital a la izquierda.",
+  "agent_teams_chat_start_from_team": "Empezar desde una página de equipo",
+  "agent_teams_chat_session_not_found": "Esta conversación no existe o fue eliminada.",
+  "agent_teams_chat_unread": "Sin leer",
+  "agent_teams_chat_unread_count": "{count} sin leer",
+  "agent_teams_chat_member_disabled": "Este empleado digital está desactivado y no puede recibir conversaciones.",
+  "agent_teams_chat_send_first": "Envía el primer mensaje para empezar"
 }

@@ -603,11 +603,17 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
  * 「工具 url_reader 请求失败（8s 超时…）」），可优先展示；其余 code 的 detail
  * 是排障文本，返回空由调用方回退 code 映射文案。会话气泡与运行时面板共用。 */
 export function displayErrorDetail(code: AgentErrorCode, detail?: string | null): string {
-  const extractable = code === "rate_limit" || code === "agent_error";
-  if (!extractable || !detail) return "";
-  // 旧数据（后端提取逻辑上线前落库）的 detail 是原始技术串，含 URL/NodeRunError/
-  // JSON 特征；提取后的人话不含这些，据此兜底过滤，避免技术串泄到气泡。
-  if (/(https?:\/\/|NodeRunError|\{)/.test(detail)) return "";
+  if (!detail) return "";
+  if (code === "agent_error") {
+    // agent_error 的 detail 只有一种人话形态：后端 _extract_node_error 产出的
+    // 「工具「名」…」。其余来源（未归类异常的原始文本）是排障串——
+    // `module 'x' has no attribute …`、`<urlopen error …>` 这类，不是产品文案。
+    return detail.startsWith("工具「") ? detail : "";
+  }
+  if (code !== "rate_limit") return "";
+  // rate_limit 的 detail 是后端从上游信封里剥出的人话；旧数据/漏网时仍是
+  // 技术串（URL、NodeRunError、JSON、Python 异常），按特征兜底过滤。
+  if (/(https?:\/\/|NodeRunError|Traceback|\{|module '|<urlopen |Errno \d)/.test(detail)) return "";
   return detail;
 }
 

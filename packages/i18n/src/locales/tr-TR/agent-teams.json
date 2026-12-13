@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Materyal işleniyor",
   "agent_teams_chat_input_placeholder": "Mesaj gönder…",
   "agent_teams_chat_send": "Gönder",
-  "agent_teams_chat_no_session": "Bir konuşma seçin veya başlatın.",
   "agent_teams_chat_with": "{name} ile sohbet",
   "agent_teams_chat_send_failed": "Üretilemedi. Tekrar deneyin.",
   "agent_teams_chat_copy": "Kopyala",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Seçenek ekle",
   "agent_teams_canvas_delete_node": "Düğümü sil",
   "agent_teams_canvas_select_node_hint": "Özelliklerini düzenlemek için tuvaldeki bir düğüme tıklayın; bir düğümü sonrakine bağlamak için altındaki noktadan sürükleyin. Seçili düğümü silmek için Delete/Backspace tuşlarını kullanın.",
-  "agent_teams_chat_empty_hint": "Bir ekip üyesinde «Sohbet»e dokunun veya bir yapay zekâ üyesi seçin",
   "agent_teams_chat_new": "Sohbet başlat",
   "agent_teams_chat_summary_hint": "Önceki konuşma otomatik olarak özetlendi",
   "agent_teams_chat_confirm_title": "Oluşturmayı onayla",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Eşleşen kart yok",
   "agent_teams_chat_share_live": "Çalışıyor · ajan otomatik okuyacak",
   "agent_teams_chat_shared": "“{name}” kartına paylaşıldı",
-  "agent_teams_chat_pick_team": "Sohbetleri görmek için soldan bir ekip seçin",
-  "agent_teams_chat_team_session_count": "{count} sohbet",
-  "agent_teams_chat_back_to_teams": "Ekip listesine dön",
   "agent_teams_chat_shared_to": "“{name}” kartına paylaşıldı",
   "agent_teams_panel_retry_node": "\"{node}\" adımını yeniden çalıştır",
   "agent_teams_panel_retry_full": "Tüm adımları baştan çalıştır",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Henüz üye yok",
   "agent_teams_chat_col_agents": "Dijital çalışanlar",
   "agent_teams_chat_empty_history": "Henüz konuşma yok — ilk işbirliğini ekip sayfasından başlat.",
-  "agent_teams_chat_pick_agent": "Soldan bir dijital çalışan seç veya yeni bir konuşma başlat."
+  "agent_teams_chat_pick_agent": "Soldan bir dijital çalışan seç.",
+  "agent_teams_chat_start_from_team": "Bir ekip sayfasından başla",
+  "agent_teams_chat_session_not_found": "Bu konuşma mevcut değil veya silindi.",
+  "agent_teams_chat_unread": "Okunmamış",
+  "agent_teams_chat_unread_count": "{count} okunmamış",
+  "agent_teams_chat_member_disabled": "Bu dijital çalışan devre dışı, konuşma başlatılamaz.",
+  "agent_teams_chat_send_first": "Başlamak için ilk mesajı gönder"
 }

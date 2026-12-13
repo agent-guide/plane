@@ -40,7 +40,8 @@
     },
     "tabs": {
       "all": "Alle",
-      "mentions": "Vermeldingen"
+      "mentions": "Vermeldingen",
+      "team_approvals": "Teamgoedkeuringen"
     },
     "filter": {
       "assigned": "Aan mij toegewezen",

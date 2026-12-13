@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Verarbeite Material",
   "agent_teams_chat_input_placeholder": "Nachricht senden…",
   "agent_teams_chat_send": "Senden",
-  "agent_teams_chat_no_session": "Wähle oder starte eine Konversation.",
   "agent_teams_chat_with": "Chat mit {name}",
   "agent_teams_chat_send_failed": "Generierung fehlgeschlagen. Bitte erneut versuchen.",
   "agent_teams_chat_copy": "Kopieren",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Option hinzufügen",
   "agent_teams_canvas_delete_node": "Knoten löschen",
   "agent_teams_canvas_select_node_hint": "Klicken Sie auf einen Knoten im Canvas, um seine Eigenschaften zu bearbeiten. Ziehen Sie vom Punkt unterhalb eines Knotens eine Verbindung zum nächsten Knoten. Entf/Rücktaste löscht den markierten Knoten.",
-  "agent_teams_chat_empty_hint": "Tippe in der Mitgliederliste auf „Chat“ oder wähle ein KI-Mitglied",
   "agent_teams_chat_new": "Chat starten",
   "agent_teams_chat_summary_hint": "Frühere Unterhaltung wurde automatisch zusammengefasst",
   "agent_teams_chat_confirm_title": "Erstellen bestätigen",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Keine passenden Karten gefunden",
   "agent_teams_chat_share_live": "Läuft · Agent liest automatisch mit",
   "agent_teams_chat_shared": "Auf „{name}“ geteilt",
-  "agent_teams_chat_pick_team": "Wählen Sie links ein Team, um dessen Chats zu sehen",
-  "agent_teams_chat_team_session_count": "{count} Chats",
-  "agent_teams_chat_back_to_teams": "Zurück zur Teamliste",
   "agent_teams_chat_shared_to": "Auf „{name}“ geteilt",
   "agent_teams_panel_retry_node": "„{node}\" erneut ausführen",
   "agent_teams_panel_retry_full": "Alle Schritte von vorn ausführen",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Noch keine Mitglieder",
   "agent_teams_chat_col_agents": "Digitale Mitarbeiter",
   "agent_teams_chat_empty_history": "Noch keine Unterhaltungen — starte die erste Kollaboration von einer Teamseite.",
-  "agent_teams_chat_pick_agent": "Wähle links einen digitalen Mitarbeiter oder starte eine neue Unterhaltung."
+  "agent_teams_chat_pick_agent": "Wähle links einen digitalen Mitarbeiter.",
+  "agent_teams_chat_start_from_team": "Über eine Teamseite starten",
+  "agent_teams_chat_session_not_found": "Diese Unterhaltung existiert nicht oder wurde gelöscht.",
+  "agent_teams_chat_unread": "Ungelesen",
+  "agent_teams_chat_unread_count": "{count} ungelesen",
+  "agent_teams_chat_member_disabled": "Dieser digitale Mitarbeiter ist deaktiviert und kann nicht angesprochen werden.",
+  "agent_teams_chat_send_first": "Sende die erste Nachricht, um zu starten"
 }

@@ -12,11 +12,16 @@ export interface AgentConversation {
   id: string;
   teamId: string;
   teamName: string;
+  /** 名册成员 id（团队内）；同一员工在多个团队 = 多个成员 id */
   agentMemberId: string;
+  /** agent 定义 id：同一员工跨团队实例的归并键（通讯录按「人」聚合） */
   agentDefinitionId: string;
   agentName: string;
   agentRole: string;
+  /** 会话标题：首条用户消息的截断；空 = 尚无用户消息（界面显示「新会话」） */
   title: string;
+  /** 尚无消息的新会话 lastMessageAt 为空——排序回退用它 */
+  createdAt: string;
   summaryCompacted: boolean;
   lastMessageAt: string | null;
   lastMessagePreview: string;
@@ -97,10 +102,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
+/** 会话列表：最近活跃在前（尚无消息的新会话排最前），上限 100 条。 */
 export async function listConversations(workspaceSlug: string): Promise<AgentConversation[]> {
   return request(`/api/workspaces/${workspaceSlug}/agent-teams/conversations/`);
 }
 
+/** 新建会话（多会话模型）：每次调用新建一条；标题由首条用户消息推导。 */
 export async function createConversation(
   workspaceSlug: string,
   teamId: string,

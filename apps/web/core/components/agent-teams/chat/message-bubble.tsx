@@ -9,16 +9,13 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { cn } from "@plane/utils";
 import { MessageSquarePlus } from "lucide-react";
 
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 import { FormSelect } from "@/components/agent-teams/form-select";
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
-import {
-  AGENT_ERROR_MESSAGE_KEYS,
-  displayErrorDetail,
-  type AgentErrorCode,
-} from "@/services/agent-teams/orchestration.service";
+import { chatErrorText } from "./chat-error";
 import type { ChatMessage, StreamError } from "./types";
 
 export function MessageBubble({
@@ -104,7 +101,13 @@ export function MessageBubble({
             {message.content?.interrupted && (
               <div className="text-caption-sm-regular text-tertiary">{t("agent_teams_chat_interrupted")}</div>
             )}
-            {error && <ErrorBody error={error} onCheckpoint={onCheckpoint} />}
+            {error && (
+              <ErrorBody
+                error={error}
+                onCheckpoint={onCheckpoint}
+                standalone={!message.content?.text && !message.content?.interrupted}
+              />
+            )}
             {message.content?.sharedTo && message.content.sharedTo.length > 0 && (
               <div className="mt-3 flex max-w-full flex-col gap-1.5 border-t border-subtle pt-2.5">
                 {message.content.sharedTo.map((sh) => (
@@ -199,13 +202,14 @@ export function StreamingBubble({
           <MarkdownBody text={streaming.text} />
         </div>
       ) : streaming.error ? (
-        <ErrorBody error={streaming.error} onCheckpoint={onCheckpoint} />
+        // 气泡里只有错误：不加上间距（mt 是给「正文之后的错误」留的）
+        <ErrorBody error={streaming.error} onCheckpoint={onCheckpoint} standalone />
       ) : (
         // GPT 同款三点跳动（等待首字）
         <div className="flex items-center gap-1 py-1" aria-label={t("agent_teams_chat_typing")}>
           {[0, 1, 2].map((i) => (
             <span
-              key={`typing-dot-${i}`}
+              key={i}
               className="size-1.5 animate-bounce rounded-full"
               style={{
                 background: "var(--text-color-tertiary)",
@@ -365,18 +369,19 @@ function ConfirmCardBody({
 function ErrorBody({
   error,
   onCheckpoint,
+  standalone = false,
 }: {
   error: StreamError;
   onCheckpoint: (option: "continue" | "convert" | "stop") => void;
+  /** 错误是气泡里的唯一内容（没有正文在前）：不留「正文与错误之间」的上间距 */
+  standalone?: boolean;
 }) {
   const { t } = useTranslation();
-  // 稳定错误码 → 文案；rate_limit 的 detail 已被后端提取成具体人话（如「限额…
-  // 重置」），优先展示——其余 code 的 detail 是排障文本，不渲染（D1 口径，与
-  // 与执行消息流错误口径同源）。
-  const messageKey = (AGENT_ERROR_MESSAGE_KEYS as Record<string, string>)[error.code] ?? "agent_teams_chat_error";
-  const message = displayErrorDetail(error.code as AgentErrorCode, error.detail) || t(messageKey);
+  // 稳定错误码 → 人话文案：与列表副行同出 chatErrorText（同一轮失败在气泡
+  // 和列表里是同一句话），rate_limit / agent_error 优先用后端提取的 detail
+  const message = chatErrorText(error.code, error.detail, t);
   return (
-    <div className="mt-2 flex flex-col gap-2">
+    <div className={cn("flex flex-col gap-2", !standalone && "mt-2")}>
       <div className="text-body-sm-regular text-secondary">{message}</div>
       {error.checkpoint && (
         <div className="flex flex-col gap-1 rounded bg-layer-3 p-2">

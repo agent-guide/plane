@@ -13,12 +13,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useNavigate, useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
-import { AppHeader } from "@/components/core/app-header";
 import { Power, UserMinus } from "lucide-react";
 import { calculateTimeAgo } from "@plane/utils";
 import { PageHead } from "@/components/core/page-title";
-import { Breadcrumbs, ContentWrapper, Header } from "@/core/ui-compat";
-import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { ContentWrapper } from "@/core/ui-compat";
+import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 import { MemberAvatar } from "@/components/agent-teams/member-avatar";
 import { memberKindLabelKey } from "@/components/agent-teams/avatar-identity";
 import {
@@ -33,6 +32,7 @@ export default function MemberProfilePage() {
   const { workspaceSlug, teamId, memberId } = useParams<{ workspaceSlug: string; teamId: string; memberId: string }>();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { memberChatPath } = useAgentTeamsLinks();
   const [profile, setProfile] = useState<OrchestrationMemberProfile | null>(null);
   const [team, setTeam] = useState<OrchestrationTeam | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -70,32 +70,6 @@ export default function MemberProfilePage() {
     <>
       <PageHead title={profile?.displayName ?? t("agent_teams_members_title")} />
       <div className="flex h-full w-full flex-col overflow-hidden">
-        <AppHeader
-          header={
-            <Header>
-              <Header.LeftItem>
-                <Breadcrumbs>
-                  <Breadcrumbs.Item
-                    component={
-                      <BreadcrumbLink label={team?.name ?? teamId} href={`/${workspaceSlug}/agent-teams/${teamId}`} />
-                    }
-                  />
-                  <Breadcrumbs.Item
-                    component={
-                      <BreadcrumbLink
-                        label={t("agent_teams_members_title")}
-                        href={`/${workspaceSlug}/agent-teams/${teamId}/members`}
-                      />
-                    }
-                  />
-                  <Breadcrumbs.Item
-                    component={<BreadcrumbLink label={profile?.displayName ?? memberId} disableTooltip />}
-                  />
-                </Breadcrumbs>
-              </Header.LeftItem>
-            </Header>
-          }
-        />
         <ContentWrapper>
           <div className="flex w-full flex-col gap-8 px-8 pt-5 pb-16">
             {loading ? (
@@ -145,14 +119,11 @@ export default function MemberProfilePage() {
                   {/* 管理与对话动作（自成员子页迁移，12-12 子页删除）：
                       启停/移除仅 canManage；数字员工另有发起对话 */}
                   <div className="ml-auto flex flex-shrink-0 items-center gap-2">
-                    {profile.kind === "agent" ? (
+                    {/* 已停用的员工后端拒绝发起（member_not_found）：入口直接收起 */}
+                    {profile.kind === "agent" && profile.enabled !== false ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          navigate(
-                            `/${workspaceSlug}/agent-teams/chat?member=${profile.id}&expert=${profile.agentDefinitionId ?? ""}&team=${teamId}&name=${encodeURIComponent(profile.displayName ?? profile.role)}`
-                          )
-                        }
+                        onClick={() => navigate(memberChatPath(teamId ?? "", profile.id))}
                         className="rounded-md px-2.5 py-1.5 text-[12px] font-medium text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
                       >
                         {t("agent_teams_chat_new")}

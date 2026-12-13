@@ -360,6 +360,11 @@ class AgentConversation(OrchestrationBaseModel):
 
     对话主体=具体团队成员（agent 名册成员）；一期私有（成员=发起人）。
     持久化在 Plane 侧（agwmngr 边界禁存聊天）。
+
+    多会话模型（2026-12-13，agent-teams-ui-redesign §7.2）：同一（团队,成员,
+    发起人）可有多个活跃会话——三竖栏「员工 → 多个会话」与「新会话」的前提
+    （ChatGPT/Claude 同构，随时可开新话题、旧上下文互不污染）。原单会话
+    唯一约束（11-17）随之撤销。
     """
 
     team = models.ForeignKey("AgentTeam", on_delete=models.CASCADE, related_name="conversations")
@@ -378,14 +383,6 @@ class AgentConversation(OrchestrationBaseModel):
 
     class Meta:
         indexes = [models.Index(fields=["workspace", "created_by", "deleted_at"])]
-        constraints = [
-            # 单会话模型（Slack DM 同构）：同（团队,成员,发起人）活跃会话唯一——
-            # 条件唯一索引兜底并发创建竞态（软删后可再开新的）
-            models.UniqueConstraint(
-                fields=["team", "agent_member", "created_by"],
-                condition=models.Q(deleted_at__isnull=True),
-                name="uniq_active_agent_conversation"),
-        ]
 
 
 class AgentMessage(OrchestrationBaseModel):

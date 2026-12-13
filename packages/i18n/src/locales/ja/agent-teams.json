@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "資料を処理中",
   "agent_teams_chat_input_placeholder": "メッセージを送る…",
   "agent_teams_chat_send": "送信",
-  "agent_teams_chat_no_session": "会話を選択または開始してください。",
   "agent_teams_chat_with": "{name} とチャット",
   "agent_teams_chat_send_failed": "生成に失敗しました。再試行してください。",
   "agent_teams_chat_copy": "コピー",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "選択肢を追加",
   "agent_teams_canvas_delete_node": "ノードを削除",
   "agent_teams_canvas_select_node_hint": "キャンバス上のノードをクリックしてプロパティを編集します。ノード下のドットから次のノードへドラッグして接続できます。Delete/Backspace で選択ノードを削除します。",
-  "agent_teams_chat_empty_hint": "メンバー一覧の「チャット」を押すか、AI メンバーを選んで開始",
   "agent_teams_chat_new": "チャットを開始",
   "agent_teams_chat_summary_hint": "以前の会話は自動要約されました",
   "agent_teams_chat_confirm_title": "作成を確認",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "一致するカードがありません",
   "agent_teams_chat_share_live": "実行中·自動取得されます",
   "agent_teams_chat_shared": "「{name}」に共有しました",
-  "agent_teams_chat_pick_team": "左側からチームを選んで会話を表示",
-  "agent_teams_chat_team_session_count": "会話 {count} 件",
-  "agent_teams_chat_back_to_teams": "チーム一覧に戻る",
   "agent_teams_chat_shared_to": "「{name}」に共有済み",
   "agent_teams_panel_retry_node": "「{node}」を再実行",
   "agent_teams_panel_retry_full": "最初からすべてのステップを実行",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "メンバーはまだいません",
   "agent_teams_chat_col_agents": "デジタル社員",
   "agent_teams_chat_empty_history": "まだ会話はありません。チームページから最初の協力を始めましょう。",
-  "agent_teams_chat_pick_agent": "左からデジタル社員を選ぶか、新しい会話を開始してください。"
+  "agent_teams_chat_pick_agent": "左からデジタル社員を選択してください。",
+  "agent_teams_chat_start_from_team": "チームページから開始",
+  "agent_teams_chat_session_not_found": "この会話は存在しないか、削除されました。",
+  "agent_teams_chat_unread": "未読",
+  "agent_teams_chat_unread_count": "未読 {count} 件",
+  "agent_teams_chat_member_disabled": "このデジタル社員は停止中のため、会話を開始できません。",
+  "agent_teams_chat_send_first": "最初のメッセージを送って会話を開始"
 }

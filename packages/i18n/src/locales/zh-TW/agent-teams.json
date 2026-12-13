@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "正在處理資料",
   "agent_teams_chat_input_placeholder": "給 TA 傳訊息…",
   "agent_teams_chat_send": "傳送",
-  "agent_teams_chat_no_session": "選擇或開始一個會話。",
   "agent_teams_chat_with": "與 {name} 對話",
   "agent_teams_chat_send_failed": "生成失敗，請重試。",
   "agent_teams_chat_copy": "複製",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "新增選項",
   "agent_teams_canvas_delete_node": "刪除節點",
   "agent_teams_canvas_select_node_hint": "點擊畫布上的節點編輯屬性；從節點下方的圓點拖曳連線到下一個節點。Delete/Backspace 刪除選取的節點。",
-  "agent_teams_chat_empty_hint": "在團隊成員列表裡點「對話」，或選擇一位員工開始",
   "agent_teams_chat_new": "發起對話",
   "agent_teams_chat_summary_hint": "較早的對話已自動摘要",
   "agent_teams_chat_confirm_title": "確認建立",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "未找到符合的卡片",
   "agent_teams_chat_share_live": "執行中·員工將自動讀取",
   "agent_teams_chat_shared": "已分享到《{name}》",
-  "agent_teams_chat_pick_team": "從左側選擇團隊查看會話",
-  "agent_teams_chat_team_session_count": "{count} 個會話",
-  "agent_teams_chat_back_to_teams": "返回團隊列表",
   "agent_teams_chat_shared_to": "已分享到《{name}》",
   "agent_teams_panel_retry_node": "重新執行「{node}」",
   "agent_teams_panel_retry_full": "從頭執行全部步驟",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "暫無成員",
   "agent_teams_chat_col_agents": "數位員工",
   "agent_teams_chat_empty_history": "還沒有對話——在團隊頁向數位員工發起第一次協作。",
-  "agent_teams_chat_pick_agent": "從左側選擇一位數位員工，或發起新會話。"
+  "agent_teams_chat_pick_agent": "從左側選擇一位數位員工。",
+  "agent_teams_chat_start_from_team": "去團隊頁發起對話",
+  "agent_teams_chat_session_not_found": "該會話不存在或已被刪除。",
+  "agent_teams_chat_unread": "未讀",
+  "agent_teams_chat_unread_count": "{count} 個未讀",
+  "agent_teams_chat_member_disabled": "該數位員工已停用，無法發起對話。",
+  "agent_teams_chat_send_first": "發第一則訊息開始對話"
 }

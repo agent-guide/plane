@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "Materiaal verwerken",
   "agent_teams_chat_input_placeholder": "Stuur een bericht…",
   "agent_teams_chat_send": "Versturen",
-  "agent_teams_chat_no_session": "Kies of start een gesprek.",
   "agent_teams_chat_with": "Chatten met {name}",
   "agent_teams_chat_send_failed": "Genereren mislukt. Probeer het opnieuw.",
   "agent_teams_chat_copy": "Kopiëren",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Optie toevoegen",
   "agent_teams_canvas_delete_node": "Node verwijderen",
   "agent_teams_canvas_select_node_hint": "Klik op een node in het canvas om de eigenschappen te bewerken. Sleep vanaf het stipje onder een node naar de volgende node om ze te verbinden. Delete/Backspace verwijdert de geselecteerde node.",
-  "agent_teams_chat_empty_hint": "Tik op “Chatten” bij een teamlid, of kies een digitale collega om te beginnen",
   "agent_teams_chat_new": "Gesprek starten",
   "agent_teams_chat_summary_hint": "Eerdere gesprek is automatisch samengevat",
   "agent_teams_chat_confirm_title": "Aanmaken bevestigen",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Geen overeenkomende kaarten gevonden",
   "agent_teams_chat_share_live": "In uitvoering · agent leest het automatisch in",
   "agent_teams_chat_shared": "Gedeeld naar “{name}”",
-  "agent_teams_chat_pick_team": "Kies links een team om de gesprekken te zien",
-  "agent_teams_chat_team_session_count": "{count} gesprekken",
-  "agent_teams_chat_back_to_teams": "Terug naar teams",
   "agent_teams_chat_shared_to": "Gedeeld naar “{name}”",
   "agent_teams_panel_retry_node": "“{node}” opnieuw uitvoeren",
   "agent_teams_panel_retry_full": "Alle stappen vanaf het begin uitvoeren",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Nog geen leden",
   "agent_teams_chat_col_agents": "Digitale medewerkers",
   "agent_teams_chat_empty_history": "Nog geen gesprekken — start de eerste samenwerking vanaf een teampagina.",
-  "agent_teams_chat_pick_agent": "Kies links een digitale medewerker of start een nieuw gesprek."
+  "agent_teams_chat_pick_agent": "Kies links een digitale medewerker.",
+  "agent_teams_chat_start_from_team": "Begin via een teampagina",
+  "agent_teams_chat_session_not_found": "Dit gesprek bestaat niet of is verwijderd.",
+  "agent_teams_chat_unread": "Ongelezen",
+  "agent_teams_chat_unread_count": "{count} ongelezen",
+  "agent_teams_chat_member_disabled": "Deze digitale medewerker is gedeactiveerd en kan geen gesprekken ontvangen.",
+  "agent_teams_chat_send_first": "Stuur het eerste bericht om te beginnen"
 }

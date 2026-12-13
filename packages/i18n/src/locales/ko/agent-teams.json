@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "자료 처리 중",
   "agent_teams_chat_input_placeholder": "메시지 보내기…",
   "agent_teams_chat_send": "보내기",
-  "agent_teams_chat_no_session": "대화를 선택하거나 시작하세요.",
   "agent_teams_chat_with": "{name}과 대화",
   "agent_teams_chat_send_failed": "생성에 실패했습니다. 다시 시도하세요.",
   "agent_teams_chat_copy": "복사",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "선택지 추가",
   "agent_teams_canvas_delete_node": "노드 삭제",
   "agent_teams_canvas_select_node_hint": "캔버스의 노드를 클릭해 속성을 편집하세요. 노드 아래 점에서 드래그해 다음 노드로 연결합니다. Delete/Backspace로 선택한 노드를 삭제합니다.",
-  "agent_teams_chat_empty_hint": "팀 멤버 목록에서 '대화'를 누르거나 AI 동료를 선택해 시작하세요",
   "agent_teams_chat_new": "대화 시작",
   "agent_teams_chat_summary_hint": "이전 대화는 자동 요약되었습니다",
   "agent_teams_chat_confirm_title": "생성 확인",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "일치하는 카드가 없습니다",
   "agent_teams_chat_share_live": "실행 중·자동으로 읽습니다",
   "agent_teams_chat_shared": "\"{name}\"에 공유했습니다",
-  "agent_teams_chat_pick_team": "왼쪽에서 팀을 선택해 대화를 보세요",
-  "agent_teams_chat_team_session_count": "대화 {count}개",
-  "agent_teams_chat_back_to_teams": "팀 목록으로 돌아가기",
   "agent_teams_chat_shared_to": "\"{name}\"에 공유됨",
   "agent_teams_panel_retry_node": "「{node}」 다시 실행",
   "agent_teams_panel_retry_full": "처음부터 모든 단계 실행",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "멤버가 없습니다",
   "agent_teams_chat_col_agents": "디지털 직원",
   "agent_teams_chat_empty_history": "아직 대화가 없습니다. 팀 페이지에서 첫 협업을 시작하세요.",
-  "agent_teams_chat_pick_agent": "왼쪽에서 디지털 직원을 선택하거나 새 대화를 시작하세요."
+  "agent_teams_chat_pick_agent": "왼쪽에서 디지털 직원을 선택하세요.",
+  "agent_teams_chat_start_from_team": "팀 페이지에서 시작",
+  "agent_teams_chat_session_not_found": "이 대화는 존재하지 않거나 삭제되었습니다.",
+  "agent_teams_chat_unread": "읽지 않음",
+  "agent_teams_chat_unread_count": "읽지 않음 {count}개",
+  "agent_teams_chat_member_disabled": "이 디지털 직원은 중지되어 대화를 시작할 수 없습니다.",
+  "agent_teams_chat_send_first": "첫 메시지를 보내 대화를 시작하세요"
 }

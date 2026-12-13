@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "ამუშავებს მასალებს",
   "agent_teams_chat_input_placeholder": "მისწერეთ შეტყობინება…",
   "agent_teams_chat_send": "გაგზავნა",
-  "agent_teams_chat_no_session": "აირჩიეთ ან დაიწყეთ სესია.",
   "agent_teams_chat_with": "საუბარი {name}-თან",
   "agent_teams_chat_send_failed": "გენერაცია ვერ მოხერხდა, ცადეთ ხელახლა.",
   "agent_teams_chat_copy": "ასლი",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "ვარიანტის დამატება",
   "agent_teams_canvas_delete_node": "კვანძის წაშლა",
   "agent_teams_canvas_select_node_hint": "დააჭირეთ ბაითზე კვანძს თვისებების რედაქტირებისთვის; კვანძის ქვემოთა წერტილიდან გადმოათრიეთ ხაზი შემდეგ კვანძამდე. Delete/Backspace შლის მონიშნულ კვანძს.",
-  "agent_teams_chat_empty_hint": "გუნდის წევრების სიაში დააჭირეთ „საუბარს“ ან აირჩიეთ თანამშრომელი დასაწყისისთვის",
   "agent_teams_chat_new": "საუბრის დაწყება",
   "agent_teams_chat_summary_hint": "უფრო ადრეული საუბარი ავტომატურად შეჯამდა",
   "agent_teams_chat_confirm_title": "შექმნის დადასტურება",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "შესაბამისი ბარათი ვერ მოიძებნა",
   "agent_teams_chat_share_live": "სრულდება · თანამშრომელი ავტომატურად წაიკითხავს",
   "agent_teams_chat_shared": "გაზიარდა „{name}“-ში",
-  "agent_teams_chat_pick_team": "მარცხნიდან აირჩიეთ გუნდი სესიების სანახავად",
-  "agent_teams_chat_team_session_count": "{count} სესია",
-  "agent_teams_chat_back_to_teams": "გუნდების სიაზე დაბრუნება",
   "agent_teams_chat_shared_to": "გაზიარდა „{name}“-ში",
   "agent_teams_panel_retry_node": "ხელახლა შესრულება „{node}“",
   "agent_teams_panel_retry_full": "ყველა ნაბიჯის თავიდან შესრულება",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "წევრები ჯერ არ არის",
   "agent_teams_chat_col_agents": "ციფრული თანამშრომლები",
   "agent_teams_chat_empty_history": "დიალოგები ჯერ არ არის — პირველი თანამშრომლობა გუნდის გვერდიდან დაიწყეთ.",
-  "agent_teams_chat_pick_agent": "აირჩიეთ ციფრული თანამშრომელი მარცხნივ ან დაიწყეთ ახალი დიალოგი."
+  "agent_teams_chat_pick_agent": "აირჩიეთ ციფრული თანამშრომელი მარცხნივ.",
+  "agent_teams_chat_start_from_team": "დაიწყეთ გუნდის გვერდიდან",
+  "agent_teams_chat_session_not_found": "ეს დიალოგი არ არსებობს ან წაიშალა.",
+  "agent_teams_chat_unread": "წაუკითხავი",
+  "agent_teams_chat_unread_count": "წაუკითხავი: {count}",
+  "agent_teams_chat_member_disabled": "ეს ციფრული თანამშრომელი გათიშულია და დიალოგი შეუძლებელია.",
+  "agent_teams_chat_send_first": "დაიწყეთ პირველი შეტყობინების გაგზავნით"
 }

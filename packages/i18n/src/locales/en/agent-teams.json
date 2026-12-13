@@ -123,7 +123,6 @@
   "agent_teams_chat_progress_material_running": "Processing material",
   "agent_teams_chat_input_placeholder": "Message them…",
   "agent_teams_chat_send": "Send",
-  "agent_teams_chat_no_session": "Select or start a conversation.",
   "agent_teams_chat_with": "Chat with {name}",
   "agent_teams_chat_send_failed": "Generation failed. Please retry.",
   "agent_teams_chat_copy": "Copy",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Add option",
   "agent_teams_canvas_delete_node": "Delete node",
   "agent_teams_canvas_select_node_hint": "Click a node on the canvas to edit its properties. Drag from the dot below a node to connect it to the next node. Delete/Backspace deletes the selected node.",
-  "agent_teams_chat_empty_hint": "Tap “Chat” on a team member, or pick an AI teammate to start",
   "agent_teams_chat_new": "Chat",
   "agent_teams_chat_summary_hint": "Earlier conversation was auto-summarized",
   "agent_teams_chat_confirm_title": "Create",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "No matching cards",
   "agent_teams_chat_share_live": "Running · agent will pick it up",
   "agent_teams_chat_shared": "Shared to \"{name}\"",
-  "agent_teams_chat_pick_team": "Pick a team on the left to see its chats",
-  "agent_teams_chat_team_session_count": "{count} chats",
-  "agent_teams_chat_back_to_teams": "Back to teams",
   "agent_teams_chat_shared_to": "Shared to \"{name}\"",
   "agent_teams_panel_retry_node": "Re-run \"{node}\"",
   "agent_teams_panel_retry_full": "Run all steps from the beginning",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "No members yet",
   "agent_teams_chat_col_agents": "Digital employees",
   "agent_teams_chat_empty_history": "No conversations yet — start your first collaboration from a team page.",
-  "agent_teams_chat_pick_agent": "Pick a digital employee on the left, or start a new conversation."
+  "agent_teams_chat_pick_agent": "Pick a digital employee on the left.",
+  "agent_teams_chat_start_from_team": "Start from a team page",
+  "agent_teams_chat_session_not_found": "This conversation doesn't exist or was deleted.",
+  "agent_teams_chat_unread": "Unread",
+  "agent_teams_chat_unread_count": "{count} unread",
+  "agent_teams_chat_member_disabled": "This digital employee is deactivated and can't be chatted with.",
+  "agent_teams_chat_send_first": "Send the first message to start"
 }

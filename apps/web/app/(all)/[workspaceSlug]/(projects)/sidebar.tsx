@@ -6,8 +6,7 @@
 
 import { isEmpty } from "lodash-es";
 import { observer } from "mobx-react";
-import { useParams } from "next/navigation";
-import { useLocation } from "react-router";
+import { useParams, usePathname } from "next/navigation";
 // plane helpers
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -15,7 +14,8 @@ import { useTranslation } from "@plane/i18n";
 import { SidebarWrapper } from "@/components/sidebar/sidebar-wrapper";
 import { SidebarAgentTeamsList } from "@/components/workspace/sidebar/agent-teams-list";
 import { SidebarFavoritesMenu } from "@/components/workspace/sidebar/favorites/favorites-menu";
-import { ChatHistorySidebar } from "@/components/agent-teams/chat/history-sidebar";
+import { AgentChatSidebar } from "@/components/agent-teams/chat/sidebars";
+import { isChatPath } from "@/components/agent-teams/helper";
 import { SidebarProjectsList } from "@/components/workspace/sidebar/projects-list";
 import { SidebarQuickActions } from "@/components/workspace/sidebar/quick-actions";
 import { SidebarMenuItems } from "@/components/workspace/sidebar/sidebar-menu-items";
@@ -29,8 +29,7 @@ export const AppSidebar = observer(function AppSidebar() {
   const { t } = useTranslation();
   // derived values
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
-  const location = useLocation();
-  const pathname = location.pathname;
+  const pathname = usePathname();
   /* 第二栏视图：轨道主菜单「项目 / 团队」切换（路由跟随在轨道层统一驱动） */
   const sidebarView = useSidebarView();
   // store hooks
@@ -49,13 +48,14 @@ export const AppSidebar = observer(function AppSidebar() {
 
   const isFavoriteEmpty = isEmpty(groupedFavorites);
 
-  /* 会话页（/agent-teams/chat）：主侧栏直接呈现第一竖栏聊天历史
-    （redesign 12-13 终态）——项目结构退出，团队列表也不重复；
-     选中态经 ?agent= 与会话页共享。 */
-  if (pathname?.startsWith(`/${workspaceSlug}/agent-teams/chat`)) {
+  /* 会话页（/agent-teams/chat）：主侧栏即第一竖栏——按数字员工聚合的通讯录
+     （redesign 12-12 §7.2「聊天模式侧栏去掉项目结构」）。项目列表与团队列表
+     都不在这里：找员工走成员简介页的「发起对话」。选中态在 URL（?session=），
+     与会话页天然同步，不需要跨树通信。 */
+  if (workspaceSlug && isChatPath(pathname, workspaceSlug)) {
     return (
       <SidebarWrapper title={t("agent_teams_chat_col_agents")}>
-        <ChatHistorySidebar workspaceSlug={workspaceSlug ?? ""} />
+        <AgentChatSidebar workspaceSlug={workspaceSlug} />
       </SidebarWrapper>
     );
   }

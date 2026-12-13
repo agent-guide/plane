@@ -71,9 +71,10 @@ export function useSidebarViewRouteSync(workspaceSlug: string | undefined, pathn
     if (!workspaceSlug || !pathname) return;
     const teamsBase = `/${workspaceSlug}/agent-teams/`;
     const projectsBase = `/${workspaceSlug}/projects/`;
-    // /agent-teams/chat/ 同样切团队视图（12-13 §7.2「侧栏去项目结构」）：
-    // 聊天主战场只挂团队结构，项目列表不再混入。
-    if (pathname.startsWith(teamsBase)) {
+    // 会话页（/agent-teams/chat）不在其列：它自己接管主侧栏内容（见
+    // AppSidebar），轨道主菜单也不把它点亮为「团队」——进入它不该翻转
+    // 用户上次在「项目 / 团队」之间选的视图。
+    if (pathname.startsWith(teamsBase) && !pathname.includes("/chat/")) {
       setSidebarView("teams");
     } else if (pathname.startsWith(projectsBase)) {
       setSidebarView("projects");

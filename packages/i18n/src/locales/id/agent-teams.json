@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Memproses materi",
   "agent_teams_chat_input_placeholder": "Kirim pesan…",
   "agent_teams_chat_send": "Kirim",
-  "agent_teams_chat_no_session": "Pilih atau mulai percakapan.",
   "agent_teams_chat_with": "Chat dengan {name}",
   "agent_teams_chat_send_failed": "Gagal menghasilkan. Coba lagi.",
   "agent_teams_chat_copy": "Salin",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Tambah opsi",
   "agent_teams_canvas_delete_node": "Hapus node",
   "agent_teams_canvas_select_node_hint": "Klik node di kanvas untuk mengedit propertinya; seret dari titik di bawah node ke node berikutnya untuk menghubungkannya. Delete/Backspace menghapus node yang dipilih.",
-  "agent_teams_chat_empty_hint": "Ketuk «Obrolan» pada anggota tim atau pilih anggota AI",
   "agent_teams_chat_new": "Mulai obrolan",
   "agent_teams_chat_summary_hint": "Percakapan sebelumnya diringkas otomatis",
   "agent_teams_chat_confirm_title": "Konfirmasi pembuatan",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Tidak ada kartu yang cocok",
   "agent_teams_chat_share_live": "Berjalan · agent akan membacanya otomatis",
   "agent_teams_chat_shared": "Dibagikan ke \"{name}\"",
-  "agent_teams_chat_pick_team": "Pilih tim di sebelah kiri untuk melihat percakapannya",
-  "agent_teams_chat_team_session_count": "{count} percakapan",
-  "agent_teams_chat_back_to_teams": "Kembali ke daftar tim",
   "agent_teams_chat_shared_to": "Dibagikan ke \"{name}\"",
   "agent_teams_panel_retry_node": "Jalankan ulang \"{node}\"",
   "agent_teams_panel_retry_full": "Jalankan semua langkah dari awal",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Belum ada anggota",
   "agent_teams_chat_col_agents": "Karyawan digital",
   "agent_teams_chat_empty_history": "Belum ada percakapan — mulai kolaborasi pertama dari halaman tim.",
-  "agent_teams_chat_pick_agent": "Pilih karyawan digital di kiri, atau mulai percakapan baru."
+  "agent_teams_chat_pick_agent": "Pilih karyawan digital di kiri.",
+  "agent_teams_chat_start_from_team": "Mulai dari halaman tim",
+  "agent_teams_chat_session_not_found": "Percakapan ini tidak ada atau telah dihapus.",
+  "agent_teams_chat_unread": "Belum dibaca",
+  "agent_teams_chat_unread_count": "{count} belum dibaca",
+  "agent_teams_chat_member_disabled": "Karyawan digital ini dinonaktifkan dan tidak dapat diajak bicara.",
+  "agent_teams_chat_send_first": "Kirim pesan pertama untuk memulai"
 }

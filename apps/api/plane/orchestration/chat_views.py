@@ -4,36 +4,36 @@
 
 端点（挂 /api/workspaces/<slug>/agent-teams/ 域）：
 - GET/POST   conversations/                    会话列表 / 创建（team+member）
-- PATCH/DELETE conversations/{id}/             改名 / 软删（整会话）
+- PATCH/DELETE conversations/{id}/             标记已读·恢复 / 软删（整会话）
 - GET        conversations/{id}/messages/      历史（before 游标分页）
-- POST       conversations/{id}/messages/      发消息 → SSE 流式返回员工回复
-                                             （写库+流式透传一体；断线走 stream 续传）
-- GET        conversations/{id}/stream/        断线续传（?message= 回复消息 id）
+- POST       conversations/{id}/messages/      发消息（落库 + ack，turn 交 worker）
+- GET        conversations/{id}/stream/        回复实时投递（?message= 回复消息 id）
 
-权限（一期私有）：workspace 成员 + 会话发起人；成员行「对话」入口对
-团队成员开放创建。
+会话模型：多会话（2026-12-13，agent-teams-ui-redesign §7.2）——同一（团队,
+成员,发起人）可并存多个活跃会话；会话标题取自首条用户消息（此前为空，
+ChatGPT/Claude 同构），首条消息之前列表回员工名兜底。
+
+权限（一期私有）：workspace 成员 + 会话发起人；成员简介页「发起对话」入口
+对团队成员开放创建。
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 
-from django.db import IntegrityError
+from django.db.models import DateTimeField, Exists, F, OuterRef, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone as dj_tz
 from rest_framework.response import Response
 
-from plane.app.views.base import BaseAPIView
 from plane.errors import error_payload
-from .permissions import OrchestrationBaseView, WS_MEMBER, WS_ADMIN
+from .permissions import OrchestrationBaseView, WS_MEMBER
 
 from .models import AgentConversation, AgentMessage, AgentTeam
-from .services import TeamDomainError
 
-
-def _error_response(exc: TeamDomainError):
-    """统一错误出口（与 orchestration.views 同款）：信封经 errors.error_payload。"""
-    from plane.errors import error_payload
-    return Response(error_payload(exc.code, exc.message), status=exc.status)
+# 会话标题取自首条用户消息的截断长度（列表栏宽约 18 个汉字，超出截断）
+CONVERSATION_TITLE_MAX_LEN = 40
 
 
 def _unread_flag(c: AgentConversation) -> bool:
@@ -42,30 +42,45 @@ def _unread_flag(c: AgentConversation) -> bool:
     unread = getattr(c, "unread_annotated", None)
     if unread is not None:
         return bool(unread)
-    from django.utils import timezone as dj_tz
-    import datetime as _dt
     # 未读过（last_read_at 为空）→ 从头算；gt NULL 在 SQL 恒假，须兜底
-    since = c.last_read_at or dj_tz.make_aware(_dt.datetime(1970, 1, 1))
+    since = c.last_read_at or dj_tz.make_aware(dt.datetime(1970, 1, 1))
     # 排除空占位行（text 型且文本为空——流式回复的占位）；确认卡/流程卡值得看
     return (c.messages.filter(role=AgentMessage.Role.AGENT, created_at__gt=since)
             .exclude(kind=AgentMessage.Kind.TEXT, content__text="").exists())
 
 
+def _conversation_title(c: AgentConversation) -> str:
+    """会话标题 = 首条用户消息（压平换行、截断）。落库值优先；存量未回填
+    （迁移 0025 之前建的会话）读时按同一规则推导，没有用户消息则为空。"""
+    if c.title:
+        return c.title
+    first = c.messages.filter(role=AgentMessage.Role.USER).order_by("created_at").first()
+    return " ".join(str((first.content or {}).get("text") or "").split())[:CONVERSATION_TITLE_MAX_LEN] if first else ""
+
+
 def _conversation_json(c: AgentConversation, last_message: str = "",
-                       last_error: dict | None = None) -> dict:
-    from .agent_directory import resolve_agent_names
-    names = resolve_agent_names([c.agent_member.agent_definition_id], str(c.workspace_id))
-    agent_name = names.get(c.agent_member.agent_definition_id) or c.agent_member.role
+                       last_error: dict | None = None,
+                       names: dict[str, str] | None = None) -> dict:
+    """会话列表项。names 为预解析的「定义 id → 显示名」映射（列表端点按
+    定义去重批量解析后传入）；缺省时单条解析（创建/已读响应）。"""
+    definition_id = c.agent_member.agent_definition_id
+    if names is None:
+        from .agent_directory import resolve_agent_names
+        names = resolve_agent_names([definition_id], str(c.workspace_id))
+    agent_name = names.get(definition_id) or c.agent_member.role
     return {
         "id": c.id,
         "teamId": str(c.team_id),
         "teamName": c.team.name,
         "agentMemberId": str(c.agent_member_id),
-        "agentDefinitionId": c.agent_member.agent_definition_id,
+        "agentDefinitionId": definition_id,
         "agentName": agent_name,
         "agentRole": c.agent_member.role,
-        "title": c.title or agent_name,
+        # 标题=首条用户消息；空=尚无用户消息。不回退员工名——员工名由界面
+        # 的员工头部承载，会话行再显示一遍等于每一行都是同一个名字
+        "title": _conversation_title(c),
         "summaryCompacted": bool(c.summary),
+        "createdAt": c.created_at.isoformat(),
         "lastMessageAt": c.last_message_at.isoformat() if c.last_message_at else None,
         "lastMessagePreview": last_message[:80],
         # 最后一条消息的错误结构（text 为空的错误轮次，预览文案由前端
@@ -128,26 +143,34 @@ class ConversationsEndpoint(OrchestrationBaseView):
     workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     """会话列表 / 创建。"""
 
+    # 列表上限：会话页三竖栏一次取全（前端不再分页；超出部分经归档收敛）
+    LIST_LIMIT = 100
+
     def get(self, request, slug):
-        # 归档视图（?archived=1）：软删会话；默认活跃视图
+        """会话列表，最近活跃在前（尚无消息的新会话排最前）；?archived=1 查软删会话。"""
         archived = request.GET.get("archived") == "1"
-        from django.db.models import Exists, OuterRef, Value
-        from django.db.models.functions import Coalesce
-        from django.db.models import DateTimeField
-        import datetime as _dt
-        from django.utils import timezone as _tz
-        epoch = _tz.make_aware(_dt.datetime(1970, 1, 1))
+        epoch = dj_tz.make_aware(dt.datetime(1970, 1, 1))
         agent_unread = AgentMessage.objects.filter(
             conversation=OuterRef("pk"), role=AgentMessage.Role.AGENT,
-            created_at__gt=Coalesce(OuterRef("last_read_at"), Value(epoch, output_field=DateTimeField()))
+            created_at__gt=Coalesce(OuterRef("last_read_at"), Value(epoch, output_field=DateTimeField())),
         ).exclude(kind=AgentMessage.Kind.TEXT, content__text="")
-        convs = (AgentConversation.objects.filter(
+        # nulls_first 显式声明：Postgres 的 DESC 默认 NULLS FIRST、SQLite 相反——
+        # 不写死会因数据库而异（本地 SQLite 与生产 PG 排序不一致）
+        convs = list(AgentConversation.objects.filter(
             workspace__slug=slug, created_by=request.user,
             deleted_at__isnull=not archived)
             .annotate(unread_annotated=Exists(agent_unread))
-            .select_related("team", "agent_member").order_by("-last_message_at", "-created_at"))
+            .select_related("team", "agent_member")
+            .order_by(F("last_message_at").desc(nulls_first=True), "-created_at")[:self.LIST_LIMIT])
+        if not convs:
+            return Response([])
+        # 显示名是定义元数据：按定义 id 去重后一次解析——解析走管理面 HTTP，
+        # 逐会话调用会把一次列表拖成 N 次外呼（同一员工多会话尤其）。
+        from .agent_directory import resolve_agent_names
+        names = resolve_agent_names(
+            {c.agent_member.agent_definition_id for c in convs}, str(convs[0].workspace_id))
         result = []
-        for c in convs[:100]:
+        for c in convs:
             last = c.messages.exclude(role="system").order_by("-created_at").first()
             content = (last.content or {}) if last else {}
             # 预览只回原始结构（text/error），显示文案由前端与会话页共用同一套
@@ -156,10 +179,13 @@ class ConversationsEndpoint(OrchestrationBaseView):
                 c,
                 last_message=str(content.get("text") or ""),
                 last_error=(content.get("error") if isinstance(content.get("error"), dict) else None),
+                names=names,
             ))
         return Response(result)
 
     def post(self, request, slug):
+        """新建会话（多会话模型）：每次调用新建一条，不与既有会话合并；
+        标题留空，由首条用户消息推导（见 messages POST）。"""
         team = AgentTeam.objects.filter(
             workspace__slug=slug, id=request.data.get("teamId")).first()
         if team is None:
@@ -168,36 +194,19 @@ class ConversationsEndpoint(OrchestrationBaseView):
             id=request.data.get("agentMemberId"), kind="agent", enabled=True).first()
         if member is None:
             return Response(error_payload("member_not_found", "agent member not found or not enabled"), status=404)
-        # 单会话模型（Slack DM/微信同构，2026-11-17 定案）：同一（团队,成员,
-        # 发起人）活跃会话唯一——重复发起幂等返回已有；删除会话后可再开新的
-        existing = AgentConversation.objects.filter(
-            team=team, agent_member=member, created_by=request.user,
-            deleted_at__isnull=True).first()
-        if existing is not None:
-            return Response(_conversation_json(existing), status=200)
-        try:
-            conv = AgentConversation.objects.create(
-                team=team, agent_member=member,
-                workspace=team.workspace, created_by=request.user,
-                title=request.data.get("title") or "")
-        except IntegrityError:
-            # 并发创建撞唯一约束（双击/双请求同秒）——重查返回已有，幂等收敛
-            conv = AgentConversation.objects.filter(
-                team=team, agent_member=member, created_by=request.user,
-                deleted_at__isnull=True).first()
-            if conv is None:
-                raise
-            return Response(_conversation_json(conv), status=200)
+        conv = AgentConversation.objects.create(
+            team=team, agent_member=member,
+            workspace=team.workspace, created_by=request.user)
         return Response(_conversation_json(conv), status=201)
 
 
 class ConversationDetailEndpoint(OrchestrationBaseView):
     workspace_roles = (WS_MEMBER, WS_MEMBER)  # 成员可及；所有权隐私（非发起人 404）由视图层承担
-    """改名（PATCH）/ 软删（DELETE，审计口径：仅整会话可删）。"""
+    """标记已读 / 恢复归档（PATCH）、软删（DELETE）。"""
 
     def patch(self, request, slug, conversation_id):
-        """标记已读 / 恢复归档。会话名=员工名（管理端权威数据），不可重命名
-        （单会话 DM 模型，微信同构；备注名属成员级偏好，留二期评估）。"""
+        """标记已读 / 恢复归档。标题由首条用户消息自动推导（多会话模型），
+        不接受客户端改名（备注名属成员级偏好，留二期评估）。"""
         conv = _load_conversation(request, slug, conversation_id)
         if conv is None:
             return Response({"error": "conversation not found"}, status=404)
@@ -259,6 +268,7 @@ class ConversationMessagesEndpoint(OrchestrationBaseView):
             existing = conv.messages.filter(client_message_id=client_message_id).first()
             if existing:
                 return Response(error_payload("client_duplicate"), status=409)
+        is_first_user_message = not conv.messages.filter(role=AgentMessage.Role.USER).exists()
         user_msg = AgentMessage.objects.create(
             conversation=conv, role=AgentMessage.Role.USER, kind=AgentMessage.Kind.TEXT,
             content={"text": text}, attachments=attachment_ids,
@@ -267,7 +277,14 @@ class ConversationMessagesEndpoint(OrchestrationBaseView):
             conversation=conv, role=AgentMessage.Role.AGENT, kind=AgentMessage.Kind.TEXT,
             content={"text": ""}, source_user_message=str(user_msg.id))
         conv.last_message_at = dj_tz.now()
-        conv.save(update_fields=["last_message_at", "updated_at"])
+        update_fields = ["last_message_at", "updated_at"]
+        # 会话标题 = 首条用户消息（ChatGPT/Claude 同构）：多会话靠它区分。
+        # 压平换行后截断；仅首条消息且尚无标题时写入，之后不再改动
+        # （纯附件消息 text 为空 → 标题保持空，列表回员工名）。
+        if is_first_user_message and not conv.title and text:
+            conv.title = " ".join(text.split())[:CONVERSATION_TITLE_MAX_LEN]
+            update_fields.append("title")
+        conv.save(update_fields=update_fields)
         # 连接解耦（2026-12-02，Claude/ChatGPT 模式）：turn 交给 Procrastinate
         # worker 持久执行，POST 立即返回 ack；实时投递由 stream 视图端点承担，
         # 客户端断线重连后从落库增量重取——生成不再随连接生死。
@@ -579,8 +596,12 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
         conv.save(update_fields=["last_message_at", "updated_at"])
         # 协议 v2 §五：操作响应定点返回受影响消息快照（确认卡 + 新流程卡），
         # 前端定点更新不回拉
-        return Response({"confirmedCard": _message_json(m, workspace_slug=slug), "flowCard": _message_json(flow_msg, workspace_slug=slug),
-                         "state": "confirmed", "issueId": str(issue.id)})
+        return Response({
+            "confirmedCard": _message_json(m, workspace_slug=slug),
+            "flowCard": _message_json(flow_msg, workspace_slug=slug),
+            "state": "confirmed",
+            "issueId": str(issue.id),
+        })
 
 
 class ConversationShareEndpoint(OrchestrationBaseView):

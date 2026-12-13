@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Przetwarzanie materiałów",
   "agent_teams_chat_input_placeholder": "Wyślij wiadomość…",
   "agent_teams_chat_send": "Wyślij",
-  "agent_teams_chat_no_session": "Wybierz lub rozpocznij rozmowę.",
   "agent_teams_chat_with": "Czat z {name}",
   "agent_teams_chat_send_failed": "Generowanie nie powiodło się. Spróbuj ponownie.",
   "agent_teams_chat_copy": "Kopiuj",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Dodaj opcję",
   "agent_teams_canvas_delete_node": "Usuń węzeł",
   "agent_teams_canvas_select_node_hint": "Kliknij węzeł na kanwie, aby edytować jego właściwości. Przeciągnij od kropki pod węzłem, aby połączyć go z następnym. Delete/Backspace usuwa zaznaczony węzeł.",
-  "agent_teams_chat_empty_hint": "Dotknij „Rozmowa” przy członku zespołu lub wybierz członka AI",
   "agent_teams_chat_new": "Rozpocznij rozmowę",
   "agent_teams_chat_summary_hint": "Wcześniejsza rozmowa została automatycznie podsumowana",
   "agent_teams_chat_confirm_title": "Potwierdź utworzenie",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Brak pasujących kart",
   "agent_teams_chat_share_live": "W trakcie · pracownik odbierze automatycznie",
   "agent_teams_chat_shared": "Udostępniono do „{name}”",
-  "agent_teams_chat_pick_team": "Wybierz zespół po lewej, aby zobaczyć jego rozmowy",
-  "agent_teams_chat_team_session_count": "{count, plural, one {# rozmowa} few {# rozmowy} many {# rozmów} other {# rozmów}}",
-  "agent_teams_chat_back_to_teams": "Wróć do listy zespołów",
   "agent_teams_chat_shared_to": "Udostępniono do „{name}”",
   "agent_teams_panel_retry_node": "Uruchom ponownie „{node}\"",
   "agent_teams_panel_retry_full": "Uruchom wszystkie kroki od początku",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Brak członków",
   "agent_teams_chat_col_agents": "Pracownicy cyfrowi",
   "agent_teams_chat_empty_history": "Brak rozmów — rozpocznij pierwszą współpracę ze strony zespołu.",
-  "agent_teams_chat_pick_agent": "Wybierz pracownika cyfrowego po lewej lub rozpocznij nową rozmowę."
+  "agent_teams_chat_pick_agent": "Wybierz pracownika cyfrowego po lewej.",
+  "agent_teams_chat_start_from_team": "Zacznij od strony zespołu",
+  "agent_teams_chat_session_not_found": "Ta rozmowa nie istnieje lub została usunięta.",
+  "agent_teams_chat_unread": "Nieprzeczytane",
+  "agent_teams_chat_unread_count": "Nieprzeczytane: {count}",
+  "agent_teams_chat_member_disabled": "Ten pracownik cyfrowy jest wyłączony i nie może prowadzić rozmów.",
+  "agent_teams_chat_send_first": "Wyślij pierwszą wiadomość, aby zacząć"
 }

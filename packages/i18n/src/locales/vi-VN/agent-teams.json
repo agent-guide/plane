@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Đang xử lý tài liệu",
   "agent_teams_chat_input_placeholder": "Gửi tin nhắn…",
   "agent_teams_chat_send": "Gửi",
-  "agent_teams_chat_no_session": "Chọn hoặc bắt đầu hội thoại.",
   "agent_teams_chat_with": "Trò chuyện với {name}",
   "agent_teams_chat_send_failed": "Tạo nội dung thất bại. Thử lại.",
   "agent_teams_chat_copy": "Sao chép",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Thêm tùy chọn",
   "agent_teams_canvas_delete_node": "Xóa node",
   "agent_teams_canvas_select_node_hint": "Nhấp vào node trên canvas để chỉnh thuộc tính; kéo từ chấm tròn bên dưới node tới node tiếp theo để nối. Delete/Backspace xóa node đang chọn.",
-  "agent_teams_chat_empty_hint": "Chạm «Trò chuyện» trên một thành viên nhóm hoặc chọn thành viên AI",
   "agent_teams_chat_new": "Bắt đầu trò chuyện",
   "agent_teams_chat_summary_hint": "Cuộc trò chuyện trước đó đã được tự động tóm tắt",
   "agent_teams_chat_confirm_title": "Xác nhận tạo",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Không tìm thấy thẻ phù hợp",
   "agent_teams_chat_share_live": "Đang chạy · agent sẽ tự động đọc",
   "agent_teams_chat_shared": "Đã chia sẻ sang \"{name}\"",
-  "agent_teams_chat_pick_team": "Chọn nhóm ở bên trái để xem hội thoại",
-  "agent_teams_chat_team_session_count": "{count} hội thoại",
-  "agent_teams_chat_back_to_teams": "Quay lại danh sách nhóm",
   "agent_teams_chat_shared_to": "Đã chia sẻ sang \"{name}\"",
   "agent_teams_panel_retry_node": "Chạy lại «{node}»",
   "agent_teams_panel_retry_full": "Chạy lại từ đầu",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Chưa có thành viên",
   "agent_teams_chat_col_agents": "Nhân viên số",
   "agent_teams_chat_empty_history": "Chưa có hội thoại — bắt đầu lần cộng tác đầu tiên từ trang nhóm.",
-  "agent_teams_chat_pick_agent": "Chọn một nhân viên số bên trái hoặc bắt đầu hội thoại mới."
+  "agent_teams_chat_pick_agent": "Chọn một nhân viên số bên trái.",
+  "agent_teams_chat_start_from_team": "Bắt đầu từ trang nhóm",
+  "agent_teams_chat_session_not_found": "Hội thoại này không tồn tại hoặc đã bị xóa.",
+  "agent_teams_chat_unread": "Chưa đọc",
+  "agent_teams_chat_unread_count": "{count} chưa đọc",
+  "agent_teams_chat_member_disabled": "Nhân viên số này đã bị tạm ngưng, không thể bắt đầu hội thoại.",
+  "agent_teams_chat_send_first": "Gửi tin nhắn đầu tiên để bắt đầu"
 }

@@ -125,7 +125,6 @@
   "agent_teams_chat_progress_material_running": "Zpracovávám materiály",
   "agent_teams_chat_input_placeholder": "Odeslat zprávu…",
   "agent_teams_chat_send": "Odeslat",
-  "agent_teams_chat_no_session": "Vyberte nebo zahajte konverzaci.",
   "agent_teams_chat_with": "Chat s {name}",
   "agent_teams_chat_send_failed": "Generování selhalo. Zkuste to znovu.",
   "agent_teams_chat_copy": "Kopírovat",
@@ -461,7 +460,6 @@
   "agent_teams_canvas_add_option": "Přidat možnost",
   "agent_teams_canvas_delete_node": "Odstranit uzel",
   "agent_teams_canvas_select_node_hint": "Kliknutím na uzel na plátně upravíte jeho vlastnosti. Přetáhněte od tečky pod uzlem k dalšímu uzlu, abyste je spojili. Delete/Backspace vybraný uzel odstraní.",
-  "agent_teams_chat_empty_hint": "Klepněte na „Chat“ u člena týmu nebo vyberte člena AI",
   "agent_teams_chat_new": "Zahájit chat",
   "agent_teams_chat_summary_hint": "Dřívější konverzace byla automaticky shrnuta",
   "agent_teams_chat_confirm_title": "Potvrdit vytvoření",
@@ -516,9 +514,6 @@
   "agent_teams_chat_share_empty": "Nenalezeny žádné odpovídající karty",
   "agent_teams_chat_share_live": "Běží · agent ji automaticky přečte",
   "agent_teams_chat_shared": "Sdíleno na „{name}“",
-  "agent_teams_chat_pick_team": "Vyberte vlevo tým a zobrazte jeho konverzace",
-  "agent_teams_chat_team_session_count": "{count} konverzací",
-  "agent_teams_chat_back_to_teams": "Zpět na seznam týmů",
   "agent_teams_chat_shared_to": "Sdíleno na „{name}“",
   "agent_teams_panel_retry_node": "Znovu spustit „{node}\"",
   "agent_teams_panel_retry_full": "Spustit všechny kroky od začátku",
@@ -642,5 +637,11 @@
   "agent_teams_sidebar_no_members": "Zatím bez členů",
   "agent_teams_chat_col_agents": "Digitální zaměstnanci",
   "agent_teams_chat_empty_history": "Zatím žádné konverzace — zahajte první spolupráci ze stránky týmu.",
-  "agent_teams_chat_pick_agent": "Vlevo vyberte digitálního zaměstnance nebo zahajte novou konverzaci."
+  "agent_teams_chat_pick_agent": "Vlevo vyberte digitálního zaměstnance.",
+  "agent_teams_chat_start_from_team": "Začněte ze stránky týmu",
+  "agent_teams_chat_session_not_found": "Tato konverzace neexistuje nebo byla smazána.",
+  "agent_teams_chat_unread": "Nepřečtené",
+  "agent_teams_chat_unread_count": "Nepřečtené: {count}",
+  "agent_teams_chat_member_disabled": "Tento digitální zaměstnanec je deaktivován a nelze s ním konverzovat.",
+  "agent_teams_chat_send_first": "Odešlete první zprávu a začněte"
 }

@@ -17,19 +17,23 @@ import { ChatComposer, type PendingAttachment } from "./chat-composer";
 import { MessageBubble, StreamingBubble } from "./message-bubble";
 import { ShareModal } from "./modals";
 import { mergeHistory } from "./merge-history";
-import type { ChatMessage, ChatSession, StreamingAssistant } from "./types";
+import type { ChatMessage, StreamingAssistant } from "./types";
 import chatService from "@/services/agent-teams/chat.service";
+import type { AgentConversation } from "@/services/agent-teams/agent-chat.service";
 import { shareMessageToCard } from "@/services/agent-teams/agent-chat.service";
 
 export function ConversationPane({
   workspaceSlug,
   session,
+  disabled = false,
   onSessionsRefresh,
   onOpenCard,
 }: {
   workspaceSlug: string;
-  session: ChatSession;
-  /** 会话侧变化（未读清除/预览刷新）通知页面层重拉列表 */
+  session: AgentConversation;
+  /** 员工已停用：后端拒绝发消息，输入区整体置灰而不是发了才失败 */
+  disabled?: boolean;
+  /** 会话侧变化（未读清除/预览刷新）通知页面层重拉会话列表 */
   onSessionsRefresh: () => void;
   onOpenCard: (projectId: string, issueId: string) => void;
 }) {
@@ -65,10 +69,11 @@ export function ConversationPane({
       if (!cancelled) setMessages((prev) => mergeHistory(prev, list));
       return null;
     });
-    void chatService.markRead(workspaceSlug, conversationId).then(() => {
-      onSessionsRefresh();
-      return null;
-    });
+    // 在场即读：已读请求失败不阻塞列表刷新（未读标记由下一次刷新收敛）
+    void chatService
+      .markRead(workspaceSlug, conversationId)
+      .catch(() => undefined)
+      .then(() => onSessionsRefresh());
     const timer = setTimeout(() => setSummaryHintGone(true), 8000);
     return () => {
       cancelled = true;
@@ -183,7 +188,8 @@ export function ConversationPane({
           attachmentIds
         );
         // done 已定稿；此处仅在场即读 + 列表预览刷新（活跃会话未读恒清）
-        void chatService.markRead(workspaceSlug, conversationId).then(() => onSessionsRefresh());
+        await chatService.markRead(workspaceSlug, conversationId).catch(() => undefined);
+        onSessionsRefresh();
       } catch (err) {
         if ((err as Error).name === "AbortError") {
           // 停止（2026-12-02 语义变更）：服务端 worker 收敛 partial 并落
@@ -337,7 +343,7 @@ export function ConversationPane({
 
   return (
     <>
-      <div className="flex h-full min-w-0 flex-grow flex-col">
+      <div className="flex min-h-0 min-w-0 flex-grow flex-col">
         <div ref={streamRef} className="flex min-h-0 flex-grow flex-col gap-5 overflow-y-auto p-5">
           {messages.length === 0 && !streaming && (
             <div className="m-auto text-body-sm-regular text-tertiary">{t("agent_teams_chat_empty")}</div>
@@ -357,7 +363,7 @@ export function ConversationPane({
         </div>
         <ChatComposer
           workspaceSlug={workspaceSlug}
-          disabled={false}
+          disabled={disabled}
           sending={sending}
           showSummaryHint={Boolean(session.summaryCompacted) && !summaryHintGone}
           onStop={handleStop}

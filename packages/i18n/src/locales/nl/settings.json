@@ -76,7 +76,6 @@
       "time_zone": "Tijdzone"
     },
     "stats": {
-      "workload": "Werklast",
       "overview": "Overzicht",
       "created": "Aangemaakte werkitems",
       "assigned": "Toegewezen werkitems",
@@ -94,7 +93,8 @@
         "empty": "We konden geen gegevens vinden. Bekijk je invoer",
         "button": "Activiteit van vandaag downloaden",
         "button_loading": "Downloaden"
-      }
+      },
+      "approvals": "Te doen werkitems"
     },
     "actions": {
       "profile": "Profiel",
@@ -110,7 +110,8 @@
       "assigned": "Toegewezen",
       "created": "Aangemaakt",
       "subscribed": "Geabonneerd",
-      "activity": "Activiteit"
+      "activity": "Activiteit",
+      "approvals": "Te doen"
     },
     "empty_state": {
       "activity": {
