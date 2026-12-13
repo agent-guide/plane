@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "İş öğesi",
   "agent_teams_column_project": "Proje",
   "agent_teams_column_updated": "Güncellendi",
-  "agent_teams_work_items_title": "Etkin iş öğeleri",
-  "agent_teams_work_items_description": "Ekibin şu anda üzerinde çalıştığı iş öğeleri; tamamlanmış ve başarısız geçmiş projelerde görüntülenir.",
   "agent_teams_empty_tasks": "Devam eden iş öğesi yok",
   "agent_teams_empty_tasks_hint": "Ekibin projelerindeki iş öğeleri otomatik olarak devralınır ve tamamlandığında projeye geri döner.",
   "agent_teams_task_count": "{count} aktif görev",

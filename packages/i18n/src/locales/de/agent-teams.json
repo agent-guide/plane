@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Arbeitselement",
   "agent_teams_column_project": "Projekt",
   "agent_teams_column_updated": "Aktualisiert",
-  "agent_teams_work_items_title": "Aktive Arbeitselemente",
-  "agent_teams_work_items_description": "Arbeitselemente, an denen das Team gerade arbeitet; abgeschlossene und fehlgeschlagene Verläufe findest du in den Projekten.",
   "agent_teams_empty_tasks": "Keine laufenden Arbeitspakete",
   "agent_teams_empty_tasks_hint": "Arbeitselemente in den Projekten des Teams werden automatisch übernommen und nach Abschluss dorthin zurückgelegt.",
   "agent_teams_task_count": "{count} aktive Aufgaben",

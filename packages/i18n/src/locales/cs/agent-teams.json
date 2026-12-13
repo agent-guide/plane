@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Pracovní položka",
   "agent_teams_column_project": "Projekt",
   "agent_teams_column_updated": "Aktualizováno",
-  "agent_teams_work_items_title": "Aktivní pracovní položky",
-  "agent_teams_work_items_description": "Pracovní položky, na kterých tým právě pracuje; dokončenou a neúspěšnou historii najdete v projektech.",
   "agent_teams_empty_tasks": "Žádné probíhající pracovní položky",
   "agent_teams_empty_tasks_hint": "Pracovní položky v projektech týmu přebírá tým automaticky a po dokončení se vracejí do projektu.",
   "agent_teams_task_count": "{count} aktivních úkolů",

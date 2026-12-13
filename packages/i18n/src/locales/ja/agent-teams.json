@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "ワークアイテム",
   "agent_teams_column_project": "プロジェクト",
   "agent_teams_column_updated": "更新日時",
-  "agent_teams_work_items_title": "進行中のワークアイテム",
-  "agent_teams_work_items_description": "チームが現在対応しているワークアイテム。完了・失敗の履歴はプロジェクト内で確認できます。",
   "agent_teams_empty_tasks": "進行中のワークアイテムはありません",
   "agent_teams_empty_tasks_hint": "チームのプロジェクトにあるワークアイテムは自動的に引き継がれ、完了するとプロジェクトに戻ります。",
   "agent_teams_task_count": "アクティブなタスク {count} 件",

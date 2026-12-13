@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Item kerja",
   "agent_teams_column_project": "Proyek",
   "agent_teams_column_updated": "Diperbarui",
-  "agent_teams_work_items_title": "Item kerja aktif",
-  "agent_teams_work_items_description": "Item kerja yang sedang ditangani tim; riwayat selesai dan gagal dapat dilihat di proyek.",
   "agent_teams_empty_tasks": "Tidak ada item kerja yang sedang berjalan",
   "agent_teams_empty_tasks_hint": "Item kerja di proyek tim diambil alih secara otomatis dan dikembalikan ke proyek setelah selesai.",
   "agent_teams_task_count": "{count} tugas aktif",

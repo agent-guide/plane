@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Work item",
   "agent_teams_column_project": "Project",
   "agent_teams_column_updated": "Updated",
-  "agent_teams_work_items_title": "Active work items",
-  "agent_teams_work_items_description": "Work items the team is currently handling; completed and failed history lives in the projects.",
   "agent_teams_task_count": "{count} active tasks",
   "agent_teams_run_count": "{count} in progress",
   "agent_teams_load_failed": "Failed to load. Please retry.",

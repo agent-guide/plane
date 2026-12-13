@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Hạng mục công việc",
   "agent_teams_column_project": "Dự án",
   "agent_teams_column_updated": "Cập nhật",
-  "agent_teams_work_items_title": "Hạng mục công việc đang hoạt động",
-  "agent_teams_work_items_description": "Các hạng mục công việc nhóm đang xử lý; lịch sử hoàn tất và thất bại xem trong dự án.",
   "agent_teams_empty_tasks": "Không có hạng mục công việc đang thực hiện",
   "agent_teams_empty_tasks_hint": "Các hạng mục công việc trong dự án của nhóm được tự động tiếp nhận và trả về dự án khi hoàn thành.",
   "agent_teams_task_count": "{count} tác vụ đang hoạt động",

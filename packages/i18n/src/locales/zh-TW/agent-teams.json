@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "工作項",
   "agent_teams_column_project": "專案",
   "agent_teams_column_updated": "更新時間",
-  "agent_teams_work_items_title": "活躍工作項",
-  "agent_teams_work_items_description": "團隊正在處理的工作項；已完成與執行失敗的歷史工作項請到專案內查看。",
   "agent_teams_task_count": "{count} 個活躍任務",
   "agent_teams_run_count": "{count} 個進行中",
   "agent_teams_load_failed": "載入失敗，請重試。",

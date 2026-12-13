@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "სამუშაო ერთეული",
   "agent_teams_column_project": "პროექტი",
   "agent_teams_column_updated": "განახლების დრო",
-  "agent_teams_work_items_title": "აქტიური სამუშაო ერთეულები",
-  "agent_teams_work_items_description": "სამუშაო ერთეულები, რომლებზეც გუნდი ახლა მუშაობს; დასრულებული და ჩაშლილი ისტორიული ერთეულები პროექტში ნახეთ.",
   "agent_teams_task_count": "{count} აქტიური ამოცანა",
   "agent_teams_run_count": "{count} მიმდინარეობს",
   "agent_teams_load_failed": "ჩატვირთვა ვერ მოხერხდა, ცადეთ ხელახლა.",

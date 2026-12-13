@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "工作项",
   "agent_teams_column_project": "项目",
   "agent_teams_column_updated": "更新时间",
-  "agent_teams_work_items_title": "活跃工作项",
-  "agent_teams_work_items_description": "团队正在处理的工作项；已完成与执行失败的历史工作项请到项目内查看。",
   "agent_teams_task_count": "{count} 个活跃任务",
   "agent_teams_run_count": "{count} 个进行中",
   "agent_teams_load_failed": "加载失败，请重试。",

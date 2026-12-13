@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Работна задача",
   "agent_teams_column_project": "Проект",
   "agent_teams_column_updated": "Обновено",
-  "agent_teams_work_items_title": "Активни работни задачи",
-  "agent_teams_work_items_description": "Работните задачи, по които екипът работи в момента; историята с приключените и неуспешните задачи се пази в проектите.",
   "agent_teams_task_count": "{count} активни задачи",
   "agent_teams_run_count": "{count} в ход",
   "agent_teams_load_failed": "Не успя да се зареди. Моля, опитайте отново.",

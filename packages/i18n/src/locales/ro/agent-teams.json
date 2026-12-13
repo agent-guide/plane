@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Element de lucru",
   "agent_teams_column_project": "Proiect",
   "agent_teams_column_updated": "Actualizat",
-  "agent_teams_work_items_title": "Elemente de lucru active",
-  "agent_teams_work_items_description": "Elementele de lucru la care echipa lucrează acum; istoricul finalizat și eșuat se consultă în proiecte.",
   "agent_teams_empty_tasks": "Niciun element de lucru în curs",
   "agent_teams_empty_tasks_hint": "Elementele de lucru din proiectele echipei sunt preluate automat și revin în proiect după finalizare.",
   "agent_teams_task_count": "{count} sarcini active",

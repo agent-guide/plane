@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Work item",
   "agent_teams_column_project": "Project",
   "agent_teams_column_updated": "Bijgewerkt",
-  "agent_teams_work_items_title": "Actieve work items",
-  "agent_teams_work_items_description": "Work items waarmee het team nu bezig is; voltooide en mislukte geschiedenis vindt u in de projecten.",
   "agent_teams_task_count": "{count} actieve taken",
   "agent_teams_run_count": "{count} in uitvoering",
   "agent_teams_load_failed": "Laden mislukt. Probeer het opnieuw.",

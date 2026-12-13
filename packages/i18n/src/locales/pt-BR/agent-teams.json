@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Item de trabalho",
   "agent_teams_column_project": "Projeto",
   "agent_teams_column_updated": "Atualizado",
-  "agent_teams_work_items_title": "Itens de trabalho ativos",
-  "agent_teams_work_items_description": "Itens de trabalho que a equipe está tratando agora; o histórico concluído e com falha fica nos projetos.",
   "agent_teams_empty_tasks": "Nenhum item de trabalho em andamento",
   "agent_teams_empty_tasks_hint": "Os itens de trabalho dos projetos da equipe são assumidos automaticamente e retornam ao projeto quando concluídos.",
   "agent_teams_task_count": "{count} tarefas ativas",

@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Elemento di lavoro",
   "agent_teams_column_project": "Progetto",
   "agent_teams_column_updated": "Aggiornato",
-  "agent_teams_work_items_title": "Elementi di lavoro attivi",
-  "agent_teams_work_items_description": "Elementi di lavoro su cui il team sta lavorando; lo storico completato e non riuscito si consulta nei progetti.",
   "agent_teams_empty_tasks": "Nessun elemento di lavoro in corso",
   "agent_teams_empty_tasks_hint": "Gli elementi di lavoro nei progetti del team vengono presi in carico automaticamente e archiviati nel progetto al termine.",
   "agent_teams_task_count": "{count} attività attive",

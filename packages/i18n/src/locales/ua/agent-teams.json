@@ -66,8 +66,6 @@
   "agent_teams_column_work_item": "Робочий елемент",
   "agent_teams_column_project": "Проєкт",
   "agent_teams_column_updated": "Оновлено",
-  "agent_teams_work_items_title": "Активні робочі елементи",
-  "agent_teams_work_items_description": "Робочі елементи, над якими команда працює зараз; завершена та невдала історія зберігається в проєктах.",
   "agent_teams_empty_tasks": "Немає робочих елементів у роботі",
   "agent_teams_empty_tasks_hint": "Робочі елементи з проєктів команди приймаються автоматично, а після завершення повертаються в проєкт.",
   "agent_teams_task_count": "{count} активних завдань",
