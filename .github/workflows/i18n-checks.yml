@@ -1,4 +1,4 @@
-name: i18n sync check
+name: i18n checks
 
 on:
   workflow_dispatch:
@@ -12,12 +12,18 @@ on:
       - "ready_for_review"
     paths:
       - "packages/i18n/**"
-      - ".github/workflows/i18n-sync-check.yml"
+      - "apps/web/**"
+      - "apps/admin/**"
+      - "apps/space/**"
+      - ".github/workflows/i18n-checks.yml"
   push:
     branches:
       - "preview"
     paths:
       - "packages/i18n/**"
+      - "apps/web/**"
+      - "apps/admin/**"
+      - "apps/space/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -28,7 +34,7 @@ permissions:
 
 jobs:
   sync-check:
-    name: check:sync
+    name: i18n sync + usage
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: github.event_name == 'push' || github.event.pull_request.draft == false
@@ -49,3 +55,6 @@ jobs:
 
       - name: Run sync check
         run: pnpm dlx tsx packages/i18n/scripts/sync-check.ts --ci
+
+      - name: Run usage check
+        run: pnpm dlx tsx packages/i18n/scripts/usage-check.ts --ci
