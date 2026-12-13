@@ -339,9 +339,10 @@ export function ConversationSidebar({
     if (!window.confirm(t("agent_teams_chat_delete_confirm"))) return;
     try {
       await deleteConversation(workspaceSlug, target.id);
-      await mutate((previous) => (previous ?? []).filter((item) => item.id !== target.id), { revalidate: true });
-      // 删的是打开中的会话 → 回到未选中态（面板随选中态卸载）
+      // 删的是打开中的会话 → 先回到未选中态再刷列表。顺序不能反：重拉要等
+      // 一次请求，期间地址栏还指向已删的会话，页面会先闪一下「会话不存在」
       if (target.id === conversation.id) navigate(chatPath(workspaceSlug), { replace: true });
+      void mutate((previous) => (previous ?? []).filter((item) => item.id !== target.id), { revalidate: true });
     } catch {
       setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: t("agent_teams_action_failed") });
     }
