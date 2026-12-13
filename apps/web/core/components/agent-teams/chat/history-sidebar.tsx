@@ -42,8 +42,20 @@ export function ChatHistorySidebar({ workspaceSlug }: { workspaceSlug: string })
       .finally(() => {
         if (alive) setLoading(false);
       });
+    // pane 内发消息/已读 → 页面派发同步事件 → 重拉（预览/未读不陈旧）
+    const onSessionsUpdated = () => {
+      chatService
+        .listSessions(workspaceSlug)
+        .then((list) => {
+          if (alive) setGroups(groupSessionsByAgent(list));
+          return null;
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("agent-chat-sessions-updated", onSessionsUpdated);
     return () => {
       alive = false;
+      window.removeEventListener("agent-chat-sessions-updated", onSessionsUpdated);
     };
   }, [workspaceSlug, location.search]);
 
@@ -90,7 +102,7 @@ export function ChatHistorySidebar({ workspaceSlug }: { workspaceSlug: string })
                         g.latestSession.lastMessageError.code as AgentErrorCode,
                         g.latestSession.lastMessageError.detail
                       ) || t("agent_teams_chat_title")
-                    : (g.latestSession?.lastMessagePreview ?? "")}
+                    : g.latestSession?.lastMessagePreview || g.latestSession?.teamName || ""}
                 </span>
               </span>
             </Link>

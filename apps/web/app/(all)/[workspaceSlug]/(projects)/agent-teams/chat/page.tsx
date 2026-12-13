@@ -104,6 +104,9 @@ function AgentTeamsChatPage() {
           return hit ? (s.id === activeId ? { ...hit, unread: false } : hit) : s;
         })
       );
+      // 主侧栏（ChatHistorySidebar，独立拉数据）同步预览/未读——
+      // 跨树通信用 window 事件（与 sidebar-view 的外存共享同思路）
+      window.dispatchEvent(new CustomEvent("agent-chat-sessions-updated"));
       return null;
     });
   }, [workspaceSlug, activeId]);
