@@ -9,7 +9,7 @@
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
@@ -96,9 +96,10 @@ export function SidebarAgentTeamsList({
       .then((items) => {
         setTeams(sortByStoredOrder(items, workspaceSlug));
         setLoaded(true);
-        // 团队列表刷新即失效通讯录缓存——简介页的启停/移除经由 load 链路
-        // 反映到侧栏（路由变化 effect 会重拉缺失的 team 条目）。
-        setMembersByTeam({});
+        // 通讯录缓存不再整体清空（2026-12-14 修复「切成员时菜单折叠一下」）：
+        // 清空会让 submenu 瞬间变 undefined、菜单闪折叠；改为后台静默重拉、
+        // 到达后原位更新（stale-while-revalidate），简介页的启停/移除依然经由
+        // 本链路反映到侧栏。
         return null;
       })
       .catch(() => {
@@ -136,6 +137,26 @@ export function SidebarAgentTeamsList({
 
   const visible = showAll ? teams : teams.slice(0, SIDEBAR_TEAM_LIMIT);
   const overflow = teams.length - visible.length;
+  // 路由变化时的通讯录重校验：只对已缓存团队后台重拉（首拉由下方缓存缺失
+  // effect 负责），避免跳过渲染帧——菜单不再闪折叠。
+  const lastPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastPathRef.current === null) {
+      lastPathRef.current = pathname;
+      return;
+    }
+    if (lastPathRef.current === pathname) return;
+    lastPathRef.current = pathname;
+    if (!isOpen) return;
+    visible.forEach((team) => {
+      orchestrationService
+        .listMembers(workspaceSlug, team.id)
+        .then((items) => setMembersByTeam((prev) => ({ ...prev, [team.id]: items })))
+        .catch(() => {
+          /* 静默 */
+        });
+    });
+  }, [pathname, isOpen, visible, workspaceSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 通讯录数据（12-12 菜单化终态）：所有可见团队直出成员（侧栏上限 6 团队
   // × 个位数成员，全量拉取可接受）；拉取失败该团队回退原「成员」链接。

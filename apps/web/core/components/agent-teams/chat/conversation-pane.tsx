@@ -10,10 +10,12 @@
  * 在途流随实例卸载 abort；partial 由后端 GeneratorExit 落库，重新进入拉历史可见。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CircleOff, PenLine } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 
 import { ChatComposer, type PendingAttachment } from "./chat-composer";
+import { ChatEmptyState } from "./empty-state";
 import { MessageBubble, StreamingBubble } from "./message-bubble";
 import { ShareModal } from "./modals";
 import { mergeHistory } from "./merge-history";
@@ -345,9 +347,23 @@ export function ConversationPane({
     <>
       <div className="flex min-h-0 min-w-0 flex-grow flex-col">
         <div ref={streamRef} className="flex min-h-0 flex-grow flex-col gap-5 overflow-y-auto p-5">
-          {messages.length === 0 && !streaming && (
-            <div className="m-auto text-body-sm-regular text-tertiary">{t("agent_teams_chat_empty")}</div>
-          )}
+          {/* 空会话（统一空态形态）：正常员工给「发第一条消息」的引导；
+              已停用的员工发不了消息——此时再说「发第一条消息」是误导，
+              改说现状，且不摆放点不动的按钮 */}
+          {messages.length === 0 &&
+            !streaming &&
+            (disabled ? (
+              <ChatEmptyState
+                icon={<CircleOff className="size-[22px]" aria-hidden />}
+                title={t("agent_teams_chat_member_disabled")}
+              />
+            ) : (
+              <ChatEmptyState
+                icon={<PenLine className="size-[22px]" aria-hidden />}
+                title={t("agent_teams_chat_empty")}
+                description={t("agent_teams_chat_send_first")}
+              />
+            ))}
           {messages.map((message) => (
             <MessageBubble
               key={message.id}

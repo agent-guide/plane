@@ -20,10 +20,13 @@ import { useCallback, useEffect, useRef } from "react";
 import { observer } from "mobx-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@makeplane/propel/components/button";
+import { MessagesSquare, TriangleAlert } from "lucide-react";
 import { ContentWrapper, ERowVariant } from "@/core/ui-compat";
 
 import { PageHead } from "@/components/core/page-title";
-import { chatPath, conversationPath } from "@/components/agent-teams/helper";
+import { agentTeamsPath, chatPath, conversationPath } from "@/components/agent-teams/helper";
+import { ChatEmptyState } from "@/components/agent-teams/chat/empty-state";
 import { ConversationPane } from "@/components/agent-teams/chat/conversation-pane";
 import {
   ConversationHeader,
@@ -43,6 +46,11 @@ const startIntentFrom = (searchParams: URLSearchParams): ChatStartIntent | null 
   return teamId && memberId ? { teamId, memberId } : null;
 };
 
+/** 空态里唯一的那个动作（次按钮）。 */
+function emptyAction(label: string, onClick: () => void) {
+  return <Button stretch="auto" variant="secondary" size="sm" onClick={onClick} label={label} />;
+}
+
 function AgentTeamsChatPage() {
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
@@ -50,7 +58,7 @@ function AgentTeamsChatPage() {
   const { workspaceSlug: slugParam } = useParams<{ workspaceSlug: string }>();
   const workspaceSlug = slugParam ?? "";
   const [searchParams] = useSearchParams();
-  const { conversations, isLoading, mutate } = useChatConversations(workspaceSlug);
+  const { conversations, isLoading, error: listError, mutate } = useChatConversations(workspaceSlug);
 
   const sessionId = searchParams.get("session");
   const startIntent = startIntentFrom(searchParams);
@@ -111,7 +119,7 @@ function AgentTeamsChatPage() {
                 <ConversationSidebar workspaceSlug={workspaceSlug} conversation={active} />
                 {/* 会话面板：身份头 + 消息区。key 保证切换即换实例，会话状态互不渗透 */}
                 <div className="flex h-full min-h-0 min-w-0 flex-grow flex-col">
-                  <ConversationHeader workspaceSlug={workspaceSlug} conversation={active} />
+                  <ConversationHeader conversation={active} />
                   <ConversationPane
                     key={active.id}
                     workspaceSlug={workspaceSlug}
@@ -126,9 +134,44 @@ function AgentTeamsChatPage() {
               </>
             ) : (
               <div className="flex h-full min-w-0 flex-grow flex-col">
-                <div className="m-auto text-body-sm-regular text-tertiary">
-                  {sessionMissing ? t("agent_teams_chat_session_not_found") : t("agent_teams_chat_pick_agent")}
-                </div>
+                {/* 空态（统一空态形态）：标题说现状、说明补一句去向、按钮是出路。
+                    此前两种都是一行灰字——「从左侧选择…」没说还能去哪找员工；
+                    「会话不存在」更糟，用户卡在这一屏没有任何出路。 */}
+                {sessionMissing ? (
+                  <ChatEmptyState
+                    icon={<TriangleAlert className="size-[22px]" aria-hidden />}
+                    title={t("agent_teams_chat_session_not_found_title")}
+                    description={t("agent_teams_chat_session_not_found")}
+                    action={emptyAction(t("agent_teams_chat_back_to_list"), () => navigate(chatPath(workspaceSlug)))}
+                  />
+                ) : !isLoading && listError ? (
+                  // 列表拉取失败：不能还说「从左侧选择」（左侧此刻是空的）——
+                  // 标题说现状，重试是出路
+                  <ChatEmptyState
+                    icon={<TriangleAlert className="size-[22px]" aria-hidden />}
+                    title={t("agent_teams_chat_load_failed_title")}
+                    action={emptyAction(t("agent_teams_project_retry"), () => void mutate())}
+                  />
+                ) : !isLoading && conversations.length === 0 ? (
+                  // 还没有任何会话：同样不能说「从左侧选择」——出路是去团队页发起
+                  // 第一栏此态不渲染（见 AgentChatSidebar），全屏只此一处说明
+                  <ChatEmptyState
+                    icon={<MessagesSquare className="size-[22px]" aria-hidden />}
+                    title={t("agent_teams_chat_empty")}
+                    action={emptyAction(t("agent_teams_chat_start_from_team"), () =>
+                      navigate(agentTeamsPath(workspaceSlug))
+                    )}
+                  />
+                ) : (
+                  <ChatEmptyState
+                    icon={<MessagesSquare className="size-[22px]" aria-hidden />}
+                    title={t("agent_teams_chat_pick_agent_title")}
+                    description={t("agent_teams_chat_pick_agent")}
+                    action={emptyAction(t("agent_teams_chat_start_from_team"), () =>
+                      navigate(agentTeamsPath(workspaceSlug))
+                    )}
+                  />
+                )}
               </div>
             )}
           </div>

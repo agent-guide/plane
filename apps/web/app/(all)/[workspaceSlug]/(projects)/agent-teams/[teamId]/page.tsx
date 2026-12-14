@@ -9,7 +9,7 @@
  * only signal-level counts. All data comes from the Agent Team Runtime API;
  * editing stays in the admin console (§12.6.1).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { useParams } from "react-router";
@@ -126,6 +126,12 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
   const [actionBusy, setActionBusy] = useState(false);
   // 存 i18n key：t 每渲染新引用，不进状态依赖（既往教训）。
   const [actionErrorKey, setActionErrorKey] = useState("");
+  /* enabled 在成员列表接口（data.members），工作量接口没有——按 memberId
+   * 关联给成员表渲染「已停用」用（2026-12-14）。 */
+  const memberEnabledById = useMemo(
+    () => new Map((data?.members ?? []).map((m) => [m.id, m.enabled] as const)),
+    [data]
+  );
 
   const runManageAction = async (action: () => Promise<unknown>) => {
     setActionBusy(true);
@@ -218,91 +224,131 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                  * 与宪法「无彩冷灰」冲突，废除。 */}
                 <header className="flex flex-col">
                   <div className="border-b border-subtle">
-                    <div className="flex w-full items-end gap-4 px-8 pt-8 pb-6">
-                      <div className="relative flex min-w-0 flex-grow items-center gap-4">
-                        <span
-                          className="grid size-12 flex-shrink-0 place-items-center rounded-[12px] text-[20px] leading-none font-semibold text-white"
-                          style={{ backgroundColor: teamInk(data.team.name) }}
-                          aria-hidden
-                        >
-                          {data.team.name.slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="flex min-w-0 flex-col gap-1.5">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                            <h1 className="m-0 truncate text-[24px] leading-[30px] font-semibold tracking-tight text-primary">
-                              {data.team.name}
-                            </h1>
-                            <span className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-full bg-[var(--green-100)] px-2.5 py-[5px]">
-                              <TeamStatusIcon
-                                status={data.team.status}
-                                className="size-3 text-[var(--green-700)]"
-                                strokeWidth={2.5}
-                              />
-                              <span className="text-[11px] leading-none font-medium tracking-[0.04em] text-[var(--green-700)]">
-                                {statusLabel(data.team.status)}
-                              </span>
+                    <div className="flex w-full flex-col gap-3 px-8 pt-8 pb-6">
+                      {/* 第一行：头像 + 标题 + 状态 chip 水平对齐；操作按钮挂同一行右端。 */}
+                      <div className="flex w-full items-center gap-4">
+                        <div className="relative flex min-w-0 flex-grow items-center gap-4">
+                          <span
+                            className="grid size-12 flex-shrink-0 place-items-center rounded-[12px] text-[20px] leading-none font-semibold text-white"
+                            style={{ backgroundColor: teamInk(data.team.name) }}
+                            aria-hidden
+                          >
+                            {data.team.name.slice(0, 1).toUpperCase()}
+                          </span>
+                          <h1 className="m-0 truncate text-[24px] leading-[30px] font-semibold tracking-tight text-primary">
+                            {data.team.name}
+                          </h1>
+                          <span className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-full bg-[var(--green-100)] px-2.5 py-[5px]">
+                            <TeamStatusIcon
+                              status={data.team.status}
+                              className="size-3 text-[var(--green-700)]"
+                              strokeWidth={2.5}
+                            />
+                            <span className="text-[11px] leading-none font-medium tracking-[0.04em] text-[var(--green-700)]">
+                              {statusLabel(data.team.status)}
                             </span>
-                          </div>
+                          </span>
                         </div>
-                      </div>
-                      {/* 管理操作：头部右侧垂直居中；非管理者不渲染。 */}
-                      {data.team.status !== "archived" && canManage ? (
-                        <div className="relative ml-auto flex flex-shrink-0 items-center gap-2">
-                          {data.team.status === "draft" ? (
-                            enabledMembers.length === 0 ? (
+                        {/* 管理操作：头部右侧垂直居中；非管理者不渲染。 */}
+                        {data.team.status !== "archived" && canManage ? (
+                          <div className="relative ml-auto flex flex-shrink-0 items-center gap-2">
+                            {data.team.status === "draft" ? (
+                              enabledMembers.length === 0 ? (
+                                <PropelButton
+                                  stretch="auto"
+                                  variant="primary"
+                                  size="lg"
+                                  onClick={() => {
+                                    setActionErrorKey("");
+                                    setAddMemberOpen(true);
+                                  }}
+                                  icon={<UserPlus className="size-3.5" aria-hidden />}
+                                  label={t("agent_teams_activate_needs_member_cta")}
+                                />
+                              ) : (
+                                <PropelButton
+                                  stretch="auto"
+                                  variant="primary"
+                                  size="lg"
+                                  loading={actionBusy}
+                                  onClick={() =>
+                                    void runManageAction(() =>
+                                      orchestrationService.activateTeam(workspaceSlug!, teamId)
+                                    )
+                                  }
+                                  icon={<Power className="size-3.5" aria-hidden />}
+                                  label={t("agent_teams_activate")}
+                                />
+                              )
+                            ) : null}
+                            {/* 添加成员（2026-12-14 回补）：原右栏快捷操作承载的入口随
+                              右栏一起被删，属功能遗漏。页头补回——除「草稿且无成员」
+                              （主按钮已是添加引导）外恒常显示。 */}
+                            {!(data.team.status === "draft" && enabledMembers.length === 0) ? (
                               <PropelButton
                                 stretch="auto"
-                                variant="primary"
+                                variant="secondary"
                                 size="lg"
                                 onClick={() => {
                                   setActionErrorKey("");
                                   setAddMemberOpen(true);
                                 }}
                                 icon={<UserPlus className="size-3.5" aria-hidden />}
-                                label={t("agent_teams_activate_needs_member_cta")}
+                                label={t("agent_teams_add_member_title")}
                               />
-                            ) : (
-                              <PropelButton
-                                stretch="auto"
-                                variant="primary"
-                                size="lg"
-                                loading={actionBusy}
-                                onClick={() =>
-                                  void runManageAction(() => orchestrationService.activateTeam(workspaceSlug!, teamId))
-                                }
-                                icon={<Power className="size-3.5" aria-hidden />}
-                                label={t("agent_teams_activate")}
-                              />
-                            )
-                          ) : null}
-                          <PropelButton
-                            stretch="auto"
-                            variant="secondary"
-                            size="lg"
-                            onClick={() => {
-                              setActionErrorKey("");
-                              setSettingsOpen(true);
-                            }}
-                            icon={<Settings className="size-3.5" aria-hidden />}
-                            label={t("agent_teams_settings_title")}
-                          />
-                          {isAdmin ? (
+                            ) : null}
                             <PropelButton
                               stretch="auto"
                               variant="secondary"
                               size="lg"
-                              loading={actionBusy}
                               onClick={() => {
-                                if (window.confirm(t("agent_teams_archive_confirm", { name: data.team.name }))) {
-                                  void runManageAction(() => orchestrationService.archiveTeam(workspaceSlug!, teamId));
-                                }
+                                setActionErrorKey("");
+                                setSettingsOpen(true);
                               }}
-                              icon={<Archive className="size-3.5" aria-hidden />}
-                              label={t("agent_teams_archive")}
+                              icon={<Settings className="size-3.5" aria-hidden />}
+                              label={t("agent_teams_settings_title")}
                             />
-                          ) : null}
+                            {isAdmin ? (
+                              <PropelButton
+                                stretch="auto"
+                                variant="secondary"
+                                size="lg"
+                                loading={actionBusy}
+                                onClick={() => {
+                                  if (window.confirm(t("agent_teams_archive_confirm", { name: data.team.name }))) {
+                                    void runManageAction(() =>
+                                      orchestrationService.archiveTeam(workspaceSlug!, teamId)
+                                    );
+                                  }
+                                }}
+                                icon={<Archive className="size-3.5" aria-hidden />}
+                                label={t("agent_teams_archive")}
+                              />
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                      {/* 第二行：副标题 + 元数据，缩进到标题文字下方（pl-16 = 头像
+                          48 + 间距 16），与标题左缘对齐（manus-world-spec §四.1）。 */}
+                      {/* 副标题 + 元数据（2026-12-14 定稿）：三行保留，但只用一个
+                          灰色（墨 3）；行距分级——标题→副标题 8px、副标题→元数据
+                          4px（元数据是副标题的附属信息，贴更近）。 */}
+                      <div className="flex min-w-0 flex-col pl-16">
+                        {data.team.objective ? (
+                          <p className="m-0 text-[13px] leading-5 text-tertiary">{data.team.objective}</p>
+                        ) : (
+                          <p className="m-0 mb-1 text-[13px] leading-5 text-tertiary">
+                            {t("agent_teams_rail_no_objective")}
+                          </p>
+                        )}
+                        <div className="mt-1 text-[12px] leading-4 text-tertiary">
+                          {t("agent_teams_created_by", { name: data.team.createdBy ?? "—" })}
+                          <span aria-hidden className="mx-1.5">
+                            ·
+                          </span>
+                          {calculateTimeAgo(data.team.createdAt)}
                         </div>
-                      ) : null}
+                      </div>
                     </div>
                   </div>
                   {actionErrorKey ? (
@@ -320,41 +366,15 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                     不再是内容铺到底 + 右侧死白；窄屏右栏自然落到下方。 */}
                 <div className="flex w-full gap-10 px-8 pt-5 pb-16">
                   <div className="flex min-w-0 flex-1 flex-col gap-10">
-                    {/* 统计行（12-12 定稿）：白纸上的精致文字排印——数字半粗墨色、
-                      标签三级灰，点分隔，不加盒子（灰块堆叠 = 蠢笨）。成员数
-                      可点进成员管理；其余为静态统计。 */}
+                    {/* 统计行（2026-12-14 去重定稿）：进行中/已完成总数与下方成员
+                        表两列完全重复，删；只留团队级事实（成员数/项目数）。
+                        数字 18/600 + 标签三级灰，点分隔，不加盒子。 */}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] leading-5">
                       <span className="inline-flex items-baseline gap-1.5">
                         <span className="text-[18px] leading-7 font-semibold text-primary tabular-nums">
                           {data.members.length}
                         </span>
                         <span className="text-tertiary">{t("agent_teams_members_title")}</span>
-                      </span>
-                      <span aria-hidden className="text-placeholder">
-                        ·
-                      </span>
-                      <span className="inline-flex items-baseline gap-1.5">
-                        <span
-                          className={`text-[18px] leading-7 font-semibold tabular-nums ${
-                            data.memberWorkload.some((m) => m.inProgress > 0) ? "text-primary" : "text-tertiary"
-                          }`}
-                        >
-                          {data.memberWorkload.reduce((sum, m) => sum + m.inProgress, 0)}
-                        </span>
-                        <span className="text-tertiary">{t("agent_teams_member_workload_in_progress")}</span>
-                      </span>
-                      <span aria-hidden className="text-placeholder">
-                        ·
-                      </span>
-                      <span className="inline-flex items-baseline gap-1.5">
-                        <span
-                          className={`text-[18px] leading-7 font-semibold tabular-nums ${
-                            data.memberWorkload.some((m) => m.completed > 0) ? "text-primary" : "text-tertiary"
-                          }`}
-                        >
-                          {data.memberWorkload.reduce((sum, m) => sum + m.completed, 0)}
-                        </span>
-                        <span className="text-tertiary">{t("agent_teams_member_workload_completed")}</span>
                       </span>
                       <span aria-hidden className="text-placeholder">
                         ·
@@ -393,7 +413,28 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                                   {/* 后端兜底链保证 agent 有名（id 尾段→role）；剩余空名
                                     （human 无 user 的边角）用中性占位符，绝不让 i18n
                                     未登记键裸奔到界面（12-12 本地栈实证） */}
-                                  <div className="truncate text-body-sm-medium text-primary">{m.name ?? "—"}</div>
+                                  {/* 名字统一 semibold（600）：中文回落苹方只有整数档，
+                                    450 会被就近取整到 400，与拉丁字母（Plex 可变字体
+                                    真 450）视觉粗细不一致；600 两边都有真实档位。 */}
+                                  {/* 已停用成员显性化（2026-12-14）：enabled 在接口里有、
+                                      页面未渲染，操作员无法辨认谁能派活；停用行名字降灰
+                                      + 琥珀 chip（键已有）。 */}
+                                  <div className="flex items-center gap-2">
+                                    <div
+                                      className={`truncate text-body-sm-semibold ${
+                                        memberEnabledById.get(m.memberId) === false
+                                          ? "text-placeholder"
+                                          : "text-primary"
+                                      }`}
+                                    >
+                                      {m.name ?? "—"}
+                                    </div>
+                                    {memberEnabledById.get(m.memberId) === false ? (
+                                      <span className="inline-flex flex-shrink-0 items-center rounded-full bg-[var(--amber-100)] px-2 py-[2px] text-[11px] leading-none font-medium tracking-[0.04em] text-[var(--amber-700)]">
+                                        {t("agent_teams_member_status_inactive")}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                   <div className="text-caption-sm-regular text-tertiary">
                                     {t(memberKindLabelKey(m.kind))}
                                     {/* 最近活跃（API 既有字段，此前漏渲染）——这页的
@@ -489,7 +530,7 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                                     {project.projectName.slice(0, 1).toUpperCase()}
                                   </span>
                                   <div className="min-w-0">
-                                    <div className="truncate text-body-sm-medium text-primary">
+                                    <div className="truncate text-body-sm-semibold text-primary">
                                       {project.projectName}
                                     </div>
                                     {project.workflowName ? (
@@ -528,51 +569,9 @@ function WorkspaceAgentTeamDetailPage({ params }: Route.ComponentProps) {
                         容器里会被裁掉，spacer 保证页面下边距稳定存在。 */}
                     <div className="h-2 shrink-0" aria-hidden />
                   </div>
-                  {/* 右栏：静态团队信息。无灰块——小节标题 + 文本 + 文字按钮，
-                      与左列的白纸语言一致。 */}
-                  <aside className="hidden w-60 flex-shrink-0 flex-col gap-7 lg:flex">
-                    <div className="flex flex-col gap-2">
-                      <div className="text-[11px] font-semibold tracking-[0.08em] text-placeholder uppercase">
-                        {t("agent_teams_rail_about")}
-                      </div>
-                      <p className="m-0 text-[13px] leading-6 text-secondary">
-                        {data.team.objective ?? t("agent_teams_rail_no_objective")}
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-2">
-                      <div className="text-[11px] font-semibold tracking-[0.08em] text-placeholder uppercase">
-                        {t("agent_teams_rail_properties")}
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                        <span className="text-tertiary">{t("agent_teams_rail_created_by")}</span>
-                        <span className="truncate text-secondary">{data.team.createdBy ?? "—"}</span>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                        <span className="text-tertiary">{t("agent_teams_rail_created_at")}</span>
-                        <span className="text-secondary">{calculateTimeAgo(data.team.createdAt)}</span>
-                      </div>
-                    </div>
-                    {data.team.status !== "archived" ? (
-                      <div className="flex flex-col gap-1">
-                        <div className="text-[11px] font-semibold tracking-[0.08em] text-placeholder uppercase">
-                          {t("agent_teams_rail_quick_actions")}
-                        </div>
-                        {canManage ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionErrorKey("");
-                              setAddMemberOpen(true);
-                            }}
-                            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
-                          >
-                            <UserPlus className="size-3.5" aria-hidden />
-                            {t("agent_teams_add_member_title")}
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </aside>
+                  {/* 右栏（2026-12-14 删除）：关于团队上移为页头副标题、创建人/
+                      时间并为页头元数据行、快捷操作与页头按钮重复——单栏即可，
+                      见 manus-world-spec §四.1 页头语法。 */}
                 </div>
               </>
             )}

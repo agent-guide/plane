@@ -3,60 +3,48 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE.txt file in the repository root for details.
  *
- * Agent Teams extension — 成员头像（浅底 tint 终态，12-12 轨道徽记定案）。
- * agent = sage-100 底 + 轨道徽记 SVG；human = zinc-100 底 + 墨字 monogram；
- * 统一圆角方形剪影。决策逻辑抽为纯函数 memberAvatarSpec（规则层单测
- * 约定，与 agent-turn-trace 同款）；组件只做渲染。
+ * Agent Teams extension — 成员头像（2026-12-14 终态：每个数字员工一张脸）。
+ * agent = 吉祥物（实色剪影 + 一对白眼睛；形状与颜色按名字固定分配）；
+ * human = 淡灰底 + 墨字 monogram。决策逻辑抽为纯函数 memberAvatarSpec
+ * （规则层单测约定，与 agent-turn-trace 同款）；组件只做渲染。
  */
 import { useTranslation } from "@plane/i18n";
-import { memberAvatarSpec, memberKindLabelKey, teamInk, type AvatarMember, type AvatarSize } from "./avatar-identity";
+import {
+  AGENT_FACE_SHAPES,
+  memberAvatarSpec,
+  memberKindLabelKey,
+  teamInk,
+  type AgentFace,
+  type AvatarMember,
+  type AvatarSize,
+} from "./avatar-identity";
 
 export type { AvatarMember, AvatarSize } from "./avatar-identity";
 
-/** 头像渲染所需的最小成员结构（结构化接口，避免消费方强转完整类型）。 */
-
-export interface AvatarSpec {
-  className: string;
-  style: Record<string, string>;
-  monogram: string;
-  isAgent: boolean;
+/** 数字员工的吉祥物脸：24×24 viewBox，随容器尺寸缩放（容器给定宽高）。 */
+export function AgentFaceGlyph({ face }: { face: AgentFace }) {
+  const shape = AGENT_FACE_SHAPES.find((s) => s.id === face.shapeId) ?? AGENT_FACE_SHAPES[0];
+  const { cy, w, h, gap } = shape.eye;
+  const y = cy - h / 2;
+  return (
+    // !size-full：脸必须撑满头像容器。主题层有一条毯式规则
+    // `#main-sidebar aside svg {15px}`（本意统一导航行首图标）会连头像一起
+    // 命中，把 28px 框里的脸压成 15px——优先级高于组件类，只能在此声明。
+    <svg className="!size-full" viewBox="0 0 24 24" aria-hidden>
+      <path d={shape.d} fill={face.color} stroke={face.color} strokeWidth={shape.stroke} strokeLinejoin="round" />
+      <rect x={12 - gap / 2 - w / 2} y={y} width={w} height={h} rx={w / 2} fill="#fff" />
+      <rect x={12 + gap / 2 - w / 2} y={y} width={w} height={h} rx={w / 2} fill="#fff" />
+    </svg>
+  );
 }
-
-/** 头像决策纯函数：身份色（人=teamAccent 哈希、agent=sage 家族）、形状
- * 语义（人圆/agent 方）、尺寸阶梯（md=24/lg=32）、首字符 monogram。
- * 无 React 依赖，规则层单测直接覆盖。 */
 
 export function MemberAvatar({ member, size = "md" }: { member: AvatarMember; size?: AvatarSize }) {
   const { t } = useTranslation();
   const spec = memberAvatarSpec(member, size);
   return (
     <span className={spec.className} style={spec.style} title={t(memberKindLabelKey(member.kind))}>
-      {spec.variant === "glyph" ? (
-        // 轨道徽记（12-12 定案）：中心呼吸圆点 + 不闭合轨道环，
-        // 与 kanban 状态胶囊 sage 呼吸圆点同源——「系统中的自主节点」。
-        // 24 viewBox，笔画随容器阶梯。
-        <svg
-          width={size === "lg" ? 18 : size === "sm" ? 10 : 16}
-          height={size === "lg" ? 18 : size === "sm" ? 10 : 16}
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden
-        >
-          <circle cx="12" cy="12" r="2.6" fill="var(--sage-700)" />
-          <path
-            d="M18.5 9.2A7.2 7.2 0 0 0 12 4.8"
-            stroke="var(--sage-700)"
-            strokeWidth={size === "lg" ? 1.9 : size === "sm" ? 2.6 : 2}
-            strokeLinecap="round"
-          />
-          <path
-            d="M5.5 14.8A7.2 7.2 0 0 0 12 19.2"
-            stroke="var(--sage-700)"
-            strokeWidth={size === "lg" ? 1.9 : size === "sm" ? 2.6 : 2}
-            strokeLinecap="round"
-            opacity=".55"
-          />
-        </svg>
+      {spec.variant === "mascot" && spec.face ? (
+        <AgentFaceGlyph face={spec.face} />
       ) : (
         <span className={spec.monogramClassName}>{spec.monogram}</span>
       )}
