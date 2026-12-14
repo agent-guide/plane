@@ -135,6 +135,9 @@ scripts/*
 # i18n auto-generated types (regenerated on every build)
 packages/i18n/src/types/keys.generated.ts
 
+# Next.js agent rules file (next dev re-creates it on every start)
+apps/web/AGENTS.md
+
 # Local security notes (not for version control)
 /security/
 # 设计系统工作文档（公开 fork 不入库）
