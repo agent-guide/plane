@@ -4,7 +4,7 @@
 #   bash scripts/bootstrap-tools.sh [--check]
 #
 # 串起 3 个 bootstrap（平台三工具 request_human_input/request_supplements/
-# upload_file + url_reader + parse_document）+ 存量员工绑定。
+# upload_file + url_reader + read_url）+ 存量员工绑定。
 #
 # --check：只读报告（透传给三个 bootstrap，跳过绑定——bind 会改稿/发布，
 # 无只读态）。
@@ -18,7 +18,7 @@ bash "$DIR/bootstrap-platform-tools.sh" "$@"
 echo "═══ ② url_reader ═══"
 bash "$DIR/bootstrap-url-reader.sh" "$@"
 
-echo "═══ ③ parse_document ═══"
+echo "═══ ③ read_url ═══"
 bash "$DIR/bootstrap-doc-parser.sh" "$@"
 
 if [ "$CHECK" != "--check" ]; then

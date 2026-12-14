@@ -1,5 +1,5 @@
 [Unit]
-Description=doc-mcp v2 (文档解析 MCP 服务：parse_document，:8625)
+Description=doc-mcp v2 (文档解析 MCP 服务：read_url，:8625)
 After=network.target
 
 [Service]

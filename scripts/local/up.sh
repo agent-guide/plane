@@ -84,7 +84,7 @@ if probe_contains "http://127.0.0.1:8626/health" '"ok"'; then
     [ $SECONDS -ge 8 ] && { fail "platform-tools-mcp 探活失败"; hint "看 /tmp/platform-tools-mcp.log"; }; sleep 1; done
   ok "platform-tools-mcp 已启动"; fi
 
-step "④ doc-mcp（:8625，文档解析 MCP 工具 parse_document）"
+step "④ doc-mcp（:8625，文档解析 MCP 工具 read_url）"
 DOC_MCP_DIR="$PWD/../../services/doc-mcp"
 [ -f "$DOC_MCP_DIR/server.py" ] || fail "doc-mcp 缺失：$DOC_MCP_DIR"
 # .doc/.ppt 高质量引擎：LibreOffice headless 是系统级安装（非 pip 依赖）。

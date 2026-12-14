@@ -7,7 +7,7 @@
  * 现取（与登录态下载同源）。
  *
  * ACI 划界（§2.4）：仅用于平台附件/产物（file_id）——外部网址请用
- * parse_document（doc-parser），两者不要混用。
+ * read_url（doc-parser），两者不要混用。
  */
 import type { McpTool } from "../tool.ts";
 
@@ -19,7 +19,7 @@ export const readAttachment: McpTool = {
   description:
     "读取任务附件与节点产物的内容（解析后的文本）。附件清单/产物清单中的 file_id 即参数，" +
     "原样复制、不要改写；长文件用 offset 分段读取（按返回的 next_offset 循环取完）。" +
-    "仅用于平台附件/产物——外部网址请用 parse_document。",
+    "仅用于平台附件/产物——外部网址请用 read_url。",
   inputSchema: {
     type: "object",
     properties: {

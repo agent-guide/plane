@@ -39,7 +39,7 @@ probe "plane api 18101"  "curl -sf -o /dev/null http://127.0.0.1:18101/api/insta
 probe "plane-web 19100"  "curl -sf -o /dev/null http://127.0.0.1:19100/"
 probe "airflow 18090"    "curl -sf -o /dev/null http://127.0.0.1:18090/api/v2/monitor/health"
 probe "url-mcp 8624"     "curl -sf http://127.0.0.1:8624/health | grep -q url_reader"
-probe "doc-mcp 8625"     "curl -sf http://127.0.0.1:8625/health | grep -q parse_document"
+probe "doc-mcp 8625"     "curl -sf http://127.0.0.1:8625/health | grep -q read_url"
 # celery 探活两段式（12-02 定稿）：进程在=已部署运行，ping 只是注册确认。
 # 冷启动期（import 几十个任务+连 broker）inspect ping 常超窗口——先确认进程
 # 活着（永远秒回），ping 失败只降级为警告而非失败，杜绝"worker 健康但报 ✘"

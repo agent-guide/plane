@@ -1,7 +1,7 @@
 # doc-mcp（文档解析 MCP 工具）
 
 设计 [docs/v2/document-parsing-and-email-capability.md](../../../docs/v2/) §二。
-`parse_document(content_base64+filename | url) → {text, filename, mime_type, truncated}`。
+`read_url(content_base64+filename | url) → {text, filename, mime_type, truncated}`。
 
 - 定位：**agent 主动解析的兜底**——用户上传的文件走平台自动解析注入（四种场景），
   本工具服务「agent 通过工具主动拿到、未被平台解析」的文件（邮件附件、未来

@@ -259,9 +259,9 @@ for _ in $(seq 1 10); do
   [ "$dcode" = "200" ] && break
   sleep 1
 done
-dtools=$(curl -s http://127.0.0.1:8625/health 2>/dev/null | grep -o 'parse_document' | head -1)
+dtools=$(curl -s http://127.0.0.1:8625/health 2>/dev/null | grep -o 'read_url' | head -1)
 echo "doc-mcp 8625: $dcode ($dtools)"
-[ "$dcode" = "200" ] && [ "$dtools" = "parse_document" ] || { echo "❌ doc-mcp 探活失败"; journalctl -u doc-mcp -n 15 --no-pager 2>/dev/null; exit 1; }
+[ "$dcode" = "200" ] && [ "$dtools" = "read_url" ] || { echo "❌ doc-mcp 探活失败"; journalctl -u doc-mcp -n 15 --no-pager 2>/dev/null; exit 1; }
 REMOTE
 
 if [ "$SKIP_WEB" -eq 0 ]; then
@@ -293,7 +293,7 @@ REMOTE
 fi
 
 echo "✅ v2 栈部署完成（v1 现役栈未动）"
-echo "ℹ url_reader / parse_document 平台链注册（幂等，服务器上执行；两个都跑——"
+echo "ℹ url_reader / read_url 平台链注册（幂等，服务器上执行；两个都跑——"
 echo "  含 ①b 网关私有 MCP 路由，ACP 型 agent 挂工具的前置；凭据按测试服实际值覆盖）："
 echo "  AGWMNGR=http://127.0.0.1:4005 GW_ID=<测试服网关ID> TENANT=<测试服租户> \\"
 echo "  ADMIN_USER=<超管> ADMIN_PASS=<密码> bash scripts/bootstrap-url-reader.sh"

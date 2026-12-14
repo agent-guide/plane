@@ -119,7 +119,7 @@ step "⑥ url_reader 平台链（连接器 → offering → 租户工具，幂�
 bash ../bootstrap-platform-tools.sh || fail "platform-tools 平台链注册失败（platform-tools-mcp 是否在跑？up.sh ③b）"
 MGR_USER="$MGR_ADMIN_USER" MGR_PASS="$MGR_ADMIN_PASSWORD" bash ../bind-platform-tools.sh || fail "存量员工绑定平台工具失败（看上方日志）"
 bash ../bootstrap-url-reader.sh || fail "url_reader 平台链注册失败（url-mcp 是否在跑？up.sh ③）"
-bash ../bootstrap-doc-parser.sh || fail "parse_document 平台链注册失败（doc-mcp 是否在跑？up.sh ④）"
+bash ../bootstrap-doc-parser.sh || fail "read_url 平台链注册失败（doc-mcp 是否在跑？up.sh ④）"
 
 step "⑦ 回填 plane api env（AGWMNGR_*）"
 grep -v '^AGWMNGR_TENANT_TOKEN=\|^AGWMNGR_TENANT_ID=' "$API_DIR/.env" > "$API_DIR/.env.n" && mv "$API_DIR/.env.n" "$API_DIR/.env"

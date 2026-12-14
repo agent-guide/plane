@@ -60,4 +60,4 @@ bash "$DIR/bind-platform-tools.sh"
 
 echo ""
 echo "── 完成：三个 Stdio 工具包已现场构建、登记，员工已绑定。"
-echo "  验证：建卡触发，执行 trace 应出现 request_human_input / url_reader / parse_document / upload_file"
+echo "  验证：建卡触发，执行 trace 应出现 request_human_input / url_reader / read_url / upload_file"

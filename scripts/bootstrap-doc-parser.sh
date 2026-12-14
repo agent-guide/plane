@@ -1,10 +1,10 @@
 #!/bin/bash
-# parse_document（文档解析 MCP 工具）平台链一键引导 —— 目标机本地执行，幂等可重放。
+# read_url（文档解析 MCP 工具）平台链一键引导 —— 目标机本地执行，幂等可重放。
 # 设计 docs/v2/document-parsing-and-email-capability.md §二/§四。
 #
 #   bash scripts/bootstrap-doc-parser.sh [--check]
 #
-# 前置：doc-mcp 服务已跑（默认 http://127.0.0.1:8625，工具 parse_document）。
+# 前置：doc-mcp 服务已跑（默认 http://127.0.0.1:8625，工具 read_url）。
 # 定位：agent 主动解析兜底（用户上传附件走平台自动注入，不依赖本工具）。
 set -euo pipefail
 
@@ -67,8 +67,8 @@ else
 fi
 
 # ── ② 平台目录 offering + 审批 ───────────────────────────────────────
-echo "② 目录 offering（mcp:doc-parser:parse_document）"
-STABLE_ID="mcp:doc-parser:parse_document"
+echo "② 目录 offering（mcp:doc-parser:read_url）"
+STABLE_ID="mcp:doc-parser:read_url"
 OFF_LIST=$(api "$AGWMNGR/api/platform/v1/catalog/offerings?category=tool" || echo '{"items":[]}')
 OFF_ID=$(echo "$OFF_LIST" | jsonget "next((o['offeringId'] for o in d.get('items',[]) if o.get('upstreamStableId')=='$STABLE_ID'), '')")
 if [ -n "$OFF_ID" ]; then
@@ -76,7 +76,7 @@ if [ -n "$OFF_ID" ]; then
 else
   if [ -n "$CHECK_ONLY" ]; then status "MISS" "目录未登记"; else
     RES=$(api -X POST -H "Content-Type: application/json" "$AGWMNGR/api/platform/v1/catalog/offerings" \
-      -d "{\"category\":\"tool\",\"name\":\"parse_document\",\"description\":\"Parse document content (pdf/docx/xlsx/pptx/html/text) to plain text\",\"kind\":\"gateway-backed\",\"source_gateway_id\":\"$GW_ID\",\"upstream_stable_id\":\"$STABLE_ID\",\"availability\":{\"tenant_ids\":[\"$TENANT\"]}}")
+      -d "{\"category\":\"tool\",\"name\":\"read_url\",\"description\":\"Parse document content (pdf/docx/xlsx/pptx/html/text) to plain text\",\"kind\":\"gateway-backed\",\"source_gateway_id\":\"$GW_ID\",\"upstream_stable_id\":\"$STABLE_ID\",\"availability\":{\"tenant_ids\":[\"$TENANT\"]}}")
     OFF_ID=$(echo "$RES" | jsonget "d['offeringId']")
     # agwmngr v7+ 目录治理简化：approve 端点已移除，创建即生效
     [ -n "$OFF_ID" ] && status "OK" "已登记（${OFF_ID}，创建即生效）" || { status "FAIL" "登记失败"; exit 1; }
@@ -85,28 +85,28 @@ fi
 [ -n "$OFF_ID" ] || OFF_ID="(unknown)"
 
 # ── ③ 租户工具定义 ───────────────────────────────────────────────────
-echo "③ 租户工具定义（$TENANT / parse_document）"
+echo "③ 租户工具定义（$TENANT / read_url）"
 TOOL_LIST=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" || echo '{"items":[]}')
-HAVE_TOOL=$(echo "$TOOL_LIST" | jsonget "str(any(t.get('name')=='parse_document' for t in d.get('items',[]))).lower()")
+HAVE_TOOL=$(echo "$TOOL_LIST" | jsonget "str(any(t.get('name')=='read_url' for t in d.get('items',[]))).lower()")
 if [ "$HAVE_TOOL" = "true" ]; then
   status "OK" "已存在"
 else
   if [ -n "$CHECK_ONLY" ]; then status "MISS" "租户工具未创建"; else
     api -X POST -H "Content-Type: application/json" "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
-      -d "{\"name\":\"parse_document\",\"description\":\"把文档（pdf/docx/xlsx/pptx/html/md/csv 等）解析成纯文本——仅当工具返回了未解析的文档内容（如邮件附件）时调用；用户上传的附件已自动注入，不需要调用\",\"offering_id\":\"$OFF_ID\"}" >/dev/null \
+      -d "{\"name\":\"read_url\",\"description\":\"把文档（pdf/docx/xlsx/pptx/html/md/csv 等）解析成纯文本——仅当工具返回了未解析的文档内容（如邮件附件）时调用；用户上传的附件已自动注入，不需要调用\",\"offering_id\":\"$OFF_ID\"}" >/dev/null \
       && status "OK" "已创建" || { status "FAIL" "创建失败"; exit 1; }
   fi
 fi
 
 # ── ④ 员工绑定报告（不自动改稿：release 不可变，改稿/部署需显式操作）────
-echo "④ 员工绑定情况（release 快照 toolDefinitionIds 含 parse_document 工具 id）"
-TOOL_ID=$(echo "$TOOL_LIST" | jsonget "next((t['id'] for t in d.get('items',[]) if t.get('name')=='parse_document'), '')")
+echo "④ 员工绑定情况（release 快照 toolDefinitionIds 含 read_url 工具 id）"
+TOOL_ID=$(echo "$TOOL_LIST" | jsonget "next((t['id'] for t in d.get('items',[]) if t.get('name')=='read_url'), '')")
 AGENTS=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents" | jsonget "','.join(a['id'] for a in d.get('items',[]))" 2>/dev/null || echo "")
 for a in ${AGENTS//,/ }; do
   REL=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/agents/$a/releases" \
     | jsonget "str(any('$TOOL_ID' in r.get('snapshot',{}).get('resources',{}).get('toolDefinitionIds',[]) for r in d.get('items',[]))).lower()" 2>/dev/null || echo unknown)
-  [ "$REL" = "true" ] && status "OK" "${a}（已绑定）" || status "TODO" "${a}（改稿时勾选 parse_document）"
+  [ "$REL" = "true" ] && status "OK" "${a}（已绑定）" || status "TODO" "${a}（改稿时勾选 read_url）"
 done
 
 echo "── 完成。${CHECK_ONLY:+（--check 只读模式）}"
-echo "  下一步：未绑定的员工 → 管理端改稿勾选 parse_document → 发布 release → 部署升级"
+echo "  下一步：未绑定的员工 → 管理端改稿勾选 read_url → 发布 release → 部署升级"
