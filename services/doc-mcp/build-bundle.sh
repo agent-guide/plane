@@ -1,6 +1,6 @@
 #!/bin/bash
 # doc-mcp Stdio MCP Bundle（Python/uv）：read_url 工具（原 parse_document，2026-12-11 按动作命名规范改名）
-# 产出 dist/doc-parser-bundle.zip（含 pyproject.toml + stdio.py + document_parsing + ssrf）
+# 产出 dist/doc-parser-bundle.zip（manifest.json + pyproject.toml + stdio.py/server.py + document_parsing + ssrf）
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$PWD"
@@ -8,9 +8,12 @@ REPO="$PWD"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# 源文件
+# 源文件（stdio.py 复用 server.py 的 handle_message/TOOLS，两个入口必须同包交付）
+cp server.py "$WORK/server.py"
 cp stdio.py "$WORK/stdio.py"
 cp ssrf.py "$WORK/ssrf.py"
+# manifest.json 是源文件（与 server.py TOOLS 由契约测试锁定，防再次漂移）
+cp manifest.json "$WORK/manifest.json"
 cp -r ../../packages/document-parsing/document_parsing "$WORK/document_parsing"
 rm -rf "$WORK/document_parsing/__pycache__"
 
@@ -34,26 +37,7 @@ EOF
 cd "$WORK"
 uv lock
 
-# manifest.json
-cat > "$WORK/manifest.json" << 'EOF'
-{
-  "manifest_version": "1.0",
-  "name": "doc-parser",
-  "description": "读取外部网址内容（read_url，原 parse_document）",
-  "server": {
-    "type": "uv",
-    "entry_point": "stdio.py"
-  },
-  "tools": [
-    {
-      "name": "read_url",
-      "description": "读取外部网址的内容并解析成纯文本（网页 html 及文档型 URL）。平台附件/产物用 read_attachment，勿用本工具。"
-    }
-  ]
-}
-EOF
-
 cd "$WORK"
-zip -q -r doc-parser-bundle.zip manifest.json pyproject.toml uv.lock stdio.py ssrf.py document_parsing/
+zip -q -r doc-parser-bundle.zip manifest.json pyproject.toml uv.lock stdio.py server.py ssrf.py document_parsing/
 mv -f doc-parser-bundle.zip "$REPO/dist/"
 echo "✅ dist/doc-parser-bundle.zip（$(du -h $REPO/dist/doc-parser-bundle.zip | cut -f1)）"

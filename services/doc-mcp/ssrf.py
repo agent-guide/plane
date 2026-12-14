@@ -1,6 +1,6 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""SSRF 防护（parse_document 的 url 输入用）：与 services/url-mcp 的
+"""SSRF 防护（read_url 的 url 输入用）：与 services/url-mcp 的
 url_reader 同口径——IP 直连先查、域名 DNS 解析后逐地址拒私网。
 用标准库 ipaddress 判定（is_private/is_loopback/is_link_local/reserved）。
 """

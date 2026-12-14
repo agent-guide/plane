@@ -1,0 +1,15 @@
+{
+  "manifest_version": "1.0",
+  "name": "doc-parser",
+  "description": "读取外部网址内容（read_url，原 parse_document）",
+  "server": {
+    "type": "uv",
+    "entry_point": "stdio.py"
+  },
+  "tools": [
+    {
+      "name": "read_url",
+      "description": "读取外部网址的内容并解析成纯文本（网页 html 及文档型 URL）。平台附件/产物用 read_attachment，勿用本工具。"
+    }
+  ]
+}

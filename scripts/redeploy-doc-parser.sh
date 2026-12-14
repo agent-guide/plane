@@ -1,10 +1,10 @@
 #!/bin/bash
-# doc-parser（parse_document 工具）一键更新：重建 bundle → 上传新版本 → 更新工具定义 → 重发版物化
+# doc-parser（read_url 工具，原 parse_document）一键更新：重建 bundle → 上传新版本 → 更新工具定义 → 重发版物化
 #
 #   bash scripts/redeploy-doc-parser.sh
 #
 # 与 deploy-bundles.sh 的区别：只处理 doc-parser 一个工具，且走「更新」语义——
-# 上传同名 bundle 会生成新 offering 版本，脚本把既有 parse_document 工具定义的
+# 上传同名 bundle 会生成新 offering 版本，脚本把既有 read_url 工具定义的
 # offering_id 指到新版本（PUT），再对引用该工具的存量员工重发版 + 升级部署，
 # 让网关物化新 bundle。幂等可重放（bundle sha256 未变时上传返回既有版本，不产生新版本）。
 #
@@ -17,10 +17,10 @@ REPO="$(cd "$DIR/.." && pwd)"
 
 AGWMNGR="${AGWMNGR:-http://8.130.36.59:19000}"
 TENANT="${TENANT:-orch-v2}"
-TOOL_NAME="parse_document"
+TOOL_NAME="read_url"
 PKG_NAME="doc-parser"
-PKG_DESC="Document parsing MCP tool (parse_document)"
-TOOL_DESC="把文档（pdf/docx/xlsx/pptx/txt 等）解析成纯文本"
+PKG_DESC="Document parsing MCP tool (read_url)"
+TOOL_DESC="读取外部网址的内容并解析成纯文本"
 
 # ── ① 前置：doc-mcp 预打包依赖需 uv + PyPI 网络 ──────────────────────────
 command -v uv >/dev/null || { echo "✘ 缺 uv——doc-mcp build-bundle.sh 预打包依赖需 uv + PyPI 网络"; exit 1; }
@@ -62,9 +62,9 @@ if [ -z "$OID" ]; then
 fi
 echo "  ✅ 已上传（offering=$OID, version=${VER}）"
 
-# ── ⑤ 更新 parse_document 工具定义指向新 offering ───────────────────────
+# ── ⑤ 更新 read_url 工具定义指向新 offering ─────────────────────────────
 echo ""
-echo "════════ ⑤ 更新 parse_document 工具定义 ════════"
+echo "════════ ⑤ 更新 read_url 工具定义 ════════"
 EXISTING_ID=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
   | jsonget "next((t['id'] for t in d.get('items',[]) if t.get('name')=='$TOOL_NAME'), '')")
 BODY="{\"name\":\"$TOOL_NAME\",\"description\":\"$TOOL_DESC\",\"offering_id\":\"$OID\",\"tool_name\":\"$TOOL_NAME\"}"
@@ -115,4 +115,4 @@ echo "── 完成：引用该工具的员工 $PUBLISHED 个已重发版 / 未�
 
 echo ""
 echo "── doc-parser 更新完成：bundle 新版本已上传、工具定义已指向新 offering、网关已物化。"
-echo "  验证：让数字员工解析一个 pdf/docx，确认 parse_document 仍正常出文本。"
+echo "  验证：让数字员工解析一个 pdf/docx 或公网网址，确认 read_url 正常出文本。"

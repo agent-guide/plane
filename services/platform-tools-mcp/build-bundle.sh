@@ -46,7 +46,7 @@ cat > "$WORK/manifest.json" << EOF
     },
     {
       "name": "read_attachment",
-      "description": "读取任务附件与节点产物的内容（解析后的文本）。附件清单/产物清单中的 file_id 即参数，原样复制；长文件用 offset 分段读取。仅用于平台附件/产物——外部网址请用 parse_document。"
+      "description": "读取任务附件与节点产物的内容（解析后的文本）。附件清单/产物清单中的 file_id 即参数，原样复制；长文件用 offset 分段读取。仅用于平台附件/产物——外部网址请用 read_url。"
     },
     {
       "name": "read_supplements",

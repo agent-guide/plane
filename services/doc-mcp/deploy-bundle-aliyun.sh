@@ -1,5 +1,5 @@
 #!/bin/bash
-# doc-mcp Stdio MCP 工具包（parse_document）→ 阿里云 agwmngr 一键部署 + 验证
+# doc-mcp Stdio MCP 工具包（read_url）→ 阿里云 agwmngr 一键部署 + 验证
 # 前置：bundle 已构建（本地 bash services/doc-mcp/build-bundle.sh）
 # 用法：在阿里云服务器上 bash deploy-bundle-aliyun.sh [bundle路径]
 #
@@ -36,9 +36,9 @@ echo "  ✅ 工具包已上传（offering: $OID）"
 echo "==== [4/6] 建租户工具 ===="
 TD=$(curl -sf -X POST "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" \
   -H "Authorization: Bearer $AT" -H 'Content-Type: application/json' \
-  -d "{\"name\":\"parse_document\",\"description\":\"把文档（pdf/docx/xlsx/pptx/txt 等）解析成纯文本\",\"offering_id\":\"$OID\",\"tool_name\":\"parse_document\"}") \
-  && echo "  ✅ 工具定义已建（parse_document → $(echo "$TD" | jq "d['id']")" \
-  || echo "  ⚠ parse_document 创建失败（可能已存在）"
+  -d "{\"name\":\"read_url\",\"description\":\"把文档（pdf/docx/xlsx/pptx/txt 等）解析成纯文本\",\"offering_id\":\"$OID\",\"tool_name\":\"read_url\"}") \
+  && echo "  ✅ 工具定义已建（read_url → $(echo "$TD" | jq "d['id']")" \
+  || echo "  ⚠ read_url 创建失败（可能已存在）"
 
 echo "==== [5/6] MCP 运行环境（uv + python）===="
 UV_BIN=$(command -v uv || echo "/usr/local/bin/uv")
@@ -50,5 +50,5 @@ curl -sf -X PUT "$AGWMNGR/api/platform/v1/local-mcp-runtimes" \
   -d "{\"version\":$RV,\"node\":\"\",\"python\":\"$PY_BIN\",\"uv\":\"$UV_BIN\"}" >/dev/null && echo "  ✅ uv=$UV_BIN python=$PY_BIN 已配" || echo "  ⚠ 运行环境配置失败（可能已配好）"
 
 echo "==== [6/6] 下一步 ===="
-echo "✅ doc-mcp 工具包部署完成（parse_document）"
+echo "✅ doc-mcp 工具包部署完成（read_url）"
 echo "接下来：绑定到员工（管理端改稿勾选，或 bash scripts/bind-platform-tools.sh）"

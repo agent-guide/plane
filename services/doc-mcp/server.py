@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -171,15 +172,14 @@ def handle_message(msg):
             if name != "read_url":
                 raise ValueError(f"未知工具：{name}")
             data = call_read_url(args)
-            import time
-            print(f"[doc-mcp] read_url(filename={data['filename']}) ok", flush=True)
+            print(f"[doc-mcp] read_url(filename={data['filename']}) ok", file=sys.stderr, flush=True)
             return 200, {"jsonrpc": "2.0", "id": id_, "result": {
                 "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
                 "isError": False}}
         except Exception as exc:  # noqa: BLE001 —— 工具错误回传给 agent（人话 message）
             message = str(exc)
             print(f"[doc-mcp] read_url({args.get('filename') or args.get('url') or ''}) error: {message}",
-                  flush=True)
+                  file=sys.stderr, flush=True)
             return 200, {"jsonrpc": "2.0", "id": id_, "result": {
                 "content": [{"type": "text", "text": message}], "isError": True}}
     if method == "resources/list":
@@ -254,5 +254,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"[doc-mcp] listening on :{PORT} (tools: {', '.join(t['name'] for t in TOOLS)})", flush=True)
+    print(f"[doc-mcp] listening on :{PORT} (tools: {', '.join(t['name'] for t in TOOLS)})",
+          file=sys.stderr, flush=True)
     server.serve_forever()
