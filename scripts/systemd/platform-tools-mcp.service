@@ -1,5 +1,5 @@
 [Unit]
-Description=platform-tools-mcp v2 (平台工具 MCP 服务：request_human_input/request_supplements，:8626)
+Description=platform-tools-mcp v2 (平台工具 MCP 服务：request_human_input/read_supplements，:8626)
 After=network.target
 
 [Service]

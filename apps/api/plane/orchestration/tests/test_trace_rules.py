@@ -78,8 +78,8 @@ class TestPairTraceSegments(TestCase):
         segs = pair_trace_segments(
             _tool("agwmngr_package37_add_bizdata", c)
             + _tool("agwmngr_service3_customs_dict", c)
-            + _tool("request_supplements", c))
-        assert [s["name"] for s in segs] == ["add_bizdata", "customs_dict", "request_supplements"]
+            + _tool("read_supplements", c))
+        assert [s["name"] for s in segs] == ["add_bizdata", "customs_dict", "read_supplements"]
 
     def test_fifo_fallback_for_summary_end_title(self):
         from plane.orchestration.trace_rules import pair_trace_segments

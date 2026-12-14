@@ -1,6 +1,6 @@
 #!/bin/bash
 # platform-tools 平台链一键引导 —— 目标机本地执行，幂等可重放。
-# 三个工具一起配置：request_human_input + request_supplements + upload_file。
+# 三个工具一起配置：request_human_input + read_supplements + upload_file。
 # 设计 docs 私有仓 agent-execution-protocol-endgame.md §二/§三。
 #
 #   bash scripts/bootstrap-platform-tools.sh [--check]
@@ -70,11 +70,11 @@ else
 fi
 
 # ── ② 平台目录 + ③ 租户工具（三工具一起配置：ask + supplements + upload）──
-# request_supplements 票据制查询补充（2026-11-26 收敛定案）：
+# read_supplements 票据制查询补充（2026-11-26 收敛定案）：
 # 老的 connector:plane-supplements:fetch_supplements 双轨退役方向。
 # upload_file 产出文件回传（12-05 定向）：生成文件上传对象存储供用户下载。
 TOOL_DEFS="request_human_input|Request human input (blocking ask)|平台工具：请求人工输入（阻塞等待答复）
-request_supplements|Query task supplements by ticket|平台工具：票据查询执行中补充资料
+read_supplements|Query task supplements by ticket|平台工具：票据查询执行中补充资料
 upload_file|Upload generated file for user download|平台工具：上传产出文件供用户下载"
 OFF_LIST=$(api "$AGWMNGR/api/platform/v1/catalog/offerings?category=tool" || echo '{"items":[]}')
 TOOL_LIST=$(api "$AGWMNGR/api/platform/v1/tenants/$TENANT/tools" || echo '{"items":[]}')

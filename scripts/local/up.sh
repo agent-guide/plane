@@ -64,7 +64,7 @@ if probe_contains "http://127.0.0.1:8624/health" '"ok"\|{}'; then
     [ $SECONDS -ge 8 ] && { fail "url-mcp 探活失败"; hint "看 /tmp/url-mcp.log"; }; sleep 1; done
   ok "url-mcp 已启动（$([ "$NODE_MAJOR" -lt 23 ] && echo 构建产物 || echo TS 直跑)）"; fi
 
-step "③b platform-tools-mcp（:8626，平台工具 MCP：request_human_input / request_supplements）"
+step "③b platform-tools-mcp（:8626，平台工具 MCP：request_human_input / read_supplements）"
 PT_MCP_DIR="$PWD/../../services/platform-tools-mcp"
 PT_MCP="$PT_MCP_DIR/server.ts"
 [ -f "$PT_MCP" ] || fail "platform-tools-mcp 缺失：$PT_MCP"

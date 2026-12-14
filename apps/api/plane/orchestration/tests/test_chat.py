@@ -586,8 +586,8 @@ class ParseToolEventTests(TestCase):
                                           {"name": "dict"}]}, {})
         self.assertEqual([g["name"] for g in got], ["request_human_input", "dict"])
         # builtin 结果帧
-        got = parse_tool_event({"name": "agwmngr_package21_request_supplements", "output": "x"}, {})
-        self.assertEqual(got[0]["name"], "request_supplements")
+        got = parse_tool_event({"name": "agwmngr_package21_read_supplements", "output": "x"}, {})
+        self.assertEqual(got[0]["name"], "read_supplements")
         # ACP 发起帧（package 前缀此前只剥了 service 一种）
         cache: dict = {}
         got = parse_tool_event({"sessionUpdate": "tool_call", "toolCallId": "p1",

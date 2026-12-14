@@ -43,7 +43,7 @@ class AskRegisteredTests(TestCase):
         from plane.orchestration.worker import _ask_registered
         self.assertFalse(_ask_registered([]))
         self.assertFalse(_ask_registered([
-            {"k": "tool", "s": "end", "name": "request_supplements", "out": '{"hasNew": false}'},
+            {"k": "tool", "s": "end", "name": "read_supplements", "out": '{"hasNew": false}'},
         ]))
 
 

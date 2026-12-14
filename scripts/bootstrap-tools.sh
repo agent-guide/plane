@@ -3,7 +3,7 @@
 #
 #   bash scripts/bootstrap-tools.sh [--check]
 #
-# 串起 3 个 bootstrap（平台三工具 request_human_input/request_supplements/
+# 串起 3 个 bootstrap（平台三工具 request_human_input/read_supplements/
 # upload_file + url_reader + read_url）+ 存量员工绑定。
 #
 # --check：只读报告（透传给三个 bootstrap，跳过绑定——bind 会改稿/发布，
@@ -12,7 +12,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK="${1:-}"
 
-echo "═══ ① 平台三工具（request_human_input / request_supplements / upload_file）═══"
+echo "═══ ① 平台三工具（request_human_input / read_supplements / upload_file）═══"
 bash "$DIR/bootstrap-platform-tools.sh" "$@"
 
 echo "═══ ② url_reader ═══"

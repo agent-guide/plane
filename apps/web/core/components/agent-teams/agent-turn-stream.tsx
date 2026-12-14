@@ -178,7 +178,7 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
         } catch {
           /* 保留原文 */
         }
-      } else if (lower.startsWith("request_supplements")) {
+      } else if (lower.startsWith("read_supplements") || lower.startsWith("request_supplements")) {
         Icon = Search;
         verbKey = "agent_teams_trace_verb_supp";
         object = "";

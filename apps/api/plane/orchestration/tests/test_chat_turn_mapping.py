@@ -91,8 +91,8 @@ class StreamAgentTurnMappingTests(TestCase):
         sse = _sse(
             ("session", {"session_id": "s1"}),
             ("tool_call", {"data": {"calls": [
-                {"name": "parse_document", "arguments": "{}"}]}}),
-            ("tool_call", {"data": {"name": "parse_document", "output": "{...}"}}),
+                {"name": "read_url", "arguments": "{}"}]}}),
+            ("tool_call", {"data": {"name": "read_url", "output": "{...}"}}),
             ("delta", {"text": "解析"}),
             ("delta", {"text": "完成"}),
             ("done", {"data": {"stop_reason": "end_turn"}}),
@@ -100,8 +100,8 @@ class StreamAgentTurnMappingTests(TestCase):
         opener = _FakeOpener(_setup() + [sse])
         events = self._run(opener)
         self.assertEqual(events, [
-            {"type": "stage", "phase": "tool", "label": "正在调用 parse_document…"},
-            {"type": "stage", "phase": "tool", "label": "已完成 parse_document", "out": "{...}"},
+            {"type": "stage", "phase": "tool", "label": "正在调用 read_url…"},
+            {"type": "stage", "phase": "tool", "label": "已完成 read_url", "out": "{...}"},
             {"type": "delta", "text": "解析"},
             {"type": "delta", "text": "完成"},
             {"type": "done", "stopReason": "end_turn"},
@@ -118,22 +118,22 @@ class StreamAgentTurnMappingTests(TestCase):
         """builtin 多调用帧拆成逐工具 stage（2026-12-11）：旧「、」拼接致
         start/end 配对错位、看板丢工具行（read_attachment 实证）。"""
         sse = _sse(("tool_call", {"data": {"calls": [
-            {"name": "url_reader"}, {"name": "parse_document"}]}}))
+            {"name": "url_reader"}, {"name": "read_url"}]}}))
         opener = _FakeOpener(_setup() + [sse])
         events = self._run(opener)
         labels = [e["label"] for e in events if "label" in e]
-        self.assertEqual(labels, ["正在调用 url_reader…", "正在调用 parse_document…"])
+        self.assertEqual(labels, ["正在调用 url_reader…", "正在调用 read_url…"])
 
     def test_acp_sessionupdate_tool_call_mapping(self):
         """ACP（sessionUpdate 协议）tool_call 形态 → stage；title 剥网关服务前缀。"""
         long_cmd = "date '+%H:%M' && python3 -c \"\nfrom openpyxl import load_workbook\nprint(1)\""
         sse = _sse(
             ("tool_call", {"data": {"sessionUpdate": "tool_call", "toolCallId": "c1",
-                                    "title": "agwmngr_service0_parse_document",
+                                    "title": "agwmngr_service0_read_url",
                                     "status": "pending"}}),
             ("tool_call", {"data": {"sessionUpdate": "tool_call_update", "toolCallId": "c1",
                                     "status": "in_progress",
-                                    "title": "agwmngr_service0_parse_document"}}),
+                                    "title": "agwmngr_service0_read_url"}}),
             ("tool_call", {"data": {"sessionUpdate": "tool_call_update", "toolCallId": "c1",
                                     "status": "completed", "content": "..."}}),
             # bash 工具：title=完整命令——压成单行，不截断（对齐 Claude Code）
@@ -150,10 +150,10 @@ class StreamAgentTurnMappingTests(TestCase):
         ])
         events = self._run(opener)
         self.assertEqual([e for e in events if e["type"] == "stage"], [
-            {"type": "stage", "phase": "tool", "label": "正在调用 parse_document…"},
-            {"type": "stage", "phase": "tool", "label": "正在调用 parse_document…"},
+            {"type": "stage", "phase": "tool", "label": "正在调用 read_url…"},
+            {"type": "stage", "phase": "tool", "label": "正在调用 read_url…"},
             # completed 帧无 title（真实 ACP 流实证），按 toolCallId 回查名字
-            {"type": "stage", "phase": "tool", "label": "已完成 parse_document", "out": "..."},
+            {"type": "stage", "phase": "tool", "label": "已完成 read_url", "out": "..."},
             # bash 长命令：换行压成空格、全量保留（容器换行）
             {"type": "stage", "phase": "tool",
              "label": f"正在调用 {' '.join(long_cmd.split())}…"},

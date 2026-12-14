@@ -51,9 +51,9 @@ describe("pairTraceSegments", () => {
     const segments = pairTraceSegments([
       ...tool("agwmngr_package37_add_bizdata", c),
       ...tool("agwmngr_service3_customs_dict", c),
-      ...tool("request_supplements", c),
+      ...tool("read_supplements", c),
     ]);
-    expect(segments.map((sg) => sg.startName)).toEqual(["add_bizdata", "customs_dict", "request_supplements"]);
+    expect(segments.map((sg) => sg.startName)).toEqual(["add_bizdata", "customs_dict", "read_supplements"]);
   });
 
   it("失败段标记失败并保留错误原文；成功段无错误", () => {
@@ -186,9 +186,9 @@ describe("failureIsWeak", () => {
     const c = clock();
     const segments = pairTraceSegments([
       ...tool("create_work_order", c),
-      ...tool("request_supplements", c, "failed", "fetch failed"),
+      ...tool("read_supplements", c, "failed", "fetch failed"),
     ]);
-    expect(failureIsWeak(segments, failedIndexOf(segments, "request_supplements"), "success", false)).toBe(false);
+    expect(failureIsWeak(segments, failedIndexOf(segments, "read_supplements"), "success", false)).toBe(false);
   });
 
   it("同名工具之前成功过、失败后没再成功 → 醒目（这一步后来没成）", () => {
