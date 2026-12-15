@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "數字員工暫時不可用，請稍後重試",
   "agent_teams_error_gateway_credential_unavailable": "數字員工的存取設定暫時不可用，請聯絡管理員處理",
   "agent_teams_error_gateway_credential_expired": "與數字員工的連線已過期，請聯絡管理員更新",
+  "agent_teams_error_gateway_credential_unclaimed": "與數位員工的連線需要重設，請聯絡管理員處理",
   "agent_teams_error_gateway_route_forbidden": "無權使用該數字員工",
   "agent_teams_error_gateway_unreachable": "服務暫時無法連線，請稍後重試",
   "agent_teams_error_connection_contract_mismatch": "數字員工暫時不可用，請稍後重試",

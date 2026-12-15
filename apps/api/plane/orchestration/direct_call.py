@@ -15,6 +15,8 @@
 - 静默禁止：所有 except 带分级日志
 - run_id 每次尝试唯一（重复会被网关拒，视为内部 bug fail-loud）
 """
+import calendar
+import hashlib
 import json
 import logging
 import os
@@ -22,7 +24,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from django.db import DatabaseError
 
 from plane.license.utils.encryption import decrypt_data, encrypt_data
 
@@ -165,9 +171,12 @@ def _map_consumer_error(exc: urllib.error.HTTPError, phase: str, *, detail: str 
     except (json.JSONDecodeError, AttributeError, ValueError):
         pass
     if "already delivered" in detail:
-        # 12-05 本地实测：领取不可重放（响应丢失即丢钥）——语义=需管理员轮换
-        return DirectCallError("gateway_credential_expired",
-                               f"credential already delivered (response lost); rotation required: {detail}")
+        # 领取不可重放（上游一次性交付）。走到这里 = 钥匙已交付但本系统没有留存
+        # （交付响应丢失 / 落库失败），只能由管理员轮换出新的一把。语义是「钥匙
+        # 丢了」而不是「钥匙过期」——此前混入 gateway_credential_expired，管理员照
+        # 「连接已过期」的提示去轮换，实际是在作废别处正在用的钥匙（2026-12-15）
+        return DirectCallError("gateway_credential_unclaimed",
+                               f"credential already delivered but not retained; rotation required: {detail}")
     if "not_authorized" in reasons or exc.code in (401, 403):
         return DirectCallError("direct_binding_unauthorized",
                                f"consumer {phase} rejected (HTTP {exc.code}): {detail}")
@@ -310,89 +319,217 @@ def _parse_claim_payload(payload: dict) -> tuple[str, str, float]:
         raise DirectCallError("connection_contract_mismatch",
                               f"claim credential missing expiresAt: {str(credential)[:200]}")
     try:
-        expires_epoch = time.mktime(time.strptime(expires_at[:19], "%Y-%m-%dT%H:%M:%S"))
+        # 上游给的是 UTC（...Z），必须按 UTC 解析。time.mktime 按本地时区解释，
+        # 非 UTC 机器上到期时间会整体偏移一个时区（2026-12-15 修正）
+        expires_epoch = calendar.timegm(time.strptime(expires_at[:19], "%Y-%m-%dT%H:%M:%S"))
     except ValueError as exc:
         raise DirectCallError("connection_contract_mismatch",
                               f"claim credential malformed expiresAt {expires_at!r}") from exc
     return bearer, credential_id, expires_epoch
 
 
+def _credential_scope(conn, deployment_id: str) -> tuple[str, str, str]:
+    """凭据归属键 (application_id, tenant_id, deployment_id)——与上游一致。
+
+    上游一张数据凭证属于「应用 × 租户 × 部署」且只交付一次，不含工作区：绑定
+    同一租户与应用的多个工作区在上游眼里是同一个调用方，必须共用同一把钥匙。
+    """
+    return str(conn.application_id or ""), str(conn.tenant_id or ""), str(deployment_id)
+
+
+def _row_is_usable(row, now: float) -> bool:
+    """库内行可直接复用的条件：有密文、未进入到期前安全边际。"""
+    return bool(row and row.bearer_encrypted and row.expires_at
+                and row.expires_at.timestamp() - now > _CRED_EXPIRY_MARGIN)
+
+
+# 按部署领取的这些失败 = 「该部署对本应用尚无绑定」→ 允许自助签发
+_ISSUEABLE_CODES = frozenset({"direct_binding_missing"})
+
+# 领取互斥锁的最长等待：正常领取是秒级；到上限说明持锁方卡住（上游无响应等）。
+# 宁可让本次调用失败并报可重试的错误，也不把 worker 线程无限期钉在这里
+_CLAIM_LOCK_WAIT_S = 20.0
+
+
 def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: str | None = None,
                      *, force_refresh: bool = False) -> str:
-    """取该 (workspace, deployment) 的 VK：库内有效→解密返回；否则领取+持久化。
+    """取该 (application, tenant, deployment) 的 VK：库内有效→解密返回；否则领取+持久化。
 
-    领取路径（12-06 首次死锁修复）：
-    - **无 binding_id 时**先按部署领取（v30 新端点）——首次使用的唯一通路：
-      旧端点需 bindingId，而 bindingId 只能从 connection 取，connection 又要求
-      凭据已交付，新租户首跑必死锁。
+    归属键与上游一致（见 _credential_scope）：同一应用下的**所有工作区**共用一行
+    ——任何工作区领过的钥匙，其余工作区直接复用，不再各自去领（上游一次性交付，
+    各领各的必撞 already delivered）。
+
+    领取路径（12-06 首跑死锁修复）：
+    - **无 binding_id 时**先按部署领取（v30 新端点）——首次使用的唯一通路：旧端点
+      需 bindingId，而 bindingId 只能从 connection 取，connection 又要求凭据已交付。
     - 旧网关（404 路由）→ 回退绑定路径，由调用方先取 connection 拿 bindingId。
+    自助签发只在「上游确认该部署对本应用尚无绑定」时触发；already delivered 说明
+    绑定与凭证都在，绝不能再签。
+    并发：去上游领之前先取归属键级互斥锁——一次性交付只允许一个调用方去领。
     持久化失败：照用内存值（宁可轮换不可丢钥），error 日志留痕。
-    force_refresh：直调收到 401 后调用——标记旧记录失效重领一次（管理员轮换后
-    新版本可领；仍失败则按过期报错，不烧重试）。
+    force_refresh：直调收到 401 后调用——重领一次（管理员轮换后新版本可领；仍失败
+    则按过期报错，不烧重试）。
     """
-    from django.utils import timezone as dj_tz
-    from .models import DirectCallCredential
-
-    now = time.time()
-    row = DirectCallCredential.objects.filter(
-        workspace_id=workspace_id, deployment_id=deployment_id).first()
-    if not force_refresh and row and row.bearer_encrypted and row.expires_at \
-            and row.expires_at.timestamp() - now > _CRED_EXPIRY_MARGIN:
+    scope = _credential_scope(conn, deployment_id)
+    row = _scope_row(scope)
+    if not force_refresh and _row_is_usable(row, time.time()):
         try:
             return decrypt_data(row.bearer_encrypted)
         except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
             logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
+    return _claim_exclusive(conn, scope, workspace_id, deployment_id, binding_id,
+                            force_refresh=force_refresh)
 
-    # 领取顺序（12-09 修正）：先「按部署领取」领已存在的凭证（手动签发场景），
-    # 领不到（真没凭证——新实例）才「自助签发」再领。旧逻辑先自助签，手动签发时
-    # 撞「部署已占用」而领不到、连接报「verified external credential required」。
-    claimed = None
-    if not binding_id:
-        try:
-            claimed = _claim_by_deployment_via_api(conn, deployment_id)
-        except DirectCallError as exc:
-            # direct_binding_missing = 该部署尚无凭证（新实例）→ 自助签兜底；
-            # 其它错误（凭据待验证等）直接抛
-            if exc.code != "direct_binding_missing":
-                raise
 
-    # 自助签发（领不到才签）：新实例（无历史凭证）→ 签一张新的再领。
-    # 幂等：deterministic request_key（同 deployment 重放同一次签发）。
-    if claimed is None and not binding_id and not row and conn.application_id:
-        from .credential_lifecycle import issue_credential
-        expires_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30 * 86400))
-        new_binding = issue_credential(conn, conn.application_id, deployment_id,
-                                       expires_at, f"issue:{deployment_id}")
-        binding_id = str(new_binding.get("id") or "")
-
-    # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径
-    if not binding_id and row and row.binding_id:
-        binding_id = row.binding_id
-
-    # 按部署领取领不到、也没有 binding_id → 明确报错
-    if claimed is None and not binding_id:
-        raise DirectCallError(
-            "gateway_credential_pending",
-            "首次领取需要按部署领取端点（agwmngr v30+）；当前网关无此路由"
-            "——请升级网关或由管理员完成首次凭据交付")
-
-    if claimed is not None:
-        bearer, credential_id, expires_epoch = claimed
-        stored_binding = ""
-    else:
-        bearer, credential_id, expires_epoch = _claim_via_api(conn, binding_id)
-        stored_binding = binding_id
+def _claim_exclusive(conn, scope: tuple[str, str, str], workspace_id: str, deployment_id: str,
+                     binding_id: str | None, *, force_refresh: bool) -> str:
+    """持归属键锁领取：锁内复查 → 上游领取 → 落库。"""
     try:
-        expires_dt = dj_tz.make_aware(dj_tz.datetime.fromtimestamp(expires_epoch)) if expires_epoch else None
-        DirectCallCredential.objects.update_or_create(
-            workspace_id=workspace_id, deployment_id=deployment_id,
-            defaults={"binding_id": stored_binding or "", "credential_id": credential_id,
-                      "bearer_encrypted": encrypt_data(bearer),
-                      "expires_at": expires_dt})
-    except Exception as exc:  # noqa: BLE001 —— 持久化失败照用（设计 §三：宁可轮换不可丢钥）
-        logger.error("direct_call 凭据持久化失败（本次照用内存值，建议管理员轮换）"
-                     " deploy=%s: %s", deployment_id, exc)
-    return bearer
+        lock = _claim_lock(scope)
+    except DatabaseError as exc:
+        raise DirectCallError("gateway_credential_unavailable",
+                              f"credential claim lock unavailable: {exc}", retryable=True) from exc
+
+    with lock:
+        # 拿到锁后再查一次：等锁期间别的调用方可能已领好落库——直接复用，不再去
+        # 上游。401 重领除外：库里的那把已确认失效，必须换新的
+        row = _scope_row(scope)
+        if not force_refresh and _row_is_usable(row, time.time()):
+            try:
+                return decrypt_data(row.bearer_encrypted)
+            except Exception as exc:  # noqa: BLE001 —— 解密失败按需重领，日志留痕
+                logger.error("direct_call 凭据解密失败（将重领）deploy=%s: %s", deployment_id, exc)
+
+        claimed = None
+        if not binding_id:
+            try:
+                claimed = _claim_by_deployment_via_api(conn, deployment_id)
+            except DirectCallError as exc:
+                # 只有「该部署对本应用尚无绑定」才允许自助签发（见 _ISSUEABLE_CODES）
+                if exc.code not in _ISSUEABLE_CODES:
+                    raise
+
+        # 自助签发（领不到才签）：新实例（上游无历史绑定）→ 签一张新的再领。
+        # 幂等：deterministic request_key（同 deployment 重放同一次签发）。
+        if claimed is None and not binding_id and not row and conn.application_id:
+            from .credential_lifecycle import issue_credential
+            expires_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * 86400))
+            new_binding = issue_credential(conn, conn.application_id, deployment_id,
+                                           expires_at, f"issue:{deployment_id}")
+            binding_id = str(new_binding.get("id") or "")
+
+        # 已知 bindingId（401 重领传入 / 历史行留存）优先走绑定路径
+        if not binding_id and row and row.binding_id:
+            binding_id = row.binding_id
+
+        # 按部署领取领不到、也没有 binding_id → 明确报错
+        if claimed is None and not binding_id:
+            raise DirectCallError(
+                "gateway_credential_pending",
+                "首次领取需要按部署领取端点（agwmngr v30+）；当前网关无此路由"
+                "——请升级网关或由管理员完成首次凭据交付")
+
+        if claimed is not None:
+            bearer, credential_id, expires_epoch = claimed
+            stored_binding = ""
+        else:
+            bearer, credential_id, expires_epoch = _claim_via_api(conn, binding_id)
+            stored_binding = binding_id
+
+        expires_dt = datetime.fromtimestamp(expires_epoch, tz=timezone.utc) if expires_epoch else None
+        try:
+            _store(scope, workspace_id, stored_binding, credential_id, bearer, expires_dt)
+        except DatabaseError as exc:
+            # 只吞数据库类故障：持久化失败照用内存值（设计 §三：宁可轮换不可丢钥）。
+            # 编程错误不在此列、必须抛出——否则「钥匙领到了却没存下来」会被伪装成
+            # 一次成功调用，下一轮必撞 already delivered
+            logger.error("direct_call 凭据持久化失败（本次照用内存值，建议管理员轮换）"
+                         " deploy=%s: %s", deployment_id, exc)
+        return bearer
+
+
+def _scope_row(scope: tuple[str, str, str]):
+    """按归属键取凭据行（无则 None）。"""
+    from .models import DirectCallCredential
+    return DirectCallCredential.objects.filter(
+        application_id=scope[0], tenant_id=scope[1], deployment_id=scope[2]).first()
+
+
+def _store(scope: tuple[str, str, str], workspace_id: str, binding_id: str, credential_id: str,
+           bearer: str, expires_dt) -> None:
+    """落库（先持久化再使用，设计 §三）。唯一约束兜底无锁后端的并发重复插入。"""
+    from django.db import IntegrityError, transaction
+    from .models import DirectCallCredential
+
+    try:
+        with transaction.atomic():
+            DirectCallCredential.objects.update_or_create(
+                application_id=scope[0], tenant_id=scope[1], deployment_id=scope[2],
+                defaults={"binding_id": binding_id or "", "credential_id": credential_id,
+                          "bearer_encrypted": encrypt_data(bearer),
+                          "expires_at": expires_dt, "workspace_id": workspace_id})
+    except IntegrityError:
+        # 无锁后端下两方同时首领：唯一约束只放一个插入。不覆盖胜出方的钥匙
+        # （本次领到的与它是同一把的一次性交付物），采用库里的
+        winner = _scope_row(scope)
+        if not (winner and winner.bearer_encrypted):
+            raise
+
+
+_LOCK_ALIAS = "orchestration_lock"
+
+
+def _claim_lock(scope: tuple[str, str, str]):
+    """领取互斥锁：同一归属键同一时刻只允许一个调用方去上游领。
+
+    为什么不能用行锁：首次领取时行还不存在，SELECT ... FOR UPDATE 锁不住
+    「不存在的行」。上游凭证是一次性交付——两个调用方同时去领，上游只交付一次；
+    万一上游放宽，就会多出一把没人保存的钥匙。所以在**去上游之前**先抢锁。
+
+    粒度 = 归属键（应用 × 租户 × 部署），不同员工/应用互不阻塞。
+
+    实现 = 独立连接上的 PostgreSQL **会话级**咨询锁。为什么必须是独立连接：事务级
+    咨询锁的寿命绑定在事务上，调用方若处于外层事务中，内层 atomic() 只是保存点，
+    锁会被拖到整个事务结束才释放（即整个 turn 的时长），把同一员工的所有并发调用
+    串行卡死且不报任何错（12-15 实测）。正确性不能依赖「调用方不在事务里」这个
+    没写下来的前提。独立连接不参与业务事务：with 退出即 unlock；进程崩溃时连接
+    断开、PostgreSQL 自动释放，不留死锁。连接别名在 settings 声明
+    （DATABASES["orchestration_lock"]），与 default 同库。
+
+    等待有上限（_CLAIM_LOCK_WAIT_S，经 lock_timeout）：超时报 gateway_credential_unavailable
+    （可观测、可重试），不无限阻塞 worker 线程。
+    非 PostgreSQL 后端无咨询锁，退化为无锁，由唯一约束兜底。
+    """
+    from django.db import connections
+
+    if connections[_LOCK_ALIAS].vendor != "postgresql":
+        return nullcontext()
+    lock_id = int.from_bytes(hashlib.sha1("|".join(scope).encode("utf-8")).digest()[:8],
+                             "big", signed=True)
+
+    @contextmanager
+    def _session_lock():
+        conn = connections[_LOCK_ALIAS]
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT set_config('lock_timeout', %s, false)",
+                           [f"{int(_CLAIM_LOCK_WAIT_S * 1000)}ms"])
+            try:
+                cursor.execute("SELECT pg_advisory_lock(%s)", [lock_id])
+            finally:
+                cursor.execute("SELECT set_config('lock_timeout', '0', false)")
+        try:
+            yield
+        finally:
+            # 显式释放。这里**不**关闭连接：锁已由 unlock 释放，而「连接断开时
+            # 服务端自动释放会话锁」是 PostgreSQL 对会话级锁的固有保证——即使
+            # unlock 这条语句本身发不出去（连接已坏），断连也会释放。
+            # 主动 close() 是冗余的，且有害：连接由 Django 管理（请求/任务结束时
+            # 自行关闭），中途关闭会破坏 Django TestCase 的事务，也会让每次领取
+            # 都重新建连。
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_id])
+
+    return _session_lock()
 
 
 # ── 直调 turn 组装 ──────────────────────────────────────────────────────────
@@ -431,3 +568,29 @@ def map_gateway_http_error(exc: urllib.error.HTTPError) -> DirectCallError:
         return DirectCallError("gateway_server_error",
                                f"gateway server error HTTP {exc.code}: {detail}", retryable=True)
     return DirectCallError("gateway_rejected", f"gateway HTTP {exc.code}: {detail}")
+
+
+def reclaim_after_401(conn_factory, workspace_id: str, deployment_id: str, binding_id: str | None) -> str:
+    """网关 401 后的重领（会话路径与工作卡路径共用的唯一实现）。
+
+    失败时**保留真因**，不压成 gateway_credential_expired：
+      - 上游说钥匙没留存 → gateway_credential_unclaimed（找管理员重置）
+      - 授权被撤销       → direct_binding_unauthorized（找管理员重新开通）
+      - 网关/平台不可达  → gateway_unreachable（**可重试**——用户该重试，而不是
+        被误导去找管理员；压成「过期」会白白烧掉一次自动重试的机会，还让管理员
+        去做一件没用的事）
+    仅「重领成功后重试 turn 仍被拒」才由调用方按原 401 归因报过期。
+    """
+    # DirectCallError 原样上抛（claim_credential 内部已按设计 §六 归因）。
+    # 兜底：若上游的 HTTP 拒绝没在内部归因就漏到这里（409/403/404…），必须按
+    # _map_consumer_error 归到对应专属码——上游明确拒绝不是「不可达」，报成可重试
+    # 的 unreachable 会让用户去重试一个注定失败的请求。只有传输层故障才是不可达。
+    try:
+        return claim_credential(conn_factory(), workspace_id, deployment_id, binding_id,
+                                force_refresh=True)
+    except urllib.error.HTTPError as exc:
+        raise _map_consumer_error(exc, "credential reclaim") from exc
+    except OSError as exc:
+        raise DirectCallError("gateway_unreachable", f"credential reclaim unreachable: {exc}",
+                              retryable=True) from exc
+

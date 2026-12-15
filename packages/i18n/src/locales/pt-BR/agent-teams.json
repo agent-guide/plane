@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Este trabalhador digital está temporariamente indisponível. Tente novamente mais tarde",
   "agent_teams_error_gateway_credential_unavailable": "As configurações de acesso deste trabalhador digital estão temporariamente indisponíveis. Contate um administrador",
   "agent_teams_error_gateway_credential_expired": "A conexão com este trabalhador digital expirou. Contate um administrador para renová-la",
+  "agent_teams_error_gateway_credential_unclaimed": "A conexão com este trabalhador digital precisa ser redefinida. Entre em contato com um administrador",
   "agent_teams_error_gateway_route_forbidden": "Você não tem permissão para usar este trabalhador digital",
   "agent_teams_error_gateway_unreachable": "O serviço está temporariamente inacessível. Tente novamente mais tarde",
   "agent_teams_error_connection_contract_mismatch": "Este trabalhador digital está temporariamente indisponível. Tente novamente mais tarde",

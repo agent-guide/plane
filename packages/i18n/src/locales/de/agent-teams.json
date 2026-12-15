@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
   "agent_teams_error_gateway_credential_unavailable": "Die Zugriffseinstellungen dieses digitalen Mitarbeiters sind vorübergehend nicht verfügbar. Bitte Administrator kontaktieren",
   "agent_teams_error_gateway_credential_expired": "Die Verbindung zu diesem digitalen Mitarbeiter ist abgelaufen. Bitte Administrator zur Erneuerung kontaktieren",
+  "agent_teams_error_gateway_credential_unclaimed": "Die Verbindung zu diesem digitalen Mitarbeiter muss zurückgesetzt werden. Bitte kontaktieren Sie einen Administrator",
   "agent_teams_error_gateway_route_forbidden": "Sie dürfen diesen digitalen Mitarbeiter nicht verwenden",
   "agent_teams_error_gateway_unreachable": "Der Dienst ist vorübergehend nicht erreichbar. Bitte später erneut versuchen",
   "agent_teams_error_connection_contract_mismatch": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",

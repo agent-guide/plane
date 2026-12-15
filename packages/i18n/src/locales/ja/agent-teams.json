@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "デジタルスタッフは一時的に利用できません。しばらくしてから再試行してください",
   "agent_teams_error_gateway_credential_unavailable": "デジタルスタッフのアクセス設定が一時的に利用できません。管理者に連絡してください",
   "agent_teams_error_gateway_credential_expired": "デジタルスタッフとの接続が期限切れです。管理者に連絡して更新してください",
+  "agent_teams_error_gateway_credential_unclaimed": "このデジタル従業員との接続を再設定する必要があります。管理者にお問い合わせください",
   "agent_teams_error_gateway_route_forbidden": "このデジタルスタッフを使用する権限がありません",
   "agent_teams_error_gateway_unreachable": "サービスに一時的に接続できません。しばらくしてから再試行してください",
   "agent_teams_error_connection_contract_mismatch": "デジタルスタッフは一時的に利用できません。しばらくしてから再試行してください",

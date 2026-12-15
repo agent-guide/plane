@@ -876,18 +876,24 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             mapped = map_gateway_http_error(exc)
             if mapped.code != "gateway_credential_expired" or _gw is None:
                 raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
-            _info = _gw[0]
+            # 重领走 direct_call.reclaim_after_401（会话/工作卡共用的唯一实现）：失败时
+            # 保留真因（未留存 / 授权失效 / 不可达-可重试），不再一律压成「连接已过期」
             try:
-                _conn = direct_call_svc.resolve_connection_safe(workspace_id)
-                new_bearer = direct_call_svc.claim_credential(
-                    _conn, str(workspace_id), str(deployment["id"]), _info.binding_id,
-                    force_refresh=True)
-                _gw = (_info, new_bearer)
+                new_bearer = direct_call_svc.reclaim_after_401(
+                    lambda: direct_call_svc.resolve_connection_safe(workspace_id),
+                    str(workspace_id), str(deployment["id"]), _gw[0].binding_id)
+            except direct_call_svc.DirectCallError as rexc:
+                raise AgentTurnError(rexc.code, f"VK 失效且重领失败：{rexc.message}",
+                                     detail=rexc.detail) from rexc
+            _gw = (_gw[0], new_bearer)
+            # 重领成功后重试 turn：它自己的拒绝按状态码正常归因（401=新钥匙也被拒，
+            # 才是真的「过期」；429/5xx 各归各的码）
+            try:
                 response_ctx = _open()
-            except (urllib.error.HTTPError, OSError, direct_call_svc.DirectCallError) as rexc:
-                detail2 = rexc.message if isinstance(rexc, direct_call_svc.DirectCallError) else str(rexc)
-                raise AgentTurnError("gateway_credential_expired",
-                                     f"VK 失效且重领失败：{detail2}") from rexc
+            except urllib.error.HTTPError as rexc:
+                retry_mapped = map_gateway_http_error(rexc)
+                raise AgentTurnError(retry_mapped.code, retry_mapped.message,
+                                     detail=retry_mapped.detail) from rexc
         else:
             # 排障刚需：agwmngr/网关侧 4xx/5xx 的响应体带真因，不能只留状态码
             try:
@@ -1361,9 +1367,13 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                      })
         except Exception as exc:  # noqa: BLE001 —— 记录写不进：引擎超时兜底，但 error 留痕
             # （断点续跑依赖节点记录做继承，写失败影响重试语义——必须可见）
+            # 2026-12-15 修正：此处原写作 node.get("key")，但本函数作用域里没有 node
+            # （只有参数 node_key）——一旦走到这里先抛 NameError，这条「必须可见」的
+            # error 日志永远发不出去，原始的数据库异常也被盖住。即：记录写失败这个
+            # 最需要被看见的时刻，恰恰是日志必然丢失的时刻。
             logging.getLogger("plane.orchestration.worker").error(
                 "节点失败记录写入失败（断点续跑继承数据可能缺失，node=%s）: %s",
-                node.get("key"), exc)
+                node_key, exc)
         raise
 
 

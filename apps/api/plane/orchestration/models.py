@@ -62,25 +62,35 @@ class WorkspaceOrchestrationBinding(OrchestrationBaseModel):
 
 
 class DirectCallCredential(OrchestrationBaseModel):
-    """网关直调数据凭证（VK）——按 (workspace, deployment) 一行，Fernet 加密落库。
+    """网关直调数据凭证（VK）——按 (application, tenant, deployment) 一行，Fernet 加密落库。
 
     - 领取一次性（consumer API），丢失须管理员轮换——故领取成功先持久化再使用
       （设计 gateway-direct-call-design-v2 §三）
     - expires_at 来自领取响应 credential.expiresAt；到期前 60s 视为不可用
     - binding_id 快照自 connection 情报（管理员重建绑定时旧 VK 失效走 401 重领路径）
+
+    归属键 = (application_id, tenant_id, deployment_id)，与上游一致（2026-12-15）：
+    上游一张数据凭证属于「应用 × 部署」且只交付一次，不含工作区。多个工作区
+    绑定同一租户与应用时，它们在上游眼里是同一个调用方，必须共用同一把钥匙。
+    此前按 (workspace, deployment) 各存各领，先到的工作区领走后其余工作区再领
+    必撞 already delivered（12-14 生产实证：review / test 共用应用）。
+    workspace 仅记录首次领取方（审计），不参与归属判定，也不随工作区删除而丢钥匙。
     """
 
-    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE,
-                                  related_name="direct_call_credentials")
+    application_id = models.CharField(max_length=128, default="")
+    tenant_id = models.CharField(max_length=64, default="")
     deployment_id = models.CharField(max_length=128)
     binding_id = models.CharField(max_length=128, default="")
     credential_id = models.CharField(max_length=128, default="")
     bearer_encrypted = models.TextField(help_text="VK（Fernet 加密，只写不读）", default="")
     expires_at = models.DateTimeField(null=True, blank=True)
+    workspace = models.ForeignKey(Workspace, on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name="direct_call_credentials")
 
     class Meta:
         constraints = [models.UniqueConstraint(
-            fields=["workspace", "deployment_id"], name="uniq_direct_cred_ws_deployment")]
+            fields=["application_id", "tenant_id", "deployment_id"],
+            name="uniq_direct_cred_app_tenant_deployment")]
 
 
 class AgentTeam(OrchestrationBaseModel):

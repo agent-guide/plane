@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Deze digitale medewerker is tijdelijk niet beschikbaar. Probeer het later opnieuw",
   "agent_teams_error_gateway_credential_unavailable": "De toegangsinstellingen van deze digitale medewerker zijn tijdelijk niet beschikbaar. Neem contact op met een beheerder",
   "agent_teams_error_gateway_credential_expired": "De verbinding met deze digitale medewerker is verlopen. Neem contact op met een beheerder om deze te vernieuwen",
+  "agent_teams_error_gateway_credential_unclaimed": "De verbinding met deze digitale medewerker moet opnieuw worden ingesteld. Neem contact op met een beheerder",
   "agent_teams_error_gateway_route_forbidden": "U mag deze digitale medewerker niet gebruiken",
   "agent_teams_error_gateway_unreachable": "De service is tijdelijk onbereikbaar. Probeer het later opnieuw",
   "agent_teams_error_connection_contract_mismatch": "Deze digitale medewerker is tijdelijk niet beschikbaar. Probeer het later opnieuw",

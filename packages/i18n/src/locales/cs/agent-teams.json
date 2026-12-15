@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Tento digitální pracovník je dočasně nedostupný. Zkuste to později znovu",
   "agent_teams_error_gateway_credential_unavailable": "Nastavení přístupu tohoto digitálního pracovníka jsou dočasně nedostupná. Obraťte se na správce",
   "agent_teams_error_gateway_credential_expired": "Připojení k tomuto digitálnímu pracovníkovi vypršelo. Obraťte se na správce pro obnovení",
+  "agent_teams_error_gateway_credential_unclaimed": "Připojení k tomuto digitálnímu pracovníkovi je nutné resetovat. Kontaktujte administrátora",
   "agent_teams_error_gateway_route_forbidden": "Nemáte oprávnění používat tohoto digitálního pracovníka",
   "agent_teams_error_gateway_unreachable": "Služba je dočasně nedostupná. Zkuste to později znovu",
   "agent_teams_error_connection_contract_mismatch": "Tento digitální pracovník je dočasně nedostupný. Zkuste to později znovu",

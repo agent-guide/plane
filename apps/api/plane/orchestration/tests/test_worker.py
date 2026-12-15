@@ -332,3 +332,38 @@ class DeploymentSelectionTests(TestCase):
             {"id": "dep:b", "definitionId": "agent:x", "lifecycleState": "active"},
         ]
         self.assertIn(_select_deployment(items, "agent:x")["id"], {"dep:a", "dep:b"})
+
+
+class FailureRecordWriteErrorTests(TestCase):
+    """节点失败记录写入失败时的留痕（2026-12-15 补：此前零覆盖）。
+
+    handle_agent_invoke 的失败处置有两层 try：外层捕获节点执行失败，内层把节点
+    记录置 FAILED/RETRYING；内层也失败（库写不进）时进 except 留 error 日志。
+    那条日志原写作 node.get("key")，但函数作用域里只有参数 node_key——走到这里
+    先抛 NameError：日志发不出去，原始的数据库异常也被盖住。即「记录写失败」这个
+    最需要被看见的时刻，恰恰是日志必然丢失的时刻（断点续跑依赖这份记录）。
+    """
+
+    def test_record_write_failure_is_logged_with_node_key_and_reraises_original(self):
+        from unittest import mock
+
+        from plane.orchestration import worker
+
+        db_failure = RuntimeError("db down: cannot write node record")
+        with mock.patch.object(worker, "_agent_invoke_inner",
+                               side_effect=RuntimeError("agent turn failed")), \
+             mock.patch("plane.orchestration.node_runtime.NodeRuntimeRecord.objects.filter",
+                        side_effect=db_failure):
+            with self.assertLogs("plane.orchestration.worker", level="ERROR") as logs:
+                with self.assertRaises(RuntimeError) as ctx:
+                    worker.handle_agent_invoke(execution_id="exec-1", node_key="analyze_0", attempt=1)
+
+        # ① 日志必须发得出来（此前这里先抛 NameError，日志永远丢失）
+        record_logs = [m for m in logs.output if "节点失败记录写入失败" in m]
+        self.assertEqual(len(record_logs), 1, logs.output)
+        # ② 带的是正确的节点 key（函数作用域里只有 node_key，没有 node）
+        self.assertIn("node=analyze_0", record_logs[0])
+        # ③ 向上抛的是**原始的**失败原因，不是 NameError、也不是被盖掉
+        self.assertIsNotNone(ctx.exception)
+        self.assertNotIsInstance(ctx.exception, NameError)
+        self.assertIn("agent turn failed", str(ctx.exception))

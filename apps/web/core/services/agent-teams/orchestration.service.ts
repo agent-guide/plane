@@ -564,6 +564,7 @@ export type AgentErrorCode =
   | "deployment_not_ready"
   | "gateway_credential_unavailable"
   | "gateway_credential_expired"
+  | "gateway_credential_unclaimed"
   | "gateway_route_forbidden"
   | "gateway_unreachable"
   | "connection_contract_mismatch"
@@ -591,6 +592,7 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   deployment_not_ready: "agent_teams_error_deployment_not_ready",
   gateway_credential_unavailable: "agent_teams_error_gateway_credential_unavailable",
   gateway_credential_expired: "agent_teams_error_gateway_credential_expired",
+  gateway_credential_unclaimed: "agent_teams_error_gateway_credential_unclaimed",
   gateway_route_forbidden: "agent_teams_error_gateway_route_forbidden",
   gateway_unreachable: "agent_teams_error_gateway_unreachable",
   connection_contract_mismatch: "agent_teams_error_connection_contract_mismatch",

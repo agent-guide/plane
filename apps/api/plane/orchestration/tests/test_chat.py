@@ -627,3 +627,130 @@ class ParseToolEventTests(TestCase):
         got = parse_tool_event({"sessionUpdate": "tool_call_update", "toolCallId": "f5",
                                 "title": "x", "status": "failed", "content": "误" * 800}, cache)
         self.assertEqual(len(got[0]["error"]), 500)
+
+
+class MemberPersonaTests(TestCase):
+    """成员人设解析（2026-12-15 补：此前整条路径从未执行过）。
+
+    `_release_persona_via_deployments` 自 11-18 引入起就引用了签名里不存在的
+    workspace_id，每次会话都抛 NameError，又被外层 `except Exception` 静默吞掉——
+    「从发布快照取数字员工人设」这条路径上线近一个月从未生效。本组锁住修好之后
+    的真实行为。
+    """
+
+    def _member(self, capabilities=None):
+        from unittest import mock
+        member = mock.Mock()
+        member.agent_definition_id = "agent:t1:analyst"
+        member.capabilities = capabilities or []
+        return member
+
+    def _conn(self):
+        from plane.orchestration.platform_connections import TenantConnection
+        return TenantConnection(base_url="http://mgr", tenant_id="t1", token="app-token")
+
+    def _platform(self, deployments, releases):
+        """挡住 agent_directory 的两条请求：部署列表 + 发布列表。"""
+        from unittest import mock
+        import json as _json
+        import urllib.error
+
+        def fake_open(req, timeout=0):
+            url = req.full_url
+            if url.endswith("/deployments"):
+                payload = {"items": deployments}
+            elif "/releases" in url:
+                payload = {"items": releases}
+            else:
+                raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+            return mock.mock_open(read_data=_json.dumps(payload).encode())()
+
+        return mock.patch("plane.orchestration.agent_directory._opener.open", side_effect=fake_open)
+
+    def test_snapshot_persona_is_injected_from_applied_release(self):
+        """核心：人设取自**已部署版本**的快照（不是最新发布——防改稿漂移）。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        deployments = [{"definitionId": "agent:t1:analyst", "lifecycleState": "active",
+                        "appliedReleaseNumber": 3}]
+        releases = [
+            {"number": 4, "snapshot": {"prompt": "改稿后的草稿人设"}},
+            {"number": 3, "snapshot": {"prompt": "已部署的人设", "skills": ["查单", "录单"]}},
+        ]
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=(
+                "http://mgr", "app-token", "t1")), self._platform(deployments, releases):
+            persona = chat_mod._resolve_member_persona(self._member(), "ws-1")
+        self.assertIn("已部署的人设", persona)
+        self.assertNotIn("改稿后的草稿人设", persona)
+        self.assertIn("可用工具/技能：查单、录单", persona)
+
+    def test_workspace_id_is_passed_through_to_connection(self):
+        """回归锁：连接必须按 workspace_id 解析（原 bug 就是漏传导致 NameError）。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=None) as cfg:
+            persona = chat_mod._resolve_member_persona(self._member(), "ws-42")
+        cfg.assert_called_once_with("ws-42")
+        self.assertEqual(persona, "（能力描述待管理员补充）")
+
+    def test_roster_capabilities_do_not_get_a_missing_description_note(self):
+        """名册有能力清单时，不得再多一行「（能力描述待管理员补充）」——
+        快照取不到人设应返回空串，占位符只在「什么都没有」时出现一次。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        member = self._member(capabilities=["报关单录入", "单证核对"])
+        deployments = [{"definitionId": "agent:t1:analyst", "lifecycleState": "active",
+                        "appliedReleaseNumber": 3}]
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=(
+                "http://mgr", "app-token", "t1")), self._platform(deployments, [{"number": 3, "snapshot": {}}]):
+            persona = chat_mod._resolve_member_persona(member, "ws-1")
+        self.assertEqual(persona, "能力：报关单录入、单证核对")
+        self.assertNotIn("待管理员补充", persona)
+
+    def test_no_active_deployment_falls_back_without_calling_releases(self):
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=(
+                "http://mgr", "app-token", "t1")), \
+             self._platform([], []) as opener:
+            persona = chat_mod._resolve_member_persona(self._member(), "ws-1")
+        self.assertEqual(persona, "（能力描述待管理员补充）")
+        self.assertFalse(any("/releases" in str(c) for c in opener.call_args_list))
+
+    def test_platform_unreachable_degrades_and_logs(self):
+        """平台不可达：降级为空人设（不阻断对话），但**必须留日志**——
+        此前 except Exception 不记日志，把 NameError 吞了近一个月。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=(
+                "http://mgr", "app-token", "t1")), \
+             mock.patch("plane.orchestration.agent_directory._deployments", return_value=None):
+            with self.assertLogs("plane.orchestration.chat", level="WARNING") as logs:
+                persona = chat_mod._resolve_member_persona(self._member(), "ws-1")
+        self.assertEqual(persona, "（能力描述待管理员补充）")
+        self.assertTrue(any("人设快照" in m for m in logs.output), logs.output)
+
+    def test_multiple_active_deployments_pick_highest_applied_release(self):
+        """多 active 并存（12-14 实证同员工 9 个）→ 取已部署版本号最大的，与
+        direct_call.resolve_deployment 同口径。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        deployments = [
+            {"definitionId": "agent:t1:analyst", "lifecycleState": "active", "appliedReleaseNumber": 51},
+            {"definitionId": "agent:t1:analyst", "lifecycleState": "active", "appliedReleaseNumber": 53},
+            {"definitionId": "agent:t1:analyst", "lifecycleState": "active", "appliedReleaseNumber": 49},
+        ]
+        releases = [{"number": n, "snapshot": {"prompt": f"人设 r{n}"}} for n in (49, 51, 53)]
+        with mock.patch("plane.orchestration.agent_directory._config", return_value=(
+                "http://mgr", "app-token", "t1")), self._platform(deployments, releases):
+            persona = chat_mod._resolve_member_persona(self._member(), "ws-1")
+        self.assertEqual(persona, "人设 r53")
+
+    def test_programming_error_is_not_swallowed(self):
+        """收窄后的 except 只吞外部依赖故障（OSError/ValueError）；编程错误必须抛出。"""
+        from unittest import mock
+        from plane.orchestration import chat as chat_mod
+        with mock.patch("plane.orchestration.agent_directory._config",
+                        side_effect=TypeError("boom: not an external failure")):
+            with self.assertRaises(TypeError):
+                chat_mod._resolve_member_persona(self._member(), "ws-1")

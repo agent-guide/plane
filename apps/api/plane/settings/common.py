@@ -258,6 +258,13 @@ else:
         }
     }
 
+# 编排域领取互斥锁专用连接（2026-12-15）：会话级咨询锁的寿命绑定在「连接」上，
+# 必须由一条不参与业务事务的独立连接持有——否则调用方若处于外层事务中，
+# 锁会被拖到整个事务结束才释放。参数与 default 相同（同一个库）。
+# TEST.MIRROR：测试时该别名镜像 default 的测试库——Django 默认只为 default
+# 建测试库，不设的话测试会连到真实开发库上拿锁。
+DATABASES["orchestration_lock"] = {**DATABASES["default"], "TEST": {"MIRROR": "default"}}
+
 
 if os.environ.get("ENABLE_READ_REPLICA", "0") == "1":
     if bool(os.environ.get("DATABASE_READ_REPLICA_URL")):

@@ -64,8 +64,12 @@ CHAT_SYSTEM_TEMPLATE = """你是团队「{team_name}」的数字员工「{agent_
 def _release_persona(call, agent_definition_id: str, deployment: dict) -> str:
     """发布快照人设+技能（防改稿漂移——与 A1 同思路，读 applied release）。
 
-    snapshot 字段名跨版本有差（prompt/instructions/description），防御式取；
-    全缺时回退目录名。不 fail-loud：人设缺失只影响自述质量，不阻断对话。
+    snapshot 字段名跨版本有差（prompt/instructions/description），防御式取。
+    取不到人设返回**空串**——「（能力描述待管理员补充）」这句兜底只由最外层的
+    _resolve_member_persona 在「名册能力 + 快照人设都为空」时给一次。此前这里
+    也返回该占位符，而调用方按真值判断，于是名册明明有能力清单时仍会多出一行
+    「（能力描述待管理员补充）」（2026-12-15 修正；本函数自 11-18 起从未执行过）。
+    外部依赖故障降级并留日志；不 fail-loud：人设缺失只影响自述质量，不阻断对话。
     """
     release_id = deployment.get("appliedReleaseNumber") or deployment.get("appliedReleaseId") or ""
     try:
@@ -73,9 +77,13 @@ def _release_persona(call, agent_definition_id: str, deployment: dict) -> str:
         items = releases.get("items") if isinstance(releases, dict) else releases
         release = next((r for r in (items or []) if str(r.get("number")) == str(release_id)
                         or r.get("id") == release_id), None)
-    except Exception:
+    except (OSError, ValueError) as exc:
+        logging.getLogger("plane.orchestration.chat").warning(
+            "人设快照降级：发布列表不可用（agent=%s）: %s", agent_definition_id, exc)
         release = None
     snapshot = (release or {}).get("snapshot") or {}
+    if not isinstance(snapshot, dict):
+        snapshot = {}
     parts = []
     for key in ("prompt", "instructions", "systemPrompt", "description"):
         v = snapshot.get(key) or (snapshot.get("runtime") or {}).get(key)
@@ -85,7 +93,7 @@ def _release_persona(call, agent_definition_id: str, deployment: dict) -> str:
     skills = snapshot.get("skills") or snapshot.get("tools")
     if isinstance(skills, list) and skills:
         parts.append("可用工具/技能：" + "、".join(str(s) for s in skills[:20]))
-    return "\n".join(parts) or "（能力描述待管理员补充）"
+    return "\n".join(parts)
 
 
 def _work_status_block(member) -> str:
@@ -140,7 +148,7 @@ def build_chat_prompt(*, conversation, user_text: str, attachment_blocks: list[s
                       web_search: bool = False) -> str:
     """组装一轮对话的完整 prompt（自包含全量重传）。"""
     member = conversation.agent_member
-    persona = _resolve_member_persona(member)
+    persona = _resolve_member_persona(member, str(conversation.workspace_id))
     # 主名统一=员工定义名（agwmngr 目录，与界面显示同源）；名册 role 降为
     # 职责描述——曾直接用 role 当员工名，与目录名/人设名三处错位致自称漂移
     from .agent_directory import resolve_agent_names
@@ -183,41 +191,62 @@ def build_chat_prompt(*, conversation, user_text: str, attachment_blocks: list[s
     return "\n".join(lines)
 
 
-def _resolve_member_persona(member) -> str:
+def _resolve_member_persona(member, workspace_id: str | None = None) -> str:
     """成员人设：名册能力清单（JSONField list）优先，缺则查发布快照。"""
     caps = member.capabilities if isinstance(member.capabilities, list) else []
     parts = []
     if caps:
         parts.append("能力：" + "、".join(str(c) for c in caps[:20]))
-    # 名册无描述 → 查 agwmngr 发布快照（失败静默降级，不阻断对话）
+    # 名册无描述 → 查 agwmngr 发布快照。降级语义（人设缺失只影响自述质量，不阻断
+    # 对话）只针对**外部依赖故障**（平台不可达 / 响应不合契约），且必须留日志——
+    # 此前此处 except Exception 且不记日志，把一个 NameError 吞了近一个月没人发现
+    # （2026-12-15 修正：那段代码自 11-18 引入起从未成功执行过）
+    snapshot_persona = ""
     try:
-        snapshot_persona = _release_persona_via_deployments(member.agent_definition_id)
-    except Exception:
-        snapshot_persona = ""
+        snapshot_persona = _release_persona_via_deployments(member.agent_definition_id, workspace_id)
+    except (OSError, ValueError) as exc:
+        logging.getLogger("plane.orchestration.chat").warning(
+            "人设快照降级（workspace=%s agent=%s）: %s", workspace_id, member.agent_definition_id, exc)
     if snapshot_persona:
         parts.append(snapshot_persona)
     return "\n".join(parts) or "（能力描述待管理员补充）"
 
 
-def _release_persona_via_deployments(agent_definition_id: str) -> str:
-    base = _agwmngr_base(workspace_id)
-    headers = _agwmngr_headers(workspace_id)
+def _release_persona_via_deployments(agent_definition_id: str, workspace_id: str | None) -> str:
+    """已部署版本的快照人设（读 active 部署的 applied release，防改稿漂移）。
 
-    def call(method, path, payload=None, timeout=15):
-        req = urllib.request.Request(f"{base}{path}", method=method,
-                                     data=json.dumps(payload).encode() if payload is not None else None,
-                                     headers=headers)
-        with _local_opener.open(req, timeout=timeout) as response:
-            body = response.read() or b"{}"
-            return json.loads(body) if body.strip().startswith((b"{", b"[")) else {}
+    连接与请求复用 agent_directory（按工作区绑定解析、已验证可用的两条请求）——
+    此前本函数自建一套 HTTP 调用且引用了不存在的 workspace_id。
+    """
+    from . import agent_directory
 
-    deployments = call("GET", "/deployments")
-    items = deployments.get("items") if isinstance(deployments, dict) else deployments
-    deployment = next((d for d in (items or [])
-                       if d.get("definitionId") == agent_definition_id
-                       and str(d.get("lifecycleState", "")).lower() == "active"), None)
-    if not deployment:
+    cfg = agent_directory._config(workspace_id)
+    if cfg is None:
         return ""
+    base, token, tenant = cfg
+    items = agent_directory._deployments(base, token, tenant)
+    if items is None:
+        # agent_directory 的降级语义是「失败返回 None、只记 debug」——对目录读路径
+        # 合适，但会话在这里必须留一条可观测的 warning，否则平台不可达时人设
+        # 整段消失而无人知晓
+        logging.getLogger("plane.orchestration.chat").warning(
+            "人设快照降级：部署目录不可用（workspace=%s agent=%s）", workspace_id, agent_definition_id)
+        return ""
+    # 多个 active 时取已部署版本号最大的（与 direct_call.resolve_deployment 同口径）
+    active = [d for d in items
+              if d.get("definitionId") == agent_definition_id
+              and str(d.get("lifecycleState", "")).lower() == "active"]
+    if not active:
+        return ""
+    deployment = max(active, key=lambda d: int(d.get("appliedReleaseNumber") or 0))
+
+    def call(method, path, payload=None, timeout=5):
+        req = urllib.request.Request(
+            f"{base}/api/platform/v1/tenants/{tenant}{path}", method=method,
+            headers={"Authorization": f"Bearer {token}"})
+        with agent_directory._opener.open(req, timeout=timeout) as response:
+            return json.loads(response.read() or b"{}")
+
     return _release_persona(call, agent_definition_id, deployment)
 
 
@@ -414,26 +443,58 @@ def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: st
             f"{base}/invocations/{context['id']}/turn", method="POST",
             data=json.dumps({"input": prompt, session_field: session_hint}).encode(),
             headers=headers)
+    def _build_request(bearer: str) -> urllib.request.Request:
+        return urllib.request.Request(
+            direct_call_svc.build_turn_url(_info), method="POST",
+            data=json.dumps(direct_call_svc.build_turn_payload(
+                prompt=prompt, session_hint=session_hint, runtime_type=runtime_type)).encode(),
+            headers={"Authorization": f"Bearer {bearer}",
+                     "Content-Type": "application/json",
+                     "Accept": "text/event-stream"})
+
     try:
         response_ctx = _local_opener.open(req, timeout=600)
     except urllib.error.HTTPError as exc:
         if _gateway_mode:
             from .direct_call import map_gateway_http_error
             mapped = map_gateway_http_error(exc)
-            raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
-        try:
-            detail = exc.read().decode(errors="replace")[:500]
-        except OSError:
-            detail = ""
-        try:
-            payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
-        except (json.JSONDecodeError, TypeError, ValueError):
-            payload = detail
-        from .worker import _fallback_turn_error_code
-        raise AgentTurnError(
-            (payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict)
-            else _fallback_turn_error_code(exc.code),
-            f"agent turn rejected: HTTP {exc.code} {detail}", detail=payload) from exc
+            # 401 = 库里的钥匙已失效（管理员轮换 / 被别处重领换新）。重领一次再试——
+            # 与 worker.invoke_agent_node 同口径（2026-12-15 补齐：此前会话路径直接
+            # 报「连接已过期」。凭据自 12-15 起按「应用 × 部署」跨工作区共享后，
+            # 任一工作区触发轮换都会让其余工作区的会话拿到 401，没有重领就永久卡死）。
+            # 只重领一次，不进重试梯（防烧重试预算，设计 §七）
+            if mapped.code != "gateway_credential_expired":
+                raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
+            # 重领走 direct_call.reclaim_after_401（会话/工作卡共用的唯一实现）：失败时
+            # 保留真因（未留存 / 授权失效 / 不可达-可重试），不再一律压成「连接已过期」
+            try:
+                new_bearer = direct_call_svc.reclaim_after_401(
+                    lambda: direct_call_svc.resolve_connection_safe(workspace_id),
+                    str(workspace_id), _dep_id, _info.binding_id)
+            except direct_call_svc.DirectCallError as rexc:
+                raise AgentTurnError(rexc.code, f"VK 失效且重领失败：{rexc.message}",
+                                     detail=rexc.detail) from rexc
+            # 重领成功后重试 turn：它自己的拒绝按状态码正常归因（与 worker 同口径）
+            try:
+                response_ctx = _local_opener.open(_build_request(new_bearer), timeout=600)
+            except urllib.error.HTTPError as rexc:
+                retry_mapped = map_gateway_http_error(rexc)
+                raise AgentTurnError(retry_mapped.code, retry_mapped.message,
+                                     detail=retry_mapped.detail) from rexc
+        else:
+            try:
+                detail = exc.read().decode(errors="replace")[:500]
+            except OSError:
+                detail = ""
+            try:
+                payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
+            except (json.JSONDecodeError, TypeError, ValueError):
+                payload = detail
+            from .worker import _fallback_turn_error_code
+            raise AgentTurnError(
+                (payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict)
+                else _fallback_turn_error_code(exc.code),
+                f"agent turn rejected: HTTP {exc.code} {detail}", detail=payload) from exc
 
     finished = False
     try:

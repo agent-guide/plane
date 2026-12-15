@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_error_gateway_credential_unavailable": "Bu dijital çalışanın erişim ayarları geçici olarak kullanılamıyor. Yöneticiyle iletişime geçin",
   "agent_teams_error_gateway_credential_expired": "Bu dijital çalışanla bağlantının süresi doldu. Yenilemek için yöneticiyle iletişime geçin",
+  "agent_teams_error_gateway_credential_unclaimed": "Bu dijital çalışanıyla bağlantının sıfırlanması gerekiyor. Lütfen bir yöneticiyle iletişime geçin",
   "agent_teams_error_gateway_route_forbidden": "Bu dijital çalışanı kullanma yetkiniz yok",
   "agent_teams_error_gateway_unreachable": "Hizmete geçici olarak ulaşılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_error_connection_contract_mismatch": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",

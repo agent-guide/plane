@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",
   "agent_teams_error_gateway_credential_unavailable": "Les paramètres d'accès de ce travailleur numérique sont temporairement indisponibles. Contactez un administrateur",
   "agent_teams_error_gateway_credential_expired": "La connexion à ce travailleur numérique a expiré. Contactez un administrateur pour la renouveler",
+  "agent_teams_error_gateway_credential_unclaimed": "La connexion à ce travailleur numérique doit être réinitialisée. Veuillez contacter un administrateur",
   "agent_teams_error_gateway_route_forbidden": "Vous n'êtes pas autorisé à utiliser ce travailleur numérique",
   "agent_teams_error_gateway_unreachable": "Le service est temporairement inaccessible. Réessayez plus tard",
   "agent_teams_error_connection_contract_mismatch": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",

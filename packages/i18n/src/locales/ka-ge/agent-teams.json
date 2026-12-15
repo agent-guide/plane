@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
   "agent_teams_error_gateway_credential_unavailable": "ამ ციფრული თანამშრომლის წვდომის პარამეტრები დროებით მიუწვდომელია. დაუკავშირდით ადმინისტრატორს",
   "agent_teams_error_gateway_credential_expired": "ამ ციფრულ თანამშრომელთან კავშირის ვადა ამოიწურა. განსაახლებლად დაუკავშირდით ადმინისტრატორს",
+  "agent_teams_error_gateway_credential_unclaimed": "ამ ციფრულ თანამშრომელთან კავშირის გადაყენებაა საჭირო. განაახლებლად დაუკავშირდით ადმინისტრატორს",
   "agent_teams_error_gateway_route_forbidden": "ამ ციფრული თანამშრომლის გამოყენების უფლება არ გაქვთ",
   "agent_teams_error_gateway_unreachable": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
   "agent_teams_error_connection_contract_mismatch": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",

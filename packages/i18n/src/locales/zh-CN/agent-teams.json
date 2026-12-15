@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "数字员工暂时不可用，请稍后重试",
   "agent_teams_error_gateway_credential_unavailable": "数字员工的访问配置暂时不可用，请联系管理员处理",
   "agent_teams_error_gateway_credential_expired": "与数字员工的连接已过期，请联系管理员更新",
+  "agent_teams_error_gateway_credential_unclaimed": "与数字员工的连接需要重置，请联系管理员处理",
   "agent_teams_error_gateway_route_forbidden": "无权使用该数字员工",
   "agent_teams_error_gateway_unreachable": "服务暂时无法连接，请稍后重试",
   "agent_teams_error_connection_contract_mismatch": "数字员工暂时不可用，请稍后重试",

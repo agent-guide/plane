@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Цифровой сотрудник временно недоступен. Повторите попытку позже",
   "agent_teams_error_gateway_credential_unavailable": "Настройки доступа этого цифрового сотрудника временно недоступны. Обратитесь к администратору",
   "agent_teams_error_gateway_credential_expired": "Подключение к этому цифровому сотруднику истекло. Обратитесь к администратору для продления",
+  "agent_teams_error_gateway_credential_unclaimed": "Подключение к этому цифровому сотруднику необходимо сбросить. Обратитесь к администратору",
   "agent_teams_error_gateway_route_forbidden": "У вас нет прав на использование этого цифрового сотрудника",
   "agent_teams_error_gateway_unreachable": "Сервис временно недоступен. Повторите попытку позже",
   "agent_teams_error_connection_contract_mismatch": "Цифровой сотрудник временно недоступен. Повторите попытку позже",

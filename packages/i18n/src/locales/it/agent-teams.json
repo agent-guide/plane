@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",
   "agent_teams_error_gateway_credential_unavailable": "Le impostazioni di accesso di questo lavoratore digitale sono temporaneamente non disponibili. Contatta un amministratore",
   "agent_teams_error_gateway_credential_expired": "La connessione a questo lavoratore digitale è scaduta. Contatta un amministratore per rinnovarla",
+  "agent_teams_error_gateway_credential_unclaimed": "La connessione a questo lavoratore digitale deve essere reimpostata. Contattare un amministratore",
   "agent_teams_error_gateway_route_forbidden": "Non sei autorizzato a usare questo lavoratore digitale",
   "agent_teams_error_gateway_unreachable": "Il servizio è temporaneamente irraggiungibile. Riprova più tardi",
   "agent_teams_error_connection_contract_mismatch": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",

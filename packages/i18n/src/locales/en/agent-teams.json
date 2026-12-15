@@ -576,6 +576,7 @@
   "agent_teams_error_deployment_not_ready": "This digital worker is temporarily unavailable. Please try again later",
   "agent_teams_error_gateway_credential_unavailable": "Access settings for this digital worker are temporarily unavailable. Please contact an administrator",
   "agent_teams_error_gateway_credential_expired": "The connection to this digital worker has expired. Please contact an administrator to renew it",
+  "agent_teams_error_gateway_credential_unclaimed": "The connection to this digital worker needs to be reset. Please contact an administrator",
   "agent_teams_error_gateway_route_forbidden": "You are not allowed to use this digital worker",
   "agent_teams_error_gateway_unreachable": "The service is temporarily unreachable. Please try again later",
   "agent_teams_error_connection_contract_mismatch": "This digital worker is temporarily unavailable. Please try again later",

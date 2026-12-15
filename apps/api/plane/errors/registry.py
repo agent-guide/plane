@@ -199,6 +199,8 @@ _RAW: list[tuple[str, ErrorSpec]] = [
           "Access key unavailable for the agent"),
     _spec("gateway_credential_expired", "runtime", 401, "admin", False, True,
           "Gateway credential expired and rotation is required"),
+    _spec("gateway_credential_unclaimed", "runtime", 409, "admin", False, True,
+          "Gateway credential was delivered once but is not retained by this system; rotation is required"),
     _spec("gateway_route_forbidden", "runtime", 403, "admin", False, True,
           "Not allowed to use this agent route"),
     _spec("gateway_unreachable", "runtime", 0, "admin", True, True,
