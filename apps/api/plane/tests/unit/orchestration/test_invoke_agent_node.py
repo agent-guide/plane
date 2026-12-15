@@ -17,8 +17,6 @@ import io
 import json
 from unittest import mock
 
-import pytest
-
 from plane.orchestration import worker
 
 
@@ -97,19 +95,20 @@ def _invoke(runtime_type: str, turn_responses: list) -> tuple[str, _ScriptedOpen
         _JSONResponse({"id": "invocation-demo-1"}),
         *turn_responses,
     ])
-    # runtime 类型解析有进程级缓存（key=deployment+release），跨用例同 id 会命中
-    worker._RUNTIME_CACHE.clear()
+    # 同一部署在不同用例使用不同 runtime 快照；清缓存以固定脚本化调用序。
+    from plane.orchestration import direct_call
+    direct_call._RUNTIME_CACHE.clear()
     # call_mode 钉死 agwmngr：环境 ORCHESTRATION_AGENT_CALL_MODE=gateway 时不走直调
+    connection = mock.MagicMock(base_url="http://mgr", tenant_id="t1", token="app-token")
     with mock.patch.object(worker, "_local_opener", opener), \
-         mock.patch.object(worker, "_agwmngr_base", return_value="http://mgr"), \
-         mock.patch.object(worker, "_agwmngr_headers", return_value={}), \
+         mock.patch("plane.orchestration.direct_call.resolve_connection_safe", return_value=connection), \
          mock.patch("plane.orchestration.direct_call.call_mode", return_value="agwmngr"):
         reply = worker.invoke_agent_node(
-            agent_definition_id="agent:demo:reviewer", prompt="审单", session_hint="exec-1:node-a")
+            agent_definition_id="agent:demo:reviewer", prompt="审单", session_hint="exec-1:node-a",
+            workspace_id="ws-1")
     return reply, opener
 
 
-@pytest.mark.django_db
 def test_builtin_sends_session_id():
     """builtin 员工：turn 载荷带 session_id，不带 thread_id。"""
     reply, opener = _invoke("builtin", [_SSEResponse(_sse_response([("delta", {"text": "结论：通过"})]))])
@@ -119,10 +118,10 @@ def test_builtin_sends_session_id():
     assert json.loads(turn_req.data) == {"input": "审单", "session_id": "exec-1:node-a"}
 
 
-@pytest.mark.django_db
 def test_acp_sends_thread_id():
     """ACP 员工：turn 载荷带 thread_id，不带 session_id（ACP session 由网关分配）。"""
-    reply, opener = _invoke("acp", [_SSEResponse(_sse_response([("delta", {"text": "已暂存 DEC2026"}), ("delta", {"text": "123"})]))])
+    reply, opener = _invoke("acp", [_SSEResponse(_sse_response(
+        [("delta", {"text": "已暂存 DEC2026"}), ("delta", {"text": "123"})]))])
 
     assert reply == "已暂存 DEC2026123"
     turn_req = opener.calls[-1]

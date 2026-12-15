@@ -5,12 +5,12 @@
 对话通道与执行通道分离（§3.2）：
 - 上下文组装：系统段（发布快照人设+技能 + 对话纪律）+ 历史滚动摘要 +
   本轮消息 + 附件解析文本——全量重传自包含（校验稿定案哲学）
-- 流式 turn：复用 worker 的部署解析/调用上下文链（invoke_agent_node 同源），
+- 流式 turn：通过 AgentTurnClient 消费统一事件流（与 invoke_agent_node 同源），
   以生成器逐事件 yield（对话透传前端；worker 聚合消费是另一形态）
 - 滚动摘要（§3.2 拍板 1）：近期原文保真 + 更早历史超阈值压成摘要存
   conversation.summary——任务前提不丢（扣子式硬截断明确不做）
-- 取消：调用方关生成器（GeneratorExit）即弃流；网关侧 turn 由其自身
-  作用域超时回收（对话不持共享 turn 锁）
+- 取消：调用方关生成器（GeneratorExit）即弃流；AgentTurnClient 统一执行直调
+  断连或代理 DELETE，取消失败留 warning（对话不持共享 turn 锁）
 """
 
 from __future__ import annotations
@@ -21,11 +21,7 @@ import re
 import urllib.error
 import urllib.request
 
-from plane.errors import CodedError
-from .worker import (
-    AgentTurnError, _agwmngr_base, _agwmngr_headers, _local_opener, _cancel_agent_turn,
-    _resolve_runtime_type,
-)
+from .agent_turn import AgentTurnClient
 
 # 滚动摘要阈值（§3.2 拍板 1：8000 字符=压缩触发线，非硬截断）
 CONTEXT_RECENT_CHARS = 8000
@@ -373,226 +369,36 @@ def _close_quietly(response_ctx) -> None:
 def stream_agent_turn(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       workspace_id: str | None = None):
-    """对话版 turn：生成器逐事件 yield（与 invoke_agent_node 同链，流式形态）。
+    """对话版 turn：消费 AgentTurnClient 的统一事件流，逐事件 yield。
 
-    yield 事件：{"type": "delta", "text": 增量} / {"type": "stage", "text": 阶段}
-    / {"type": "done"}；异常抛 AgentTurnError（D1 归一化同源）。
-    调用方关闭生成器即取消消费（GeneratorExit 时 urllib 响应随引用释放关闭，
-    网关侧按其作用域超时回收 turn）。
+    与 worker.invoke_agent_node 共享部署、凭据、请求、401 重领、取消、SSE 与
+    双看门狗；这里只把工具调用整理成会话进度行。提前关闭生成器即取消。
     """
-    import time as _time
-    base = _agwmngr_base(workspace_id)
-    headers = _agwmngr_headers(workspace_id)
-
-    def call_checked(method, path, payload=None, timeout=30):
-        req = urllib.request.Request(f"{base}{path}", method=method,
-                                     data=json.dumps(payload).encode() if payload is not None else None,
-                                     headers=headers)
-        try:
-            with _local_opener.open(req, timeout=timeout) as response:
-                body = response.read() or b"{}"
-                return json.loads(body) if body.strip().startswith((b"{", b"[")) else {}
-        except urllib.error.HTTPError as exc:
-            try:
-                detail = exc.read().decode(errors="replace")[:300]
-            except OSError:
-                detail = ""
-            raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
-
-    # ①+②+③′ gateway 模式：部署解析走 consumer 目录（应用令牌 scoped，管理面
-    # /deployments 403——12-05 实测，与 worker 同款修法）；情报+VK+直连。
-    from . import direct_call as direct_call_svc
-    _gateway_mode = direct_call_svc.call_mode() == "gateway"
-    if _gateway_mode:
-        if not workspace_id:
-            raise AgentTurnError("direct_binding_missing",
-                                 "gateway 模式要求 workspace_id（凭据按工作区绑定）")
-        try:
-            _conn = direct_call_svc.resolve_connection_safe(workspace_id)
-            _dep_id, runtime_type = direct_call_svc.resolve_deployment(_conn, agent_definition_id)
-            # 12-09：先领取（按部署，无需 bindingId）再取连接——连接要求「凭据已交付」，
-            # 而交付由领取完成；旧顺序先连接会撞「verified external credential required」
-            # （与 worker 同款修法，chat 路径此前漏改）。
-            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), _dep_id)
-            _info = direct_call_svc.connection_info(_conn, _dep_id, workspace_key=str(workspace_id))
-        except direct_call_svc.DirectCallError as exc:
-            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
-        deployment = {"id": _dep_id}
-    else:
-        deployments = call_checked("GET", "/deployments")
-        items = deployments.get("items") if isinstance(deployments, dict) else deployments
-        deployment = next((d for d in (items or [])
-                           if d.get("definitionId") == agent_definition_id
-                           and str(d.get("lifecycleState", "")).lower() == "active"), None)
-        if not deployment:
-            raise AgentTurnError("not_deployed", f"no deployment for agent {agent_definition_id}")
-        runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
-    session_field = "thread_id" if runtime_type == "acp" else "session_id"
-
-    if _gateway_mode:
-        req = urllib.request.Request(
-            direct_call_svc.build_turn_url(_info), method="POST",
-            data=json.dumps(direct_call_svc.build_turn_payload(
-                prompt=prompt, session_hint=session_hint, runtime_type=runtime_type)).encode(),
-            headers={"Authorization": f"Bearer {_bearer}",
-                     "Content-Type": "application/json",
-                     "Accept": "text/event-stream"})
-    else:
-        context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
-        req = urllib.request.Request(
-            f"{base}/invocations/{context['id']}/turn", method="POST",
-            data=json.dumps({"input": prompt, session_field: session_hint}).encode(),
-            headers=headers)
-    def _build_request(bearer: str) -> urllib.request.Request:
-        return urllib.request.Request(
-            direct_call_svc.build_turn_url(_info), method="POST",
-            data=json.dumps(direct_call_svc.build_turn_payload(
-                prompt=prompt, session_hint=session_hint, runtime_type=runtime_type)).encode(),
-            headers={"Authorization": f"Bearer {bearer}",
-                     "Content-Type": "application/json",
-                     "Accept": "text/event-stream"})
-
-    try:
-        response_ctx = _local_opener.open(req, timeout=600)
-    except urllib.error.HTTPError as exc:
-        if _gateway_mode:
-            from .direct_call import map_gateway_http_error
-            mapped = map_gateway_http_error(exc)
-            # 401 = 库里的钥匙已失效（管理员轮换 / 被别处重领换新）。重领一次再试——
-            # 与 worker.invoke_agent_node 同口径（2026-12-15 补齐：此前会话路径直接
-            # 报「连接已过期」。凭据自 12-15 起按「应用 × 部署」跨工作区共享后，
-            # 任一工作区触发轮换都会让其余工作区的会话拿到 401，没有重领就永久卡死）。
-            # 只重领一次，不进重试梯（防烧重试预算，设计 §七）
-            if mapped.code != "gateway_credential_expired":
-                raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
-            # 重领走 direct_call.reclaim_after_401（会话/工作卡共用的唯一实现）：失败时
-            # 保留真因（未留存 / 授权失效 / 不可达-可重试），不再一律压成「连接已过期」
-            try:
-                new_bearer = direct_call_svc.reclaim_after_401(
-                    lambda: direct_call_svc.resolve_connection_safe(workspace_id),
-                    str(workspace_id), _dep_id, _info.binding_id)
-            except direct_call_svc.DirectCallError as rexc:
-                raise AgentTurnError(rexc.code, f"VK 失效且重领失败：{rexc.message}",
-                                     detail=rexc.detail) from rexc
-            # 重领成功后重试 turn：它自己的拒绝按状态码正常归因（与 worker 同口径）
-            try:
-                response_ctx = _local_opener.open(_build_request(new_bearer), timeout=600)
-            except urllib.error.HTTPError as rexc:
-                retry_mapped = map_gateway_http_error(rexc)
-                raise AgentTurnError(retry_mapped.code, retry_mapped.message,
-                                     detail=retry_mapped.detail) from rexc
-        else:
-            try:
-                detail = exc.read().decode(errors="replace")[:500]
-            except OSError:
-                detail = ""
-            try:
-                payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
-            except (json.JSONDecodeError, TypeError, ValueError):
-                payload = detail
-            from .worker import _fallback_turn_error_code
-            raise AgentTurnError(
-                (payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict)
-                else _fallback_turn_error_code(exc.code),
-                f"agent turn rejected: HTTP {exc.code} {detail}", detail=payload) from exc
-
-    finished = False
-    try:
-        with response_ctx as response:
-            started = _time.monotonic()
-            last_event = started
-            event_type = ""
-            _acp_tool_titles: dict[str, str] = {}
-            for raw in response:
-                now = _time.monotonic()
-                if now - last_event > idle_timeout:
-                    raise AgentTurnError("timeout", f"agent turn idle timeout: no SSE event for {idle_timeout:.0f}s")
-                if now - started > total_timeout:
-                    raise AgentTurnError("timeout", f"agent turn total timeout: exceeded {total_timeout:.0f}s budget")
-                line = raw.decode("utf-8", "replace").strip()
-                if not line or line.startswith(":"):
-                    continue
-                last_event = now
-                if line.startswith("event: "):
-                    # 信封协议感知（与 worker 聚合版同源）：只有 delta 事件的
-                    # text 是增量；其他事件（final/完整文本块）不是——忽略
-                    # 事件类型曾导致收尾块被当增量、回复整段翻倍
-                    event_type = line[len("event: "):].strip()
-                    continue
-                if not line.startswith("data: "):
-                    continue
-                data = line[len("data: "):].strip()
-                if data == "[DONE]":
-                    finished = True
-                    yield {"type": "done"}
-                    return
-                try:
-                    envelope = json.loads(data)
-                except ValueError:
-                    continue
-                if event_type == "error":
-                    # 错误事件是信封结构：真因（error_type/message）嵌套在 data 里，
-                    # 顶层只有 run 元数据——不解嵌套则 code 恒 agent_error、detail
-                    # 回退原始 dump（11-18 实证）
-                    data = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
-                    raise AgentTurnError(
-                        str(data.get("error_type") or envelope.get("error_type") or "agent_error"),
-                        f"agent turn error: {str(envelope)[:200]}",
-                        detail=data or envelope)
-                if event_type == "delta" and isinstance(envelope.get("text"), str):
-                    yield {"type": "delta", "text": envelope["text"]}
-                elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
-                    # 进度透传（协议 v2 §六），解析归 parse_tool_event（与执行
-                    # 留痕 worker trace 同源，两处不各养一套）
-                    parsed_list = parse_tool_event(envelope["data"], _acp_tool_titles)
-                    for parsed in parsed_list:
-                        phase, name = parsed["phase"], parsed["name"]
-                        # 截断过的 title 已带尾省略号，不再叠「…」
-                        suffix = "" if name.endswith("…") else "…"
-                        if phase == "failed":
-                            pass  # 会话进度行不重复报错文本；执行留痕侧已标注
-                        elif phase == "start":
-                            yield {"type": "stage", "phase": "tool", "label": f"正在调用 {name}{suffix}"}
-                        else:
-                            evt = {"type": "stage", "phase": "tool", "label": f"已完成 {name}"}
-                            # 完成行带结果摘录（Claude Code：工具输出关键几行）
-                            out = (parsed.get("out") or "").strip()
-                            if out:
-                                evt["out"] = out[:400]
-                            yield evt
-                elif event_type == "done":
-                    # 网关 turn 收口（data 可能带 stop_reason）——取代旧的 FINAL_MARKER
-                    # 文本标志 hack，直接认 done 事件收口
-                    stop_reason = ""
-                    if isinstance(envelope.get("data"), dict):
-                        stop_reason = str(envelope["data"].get("stop_reason") or "")
-                    finished = True
-                    yield {"type": "done", "stopReason": stop_reason}
-                    return
-            finished = True  # 兜底收口（流尽无 done 事件）也视为完成
-            yield {"type": "done"}
-    except AgentTurnError:
-        # 未收口即放弃：显式取消沙箱 turn（同 worker.invoke_agent_node，
-        # 2026-11-21 孤儿 turn 事故后补——断连检测在事件停滞期不可靠）。
-        # gateway 模式：取消=断连（生成器关闭即响应关闭，网关请求上下文回收
-        # turn）；显式 close 兜底，失败必留痕（孤儿红线不静默）。
-        if _gateway_mode:
-            _close_quietly(response_ctx)
-        else:
-            _cancel_agent_turn(context['id'], base, headers)
-        raise
-    finally:
-        # 调用方关生成器（用户点停止=GeneratorExit）等未收口路径同样取消；
-        # 正常 done 收口路径 finished=True 跳过
-        if not finished:
-            if _gateway_mode:
-                try:
-                    _close_quietly(response_ctx)
-                except Exception as close_exc:  # noqa: BLE001 —— finally 内不让取消失败掩盖原异常
-                    logging.getLogger("plane.orchestration.chat").warning(
-                        "direct_call 取消断连失败（潜在孤儿 turn, session=%s）: %s", session_hint, close_exc)
-            else:
-                _cancel_agent_turn(context['id'], base, headers)
+    client = AgentTurnClient(agent_definition_id=agent_definition_id,
+                             workspace_id=workspace_id, log_context=session_hint)
+    tool_titles: dict[str, str] = {}
+    for event in client.events(prompt, session_hint, idle_timeout=idle_timeout,
+                               total_timeout=total_timeout):
+        kind = event["type"]
+        if kind == "delta":
+            yield {"type": "delta", "text": event["text"]}
+        elif kind == "tool_call":
+            for parsed in parse_tool_event(event["data"], tool_titles):
+                phase, name = parsed["phase"], parsed["name"]
+                # 截断过的 title 已带尾省略号，不再叠「…」
+                suffix = "" if name.endswith("…") else "…"
+                if phase == "failed":
+                    continue  # 失败正文由 error 事件呈现，进度行不重复报错
+                if phase == "start":
+                    yield {"type": "stage", "phase": "tool", "label": f"正在调用 {name}{suffix}"}
+                else:
+                    evt = {"type": "stage", "phase": "tool", "label": f"已完成 {name}"}
+                    out = (parsed.get("out") or "").strip()
+                    if out:
+                        evt["out"] = out[:400]
+                    yield evt
+        elif kind == "done":
+            yield event
 
 
 # ---------------------------------------------------------------- 滚动摘要

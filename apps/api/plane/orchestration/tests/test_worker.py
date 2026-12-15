@@ -249,89 +249,118 @@ class AgentInvokeSuccessAckTests(OutboxConsumerTests):
         self.assertFalse(IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).exists())
 
 
-class RuntimeTypeResolutionTests(TestCase):
-    """A1（2026-11-15）：运行时类型按 applied release 快照显式解析，
-    替代旧「先 builtin 后按报错文案换 ACP」的试探。"""
+def _resolve_turn_canonically(deployments, releases):
+    """通过唯一部署解析入口跑契约，返回 ((deployment_id, runtime), opener)。"""
+    from types import SimpleNamespace
+    from unittest import mock
+    from plane.orchestration import direct_call
 
-    def _call(self, releases_payload):
-        def call(method, path, payload=None, timeout=30):
-            self.assertEqual((method, path), ("GET", "/agents/agent:x/releases"))
-            return releases_payload
-        return call
+    class _Resp:
+        def __init__(self, payload):
+            self._body = json.dumps(payload).encode()
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    opener = mock.Mock()
+    opener.open.side_effect = lambda req, timeout=0: _Resp(
+        {"items": deployments} if req.full_url.endswith("/deployments") else releases)
+    conn = SimpleNamespace(base_url="http://mgr", tenant_id="t1", token="token")
+    result = direct_call.resolve_deployment(conn, "agent:x", opener=opener)
+    return result, opener
+
+
+def _legacy_deployment(dep_id: str, release_id: str) -> dict:
+    return {"id": dep_id, "definitionId": "agent:x", "lifecycleState": "active",
+            "appliedReleaseId": release_id}
+
+
+class RuntimeTypeResolutionTests(TestCase):
+    """运行时类型由唯一部署解析入口按 applied release 快照解析。"""
+
+    def setUp(self):
+        from plane.orchestration import direct_call
+        direct_call._RUNTIME_CACHE.clear()
 
     def test_builtin_snapshot(self):
-        from plane.orchestration.worker import _resolve_runtime_type, _RUNTIME_CACHE
-        _RUNTIME_CACHE.clear()
-        dep = {"id": "dep:1", "appliedReleaseId": "rel:1"}
-        rt = _resolve_runtime_type(
-            self._call({"items": [{"id": "rel:1", "snapshot": {"runtime": {"type": "builtin"}}}]}),
-            "agent:x", dep)
-        self.assertEqual(rt, "builtin")
+        result, _ = _resolve_turn_canonically(
+            [_legacy_deployment("dep:1", "rel:1")],
+            {"items": [{"id": "rel:1", "snapshot": {"runtime": {"type": "builtin"}}}]})
+        self.assertEqual(result, ("dep:1", "builtin"))
 
     def test_acp_snapshot(self):
-        from plane.orchestration.worker import _resolve_runtime_type, _RUNTIME_CACHE
-        _RUNTIME_CACHE.clear()
-        dep = {"id": "dep:2", "appliedReleaseId": "rel:2"}
-        rt = _resolve_runtime_type(
-            self._call({"items": [{"id": "rel:2", "snapshot": {"runtime": {"type": "acp"}}}]}),
-            "agent:x", dep)
-        self.assertEqual(rt, "acp")
+        result, _ = _resolve_turn_canonically(
+            [_legacy_deployment("dep:2", "rel:2")],
+            {"items": [{"id": "rel:2", "snapshot": {"runtime": {"type": "acp"}}}]})
+        self.assertEqual(result, ("dep:2", "acp"))
 
     def test_release_not_found_fails_loud(self):
-        from plane.orchestration.worker import _resolve_runtime_type, _RUNTIME_CACHE
-        _RUNTIME_CACHE.clear()
-        with self.assertRaises(RuntimeError):
-            _resolve_runtime_type(self._call({"items": []}), "agent:x",
-                                  {"id": "dep:3", "appliedReleaseId": "rel:gone"})
+        from plane.orchestration import direct_call
+        with self.assertRaises(direct_call.DirectCallError) as ctx:
+            _resolve_turn_canonically([_legacy_deployment("dep:3", "rel:gone")], {"items": []})
+        self.assertEqual(ctx.exception.code, "configuration_error")
 
     def test_unknown_type_fails_loud(self):
-        from plane.orchestration.worker import _resolve_runtime_type, _RUNTIME_CACHE
-        _RUNTIME_CACHE.clear()
-        with self.assertRaises(RuntimeError):
-            _resolve_runtime_type(
-                self._call({"items": [{"id": "rel:4", "snapshot": {"runtime": {"type": "k8s"}}}]}),
-                "agent:x", {"id": "dep:4", "appliedReleaseId": "rel:4"})
+        from plane.orchestration import direct_call
+        with self.assertRaises(direct_call.DirectCallError) as ctx:
+            _resolve_turn_canonically(
+                [_legacy_deployment("dep:4", "rel:4")],
+                {"items": [{"id": "rel:4", "snapshot": {"runtime": {"type": "k8s"}}}]})
+        self.assertEqual(ctx.exception.code, "configuration_error")
 
     def test_cached_by_deployment_and_release(self):
-        from plane.orchestration.worker import _resolve_runtime_type, _RUNTIME_CACHE
-        _RUNTIME_CACHE.clear()
-        dep = {"id": "dep:5", "appliedReleaseId": "rel:5"}
-        calls = {"n": 0}
-
-        def counting_call(method, path, payload=None, timeout=30):
-            calls["n"] += 1
-            return {"items": [{"id": "rel:5", "snapshot": {"runtime": {"type": "builtin"}}}]}
-        self.assertEqual(_resolve_runtime_type(counting_call, "agent:x", dep), "builtin")
-        self.assertEqual(_resolve_runtime_type(counting_call, "agent:x", dep), "builtin")
-        self.assertEqual(calls["n"], 1)  # 第二次命中缓存，不重复查
+        dep = _legacy_deployment("dep:5", "rel:5")
+        releases = {"items": [{"id": "rel:5", "snapshot": {"runtime": {"type": "builtin"}}}]}
+        first, first_opener = _resolve_turn_canonically([dep], releases)
+        second, second_opener = _resolve_turn_canonically([dep], releases)
+        self.assertEqual(first, second)
+        # 每次都刷新部署列表；不可变的 release 快照只查一次。
+        self.assertEqual(first_opener.open.call_count, 2)
+        self.assertEqual(second_opener.open.call_count, 1)
+        self.assertTrue(second_opener.open.call_args.args[0].full_url.endswith("/deployments"))
 
 
 class DeploymentSelectionTests(TestCase):
-    """invoke 部署解析：多 active 部署按 appliedReleaseNumber 取最大（2026-11-17）。"""
+    """多 active 部署按 appliedReleaseNumber 取最大；旧 id 形态也可选择。"""
+
+    def setUp(self):
+        from plane.orchestration import direct_call
+        direct_call._RUNTIME_CACHE.clear()
 
     def test_picks_max_release_number(self):
-        from plane.orchestration.worker import _select_deployment
         items = [
             {"id": "dep:old", "definitionId": "agent:x", "lifecycleState": "active", "appliedReleaseNumber": 3},
             {"id": "dep:new", "definitionId": "agent:x", "lifecycleState": "active", "appliedReleaseNumber": 7},
             {"id": "dep:deleting", "definitionId": "agent:x", "lifecycleState": "deleting", "appliedReleaseNumber": 9},
             {"id": "dep:other", "definitionId": "agent:y", "lifecycleState": "active", "appliedReleaseNumber": 99},
         ]
-        self.assertEqual(_select_deployment(items, "agent:x")["id"], "dep:new")  # 7 > 3；deleting/other 被过滤
+        releases = {"items": [{"number": 7, "snapshot": {"runtime": {"type": "builtin"}}}]}
+        result, _ = _resolve_turn_canonically(items, releases)
+        self.assertEqual(result, ("dep:new", "builtin"))
 
     def test_not_deployed_when_no_active(self):
-        from plane.orchestration.worker import _select_deployment, AgentTurnError
-        items = [{"id": "dep:del", "definitionId": "agent:x", "lifecycleState": "deleting", "appliedReleaseNumber": 5}]
-        with self.assertRaises(AgentTurnError):
-            _select_deployment(items, "agent:x")
+        from plane.orchestration import direct_call
+        items = [{"id": "dep:del", "definitionId": "agent:x", "lifecycleState": "deleting",
+                  "appliedReleaseNumber": 5}]
+        with self.assertRaises(direct_call.DirectCallError) as ctx:
+            _resolve_turn_canonically(items, {"items": []})
+        self.assertEqual(ctx.exception.code, "not_deployed")
 
-    def test_fallback_when_no_numeric_field(self):
-        from plane.orchestration.worker import _select_deployment
-        items = [
-            {"id": "dep:a", "definitionId": "agent:x", "lifecycleState": "active"},
-            {"id": "dep:b", "definitionId": "agent:x", "lifecycleState": "active"},
-        ]
-        self.assertIn(_select_deployment(items, "agent:x")["id"], {"dep:a", "dep:b"})
+    def test_fallback_to_legacy_release_id(self):
+        items = [_legacy_deployment("dep:a", "rel:a"), _legacy_deployment("dep:b", "rel:b")]
+        releases = {"items": [
+            {"id": "rel:a", "snapshot": {"runtime": {"type": "builtin"}}},
+            {"id": "rel:b", "snapshot": {"runtime": {"type": "builtin"}}},
+        ]}
+        result, _ = _resolve_turn_canonically(items, releases)
+        self.assertIn(result[0], {"dep:a", "dep:b"})
+        self.assertEqual(result[1], "builtin")
 
 
 class FailureRecordWriteErrorTests(TestCase):

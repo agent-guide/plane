@@ -138,7 +138,7 @@ class ClaimCredentialTests(TestCase):
         with mock.patch("plane.orchestration.direct_call._OPENER.open", return_value=self._claim_response()):
             bearer1 = claim_credential(CONN, str(self.workspace.id), "d1", "b1")
         self.assertEqual(bearer1, "vk-1")
-        row = self._row("", "d1")  # CONN 无 application_id → 归属键里为空串
+        row = self._row(f"workspace:{self.workspace.id}", "d1")  # 未知应用 ID 时按工作区隔离
         self.assertEqual(row.binding_id, "b1")
         self.assertEqual(str(row.workspace_id), str(self.workspace.id))  # 首次领取方（审计）
         # 有效期内再次领取：直接解密返回，不重新请求
@@ -182,7 +182,7 @@ class ClaimCredentialTests(TestCase):
             bearer = claim_credential(CONN, str(self.workspace.id), "d9")
         self.assertEqual(bearer, "vk-1")
         self.assertTrue(any("/consumer/deployments/d9/credentials" in u for u in calls), calls)
-        row = self._row("", "d9")
+        row = self._row(f"workspace:{self.workspace.id}", "d9")
         self.assertEqual(row.binding_id, "")  # 按部署领取不产生 bindingId
 
     def test_first_claim_old_gateway_reports_pending(self):
@@ -230,6 +230,8 @@ class ClaimCredentialTests(TestCase):
             bearer = claim_credential(CONN, str(self.workspace.id), "d21")  # CONN.application_id == ""
         self.assertEqual(bearer, "vk-1")
         mock_issue.assert_not_called()  # 空 application_id → 不签发
+        row = self._row(f"workspace:{self.workspace.id}", "d21")
+        self.assertEqual(row.tenant_id, "t1")
 
     def test_claim_by_deployment_preferred_over_self_issue(self):
         """12-09 顺序修正：凭证已存在（手动签发）时，按部署领取直接领到、
@@ -372,6 +374,39 @@ class SharedCredentialAcrossWorkspacesTests(TestCase):
                          (409, "admin", False, True))
         self.assertEqual(i18n_key("gateway_credential_unclaimed"),
                          "agent_teams_error_gateway_credential_unclaimed")
+
+    def test_unknown_application_id_does_not_share_across_workspaces(self):
+        """历史绑定缺 application_id：不同工作区先隔离，不能把空值当成同一应用。"""
+        legacy_conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="legacy-token")
+        with mock.patch("plane.orchestration.direct_call._OPENER.open",
+                        return_value=self._claim_response()):
+            self.assertEqual(claim_credential(legacy_conn, str(self.ws_a.id), "dep-legacy"), "vk-only-one")
+        # B 的应用身份未明确，不能复用 A 的隔离钥匙；若上游拒领，要如实报未留存。
+        err = _http_error(409, {"error": "credential already delivered or unavailable; rotate to obtain another",
+                                "code": "conflict"})
+        with mock.patch("plane.orchestration.direct_call._OPENER.open", side_effect=err):
+            with self.assertRaises(DirectCallError) as ctx:
+                claim_credential(legacy_conn, str(self.ws_b.id), "dep-legacy")
+        self.assertEqual(ctx.exception.code, "gateway_credential_unclaimed")
+        from plane.orchestration.models import DirectCallCredential
+        row = DirectCallCredential.objects.get(deployment_id="dep-legacy")
+        self.assertEqual(row.application_id, f"workspace:{self.ws_a.id}")
+
+    def test_backfilling_application_id_adopts_isolated_key_for_sharing(self):
+        """补录真实应用 ID 后收编隔离钥匙，同应用的其他工作区直接复用。"""
+        legacy_conn = TenantConnection(base_url="http://mgr", tenant_id="t1", token="legacy-token")
+        with mock.patch("plane.orchestration.direct_call._OPENER.open",
+                        return_value=self._claim_response()) as upstream:
+            claim_credential(legacy_conn, str(self.ws_a.id), "dep-adopt")
+            bearer_a = claim_credential(self.conn, str(self.ws_a.id), "dep-adopt")
+            bearer_b = claim_credential(self.conn, str(self.ws_b.id), "dep-adopt")
+        self.assertEqual((bearer_a, bearer_b), ("vk-only-one", "vk-only-one"))
+        self.assertEqual(upstream.call_count, 1, "补录应用 ID 后不得再次领取同一把钥匙")
+        row = self._row("dep-adopt")
+        self.assertEqual(row.application_id, "app-shared")
+        from plane.orchestration.models import DirectCallCredential
+        self.assertFalse(DirectCallCredential.objects.filter(
+            application_id=f"workspace:{self.ws_a.id}", deployment_id="dep-adopt").exists())
 
     def _row(self, deployment_id: str):
         from plane.orchestration.models import DirectCallCredential

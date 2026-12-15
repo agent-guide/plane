@@ -18,7 +18,7 @@ from unittest import mock
 
 from plane.errors import REGISTRY
 
-from django.test import TestCase
+from django.test import SimpleTestCase
 
 from plane.orchestration import direct_call as dc
 from plane.orchestration.worker import AgentTurnError, invoke_agent_node
@@ -68,20 +68,15 @@ _SETUP = {
 
 
 def _gateway_mocks():
-    """公共 mock 组合：direct_call 模块全部函数 + agwmngr 上下文（invoke 顶部
-    无条件调用的 _agwmngr_headers/_base，缺工作区时它们会先炸）。"""
+    """公共 mock 组合：AgentTurnClient 使用的 direct_call 连接/部署/凭据接口。"""
     patches = []
     for name, retval in _SETUP.items():
         p = mock.patch(name, return_value=retval)
         patches.append(p)
-    patches.append(mock.patch("plane.orchestration.worker._agwmngr_headers",
-                              return_value={"Authorization": "Bearer x"}))
-    patches.append(mock.patch("plane.orchestration.worker._agwmngr_base",
-                              return_value="http://mgr"))
     return patches
 
 
-class GatewayBranchTests(TestCase):
+class GatewayBranchTests(SimpleTestCase):
     """gateway 模式正常与异常路径。"""
 
     def setUp(self):
@@ -204,7 +199,7 @@ class GatewayBranchTests(TestCase):
         self.assertEqual(body["session_id"], "s1")  # builtin 顶层 session_id
 
 
-class Gateway401ReclaimTests(TestCase):
+class Gateway401ReclaimTests(SimpleTestCase):
     """401 一次重领路径。"""
 
     def setUp(self):
@@ -259,13 +254,11 @@ class Gateway401ReclaimTests(TestCase):
         self.assertFalse(REGISTRY["gateway_credential_pending"].retryable)
 
 
-class GatewaySetupErrorTests(TestCase):
+class GatewaySetupErrorTests(SimpleTestCase):
     """部署/凭据解析失败。"""
 
     def test_deployment_not_found(self):
         with mock.patch("plane.orchestration.direct_call.call_mode", return_value="gateway"), \
-             mock.patch("plane.orchestration.worker._agwmngr_headers", return_value={"Authorization": "Bearer x"}), \
-             mock.patch("plane.orchestration.worker._agwmngr_base", return_value="http://mgr"), \
              mock.patch("plane.orchestration.direct_call.resolve_connection_safe",
                         return_value=mock.MagicMock()), \
              mock.patch("plane.orchestration.direct_call.resolve_deployment",
@@ -278,9 +271,7 @@ class GatewaySetupErrorTests(TestCase):
 
     def test_missing_workspace_raises(self):
         """gateway 模式缺 workspace_id → direct_binding_missing。"""
-        with mock.patch("plane.orchestration.direct_call.call_mode", return_value="gateway"), \
-             mock.patch("plane.orchestration.worker._agwmngr_headers", return_value={"Authorization": "Bearer x"}), \
-             mock.patch("plane.orchestration.worker._agwmngr_base", return_value="http://mgr"):
+        with mock.patch("plane.orchestration.direct_call.call_mode", return_value="gateway"):
             with self.assertRaises(AgentTurnError) as ctx:
                 invoke_agent_node(
                     agent_definition_id="agent:t1:x", prompt="hi",
@@ -288,7 +279,7 @@ class GatewaySetupErrorTests(TestCase):
             self.assertEqual(ctx.exception.code, "direct_binding_missing")
 
 
-class ChatAndWorkerParityTests(TestCase):
+class ChatAndWorkerParityTests(SimpleTestCase):
     """会话路径与工作卡路径对同一故障必须给同一结果（2026-12-15）。
 
     背景：gateway 调用链在 chat.stream_agent_turn 与 worker.invoke_agent_node
@@ -308,14 +299,7 @@ class ChatAndWorkerParityTests(TestCase):
     def _run_chat(self, opener):
         """驱动 stream_agent_turn，返回 (events, raised)。"""
         from plane.orchestration import chat as chat_mod
-        for mod in ("plane.orchestration.chat",):
-            patcher = mock.patch(f"{mod}._agwmngr_headers", return_value={"Authorization": "Bearer x"})
-            patcher.start()
-            self.addCleanup(patcher.stop)
-            patcher = mock.patch(f"{mod}._agwmngr_base", return_value="http://mgr")
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        patcher = mock.patch("plane.orchestration.chat._local_opener")
+        patcher = mock.patch("plane.orchestration.agent_turn._local_opener")
         m = patcher.start()
         self.addCleanup(patcher.stop)
         m.open.side_effect = opener
@@ -330,12 +314,6 @@ class ChatAndWorkerParityTests(TestCase):
 
     def _run_worker(self, opener):
         """驱动 invoke_agent_node，返回 (reply, raised)。"""
-        for target in ("plane.orchestration.worker._agwmngr_headers",
-                       "plane.orchestration.worker._agwmngr_base"):
-            patcher = mock.patch(target, return_value={"Authorization": "Bearer x"}
-                                 if target.endswith("headers") else "http://mgr")
-            patcher.start()
-            self.addCleanup(patcher.stop)
         patcher = mock.patch("plane.orchestration.worker._local_opener")
         m = patcher.start()
         self.addCleanup(patcher.stop)

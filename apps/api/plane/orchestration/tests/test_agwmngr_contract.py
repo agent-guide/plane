@@ -4,8 +4,8 @@
 
 背景：agwmngr dev 重构把 release 标识从字符串 id 改为数字 number
 （appliedReleaseId → appliedReleaseNumber、releases[].id → releases[].number），
-plane worker 静默拿到空运行时类型、生产链路断——两边代码各自正确、契约无人守护。
-本文件把 worker 实际依赖的字段子集冻结成断言：agwmngr 任何形状变更先红在这里。
+plane 调用方静默拿到空运行时类型、生产链路断——两边代码各自正确、契约无人守护。
+本文件把 direct_call.resolve_deployment 实际依赖的字段子集冻结成断言：agwmngr 任何形状变更先红在这里。
 
 两类用例：
   1. 形状冻结（本文件内嵌 fixture，离线跑，CI 门禁）
@@ -17,7 +17,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from plane.orchestration.worker import _resolve_runtime_type
+from plane.orchestration import direct_call
 
 # ── 冻结的响应形状（2026-11-16 agwmngr dev 实测抓取；字段裁剪到 worker 依赖集）──
 # GET /deployments → {"items": [...]}，每项 worker 消费：id / definitionId / lifecycleState
@@ -50,18 +50,38 @@ RELEASE_ITEM_ACP = {"number": 2, "snapshot": {"runtime": {"type": "acp"}}}
 
 
 class ShapeContractTests(unittest.TestCase):
-    """worker 消费路径的形状断言——agwmngr 改字段先红这里。"""
+    """唯一部署解析路径的形状断言——agwmngr 改字段先红这里。"""
 
     def _resolve(self, deployment, releases):
-        fake_call = mock.Mock(side_effect=lambda method, path: {"items": releases})
-        return _resolve_runtime_type(fake_call, "agent:orch-v2:chat-employee", deployment)
+        """走唯一部署解析入口，覆盖新旧 release 标识与运行时类型。"""
+        class _Resp:
+            def __init__(self, payload):
+                self._body = json.dumps(payload).encode()
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        opener = mock.Mock()
+        opener.open.side_effect = lambda req, timeout=0: _Resp(
+            {"items": [deployment]} if req.full_url.endswith("/deployments") else {"items": releases})
+        conn = mock.Mock(base_url="http://mgr", tenant_id="t1", token="token")
+        _, runtime_type = direct_call.resolve_deployment(
+            conn, "agent:orch-v2:chat-employee", opener=opener)
+        return runtime_type
 
     def test_number_shape_builtin(self):
         self.assertEqual(self._resolve(DEPLOYMENT_ITEM_NUMBER, [RELEASE_ITEM_NUMBER]), "builtin")
 
     def test_number_shape_acp(self):
         self.assertEqual(
-            self._resolve(dict(DEPLOYMENT_ITEM_NUMBER, appliedReleaseNumber=2), [RELEASE_ITEM_NUMBER, RELEASE_ITEM_ACP]),
+            self._resolve(dict(DEPLOYMENT_ITEM_NUMBER, appliedReleaseNumber=2),
+                          [RELEASE_ITEM_NUMBER, RELEASE_ITEM_ACP]),
             "acp")
 
     def test_id_shape_still_supported(self):
@@ -70,7 +90,7 @@ class ShapeContractTests(unittest.TestCase):
     def test_missing_runtime_type_fails_loud(self):
         """快照缺 runtime.type 必须报错（fail-loud，不猜默认）——A1 纪律。"""
         broken = {"number": 9, "snapshot": {}}
-        with self.assertRaises(RuntimeError) as ctx:
+        with self.assertRaises(direct_call.DirectCallError) as ctx:
             self._resolve(dict(DEPLOYMENT_ITEM_NUMBER, appliedReleaseNumber=9), [broken])
         self.assertIn("cannot resolve runtime type", str(ctx.exception))
 

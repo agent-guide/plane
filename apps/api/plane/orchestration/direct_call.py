@@ -201,18 +201,27 @@ def _map_consumer_error(exc: urllib.error.HTTPError, phase: str, *, detail: str 
     return DirectCallError("gateway_rejected", f"consumer {phase} HTTP {exc.code}: {detail}")
 
 
-def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
-    """gateway 模式部署解析（12-09）：应用令牌可访问管理面 /deployments，列
-    「所有」部署（含无凭证的新实例），配 /agents/{id}/releases 取 runtimeType。
+# 运行时类型缓存：部署列表每次刷新以跟上发版；release 快照不可变，类型按
+# (deployment_id, release_ref) 缓存。原 worker 代理路径的缓存语义上移到唯一入口。
+_RUNTIME_CACHE: dict[tuple[str, str], str] = {}
+_RUNTIME_CACHE_LOCK = threading.Lock()
 
-    consumer 目录只列「有凭证」的部署，新实例（无凭证）会被漏掉、resolve 选到
-    旧版，自助签触发死循环。切 /deployments 后新实例也在列表里，自助签有触发点。
+
+def resolve_deployment(conn, agent_definition_id: str, *, opener=None) -> tuple[str, str]:
+    """部署与运行时解析（AgentTurnClient 的唯一部署入口）。
+
+    应用令牌可访问管理面 /deployments，列「所有」部署（含无凭证的新实例），
+    配 /agents/{id}/releases 取 runtimeType。consumer 目录只列「有凭证」的部署，
+    新实例会被漏掉、resolve 选到旧版，自助签触发死循环。
+
+    opener 由 AgentTurnClient 统一注入，便于传输层共用出站与测试接缝。
     返回 (deployment_id, runtime_type)；未部署按 §六 报错。
     """
+    client = opener or _OPENER
     url = f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}/deployments"
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {conn.token}"})
     try:
-        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+        with client.open(req, timeout=_HTTP_TIMEOUT) as response:
             payload = _parse_json_response(response.read())
     except urllib.error.HTTPError as exc:
         raise _map_consumer_error(exc, "deployments") from exc
@@ -227,14 +236,19 @@ def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
         raise DirectCallError("not_deployed", f"no active deployment for agent {agent_definition_id}")
     best = max(candidates, key=lambda d: int(d.get("appliedReleaseNumber") or 0))
 
-    # runtimeType：按 appliedReleaseNumber 查 release 快照（snapshot.runtime.type，
-    # 发布快照是「部署那一刻」的权威值）。
-    release_number = str(best.get("appliedReleaseNumber") or "")
+    # runtimeType：按 appliedReleaseNumber（新契约）或 appliedReleaseId（旧契约）
+    # 查 release 快照；snapshot.runtime.type 是「部署那一刻」的权威值。
+    release_ref = str(best.get("appliedReleaseNumber") or best.get("appliedReleaseId") or "")
+    cache_key = (str(best.get("id") or ""), release_ref)
+    with _RUNTIME_CACHE_LOCK:
+        cached = _RUNTIME_CACHE.get(cache_key)
+    if cached:
+        return str(best.get("id", "")), cached
     release_url = (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}"
                    f"/agents/{agent_definition_id}/releases")
     req = urllib.request.Request(release_url, headers={"Authorization": f"Bearer {conn.token}"})
     try:
-        with _OPENER.open(req, timeout=_HTTP_TIMEOUT) as response:
+        with client.open(req, timeout=_HTTP_TIMEOUT) as response:
             releases_payload = _parse_json_response(response.read())
     except urllib.error.HTTPError as exc:
         raise _map_consumer_error(exc, "releases") from exc
@@ -242,12 +256,14 @@ def resolve_deployment(conn, agent_definition_id: str) -> tuple[str, str]:
         raise DirectCallError("gateway_unreachable", f"releases unreachable: {exc}") from exc
 
     release = next((r for r in (releases_payload.get("items") or [])
-                    if str(r.get("number")) == release_number), None)
+                    if str(r.get("number")) == release_ref or r.get("id") == release_ref), None)
     runtime_type = str((((release or {}).get("snapshot") or {}).get("runtime") or {}).get("type") or "").lower()
     if runtime_type not in ("builtin", "acp"):
         raise DirectCallError("configuration_error",
                               f"cannot resolve runtime type for {agent_definition_id} "
-                              f"(release {release_number}): {runtime_type or 'missing'}")
+                              f"(release {release_ref or 'N/A'}): {runtime_type or 'missing'}")
+    with _RUNTIME_CACHE_LOCK:
+        _RUNTIME_CACHE[cache_key] = runtime_type
     return str(best.get("id", "")), runtime_type
 
 
@@ -328,13 +344,24 @@ def _parse_claim_payload(payload: dict) -> tuple[str, str, float]:
     return bearer, credential_id, expires_epoch
 
 
-def _credential_scope(conn, deployment_id: str) -> tuple[str, str, str]:
+def _credential_scope(conn, deployment_id: str, workspace_id: str | None = None) -> tuple[str, str, str]:
     """凭据归属键 (application_id, tenant_id, deployment_id)——与上游一致。
 
     上游一张数据凭证属于「应用 × 租户 × 部署」且只交付一次，不含工作区：绑定
-    同一租户与应用的多个工作区在上游眼里是同一个调用方，必须共用同一把钥匙。
+    同一租户与应用的多个工作区是同一个调用方，必须共用同一把钥匙。
+
+    历史回填的工作区可能尚未记录 application_id。空值**不能**当成同一应用：
+    不同应用若据此合并，会把甲应用的钥匙误用于乙应用。未知期间退化为
+    `workspace:<工作区 id>` 隔离保存；补录真实应用 ID 后由 _scope_row 收编到真实归属。
     """
-    return str(conn.application_id or ""), str(conn.tenant_id or ""), str(deployment_id)
+    application_id = str(conn.application_id or "")
+    if not application_id:
+        if not workspace_id:
+            raise DirectCallError(
+                "configuration_error",
+                "credential application_id is missing and workspace_id is unavailable")
+        application_id = f"workspace:{workspace_id}"
+    return application_id, str(conn.tenant_id or ""), str(deployment_id)
 
 
 def _row_is_usable(row, now: float) -> bool:
@@ -370,8 +397,8 @@ def claim_credential(conn, workspace_id: str, deployment_id: str, binding_id: st
     force_refresh：直调收到 401 后调用——重领一次（管理员轮换后新版本可领；仍失败
     则按过期报错，不烧重试）。
     """
-    scope = _credential_scope(conn, deployment_id)
-    row = _scope_row(scope)
+    scope = _credential_scope(conn, deployment_id, workspace_id)
+    row = _scope_row(scope, workspace_id=workspace_id)
     if not force_refresh and _row_is_usable(row, time.time()):
         try:
             return decrypt_data(row.bearer_encrypted)
@@ -393,7 +420,7 @@ def _claim_exclusive(conn, scope: tuple[str, str, str], workspace_id: str, deplo
     with lock:
         # 拿到锁后再查一次：等锁期间别的调用方可能已领好落库——直接复用，不再去
         # 上游。401 重领除外：库里的那把已确认失效，必须换新的
-        row = _scope_row(scope)
+        row = _scope_row(scope, workspace_id=workspace_id)
         if not force_refresh and _row_is_usable(row, time.time()):
             try:
                 return decrypt_data(row.bearer_encrypted)
@@ -448,11 +475,41 @@ def _claim_exclusive(conn, scope: tuple[str, str, str], workspace_id: str, deplo
         return bearer
 
 
-def _scope_row(scope: tuple[str, str, str]):
-    """按归属键取凭据行（无则 None）。"""
+def _scope_row(scope: tuple[str, str, str], *, workspace_id: str | None = None):
+    """按归属键取凭据行；补录应用 ID 后收编此前的隔离行。
+
+    `application_id` 未知时，钥匙按 workspace:<id> 隔离。后来工作区补录真实
+    应用 ID，说明该钥匙的真实归属已经明确：把同一 (tenant, deployment) 的隔离行
+    改到真实应用键下，同应用的其他工作区即可复用，无需再次领取/轮换。
+    若真实键下已有行，则直接采用它，不覆盖。
+    """
+    from django.db import IntegrityError, transaction
     from .models import DirectCallCredential
-    return DirectCallCredential.objects.filter(
+
+    row = DirectCallCredential.objects.filter(
         application_id=scope[0], tenant_id=scope[1], deployment_id=scope[2]).first()
+    if row or not workspace_id:
+        return row
+    legacy_application_id = f"workspace:{workspace_id}"
+    if scope[0] == legacy_application_id:
+        return None
+    legacy = DirectCallCredential.objects.filter(
+        application_id=legacy_application_id, tenant_id=scope[1], deployment_id=scope[2]).first()
+    if not legacy:
+        return None
+    try:
+        with transaction.atomic():
+            DirectCallCredential.objects.filter(
+                id=legacy.id, application_id=legacy_application_id,
+            ).update(application_id=scope[0])
+    except IntegrityError:
+        # 并发下另一调用方已建立真实键：采用已有行，不覆盖。
+        winner = DirectCallCredential.objects.filter(
+            application_id=scope[0], tenant_id=scope[1], deployment_id=scope[2]).first()
+        if winner:
+            return winner
+        raise
+    return DirectCallCredential.objects.get(id=legacy.id)
 
 
 def _store(scope: tuple[str, str, str], workspace_id: str, binding_id: str, credential_id: str,

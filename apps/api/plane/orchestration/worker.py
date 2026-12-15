@@ -21,13 +21,13 @@ import logging
 # 成功一轮即重置）
 _RECONCILE_FAIL: dict[str, int] = {}
 from threading import Lock
-from typing import Any
 import time
 import urllib.error
 import urllib.request
 from plane.errors import RUNTIME_ERROR_CODES, CodedError  # noqa: E402
 from . import ask_protocol  # noqa: E402 —— 求助协议文案唯一事实源
 from .trace_rules import narration_conclusion  # noqa: E402 —— 留痕规则（与前端同源）
+from .agent_turn import AgentTurnClient, AgentTurnError  # noqa: E402
 
 # 本地出站（Plane 内部端点/agwmngr）绕过系统代理（macOS Clash 拦截 127.0.0.1）
 _local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -271,65 +271,13 @@ def _internal_node_call(method: str, path: str, payload: dict) -> dict:
     return _open_internal(req)
 
 
-def _agwmngr_context(workspace_id: str | None = None) -> tuple[str, dict]:
-    """执行平台调用上下文（base 路径 + 认证头），按工作区绑定解析租户凭据
-    （2026-12-04：绑定唯一来源，无 fallback——缺绑定由 resolve 报错并指引回填）。"""
-    from .platform_connections import resolve_connection
-    conn = resolve_connection(workspace_id)
-    return (f"{conn.base_url}/api/platform/v1/tenants/{conn.tenant_id}",
-            {"Authorization": f"Bearer {conn.token}", "Content-Type": "application/json"})
-
-
-def _agwmngr_headers(workspace_id: str | None = None) -> dict:
-    return _agwmngr_context(workspace_id)[1]
-
-
-def _agwmngr_base(workspace_id: str | None = None) -> str:
-    return _agwmngr_context(workspace_id)[0]
-
-
 # 节点"任务完成"终止标记（与 build_node_prompt 的执行纪律对应）：
 # agent 在最终结果末尾独占一行输出它；worker 据此在空闲超时/流未关闭时
 # 按成功收口（2026-11-11 收工事故的客户端兜底）
 
 
-# 运行时类型缓存：key=(deployment_id, applied_release_id) → runtime type。
-# release 快照不可变，缓存值永不失效；仅部署换绑新 release 时换 key。
-_RUNTIME_CACHE: dict[tuple[str, str], str] = {}
-
-
 # 运行时错误码唯一事实源 = plane/errors 注册表（文本反推已废除，A.6-5）
 AGENT_ERROR_CODES = RUNTIME_ERROR_CODES
-
-# 网关 SSE error 事件的 error_type → plane 运行时码（12-09 契约漂移实证）：
-# 网关 M1 公共信封把 error_type/message 嵌套进 data，且值是其自有码集
-# （turn_failed/backend_timeout/…）与 plane 注册表不同名——此处归一。其余
-# （turn_failed 等笼统码）落 agent_error，detail 经 _normalize_agent_error 提取。
-_GATEWAY_TURN_CODE_MAP = {
-    "backend_timeout": "timeout",
-    "backend_unavailable": "gateway_server_error",
-    "turn_limit_exceeded": "rate_limit",   # 失控守卫（步数/重复/token 预算）跳闸
-    "session_busy": "rate_limit",
-    "session_limit_exceeded": "rate_limit",
-}
-
-
-class AgentTurnError(RuntimeError):
-    """结构化 agent turn 失败：保留稳定错误码，避免归一化重猜上游文案。"""
-
-    def __init__(self, code: str, message: str, *, detail: Any = None):
-        super().__init__(message)
-        self.code = code
-        self.detail = detail
-
-
-def _fallback_turn_error_code(status: int) -> str:
-    if status == 429:
-        return "rate_limit"
-    if status == 504:
-        return "timeout"
-    return "agent_error"
-
 
 def _error_detail(payload: dict | None, text: str) -> str:
     if payload is None:
@@ -561,192 +509,19 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
 
 
 
-def _select_deployment(items: list, agent_definition_id: str) -> dict:
-    """部署选择：agent 定义 → active 中 appliedReleaseNumber 最大者。
-
-    一个 agent 出现多个 active 部署通常是治理残留（旧部署未下线）——按
-    release 版本号取最大，保证始终驱动最新发布，避免「选到旧版」的歧义。
-    """
-    candidates = [d for d in items
-                  if d.get("definitionId") == agent_definition_id
-                  and str(d.get("lifecycleState", "")).lower() == "active"]
-    if not candidates:
-        raise AgentTurnError("not_deployed", f"no deployment for agent {agent_definition_id}")
-
-    def _release_number(d: dict) -> int:
-        try:
-            return int(d.get("appliedReleaseNumber"))
-        except (TypeError, ValueError):
-            return -1  # 旧管理端无该字段时回退（其余按 -1 平序）
-
-    return max(candidates, key=_release_number)
-
-
-def _resolve_runtime_type(call, agent_definition_id: str, deployment: dict) -> str:
-    """按部署的应用中 release 解析运行时类型（A1，2026-11-15）。
-
-    引用链：deployment.appliedReleaseId → GET /agents/{id}/releases →
-    snapshot.runtime.type——发布快照是「部署那一刻」的权威定义（读 draft
-    会随改稿漂移）。受控枚举 builtin/acp；取不到或未知值 fail-loud。
-    """
-    release_id = deployment.get("appliedReleaseNumber") or deployment.get("appliedReleaseId") or ""
-    cache_key = (deployment.get("id") or "", str(release_id))
-    cached = _RUNTIME_CACHE.get(cache_key)
-    if cached:
-        return cached
-    releases = call("GET", f"/agents/{agent_definition_id}/releases")
-    items = releases.get("items") if isinstance(releases, dict) else releases
-    # agwmngr dev（2026-11-16 重构）：release 以数字 number 为版本键；
-    # 兼容旧 appliedReleaseId（id 引用）形态
-    release = next((r for r in (items or []) if str(r.get("number")) == str(release_id)
-                    or r.get("id") == release_id), None)
-    snapshot = (release or {}).get("snapshot") or {}
-    runtime = snapshot.get("runtime") or {}
-    runtime_type = str(runtime.get("type") or "").lower()
-    if runtime_type not in ("builtin", "acp"):
-        raise AgentTurnError(
-            "configuration_error",
-            f"cannot resolve runtime type for deployment {deployment.get('id')} "
-            f"(release {release_id or 'N/A'}): {runtime_type or 'missing'}")
-    _RUNTIME_CACHE[cache_key] = runtime_type
-    return runtime_type
-
-
-def _cancel_agent_turn(context_id: str, base: str, headers: dict) -> None:
-    """显式取消 turn（agwmngr DELETE /invocations/{id}/turn），best-effort。
-
-    worker 放弃 turn（超时/错误）时只关连接是被动断连——SSE 事件停滞期
-    下游无数据可写，断连检测长时间不触发，沙箱 turn 成孤儿继续烧钱
-    （2026-11-21 报关单112102 实证：worker 判失败后沙箱又跑了 15 分钟）。
-    该端点专为不依赖断连检测的显式取消而设（agwmngr 500ms 轮询 context
-    完成态即掐断转发）。取消失败不影响原异常路径。
-    """
-    req = urllib.request.Request(
-        f"{base}/invocations/{context_id}/turn", method="DELETE", headers=headers)
-    try:
-        with _local_opener.open(req, timeout=10) as response:
-            response.read()
-    except Exception as exc:  # noqa: BLE001 —— 取消失败=潜在孤儿烧钱（11-21 红线），必留痕
-        logging.getLogger("plane.orchestration.worker").warning(
-            "显式取消 turn 失败（潜在孤儿，context=%s）: %s", context_id, exc)
-
-
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       trace_sink=None, workspace_id: str | None = None,
                       run_id: str = "") -> str:
-    """agent 节点执行：解析部署 → 建调用上下文 → turn（SSE 聚合为完整回复）。
+    """agent 节点执行：通过 AgentTurnClient 消费统一事件流，聚合为完整回复。
 
-    阶段 0/1′ 摸底验证的租户调用链；SSE 形态与旧 llm_gateway 同源
-    （data: 文本增量，[DONE] 终止）。
-
-    看门狗（2026-11-11 worker 挂死 62 分钟事故后补，对齐 Temporal 活动
-    超时语义）：
-    - idle_timeout：应用事件级空闲超时——只有收到真实 SSE 事件才重置计时，
-      心跳/keepalive 字节不算"有动静"（套接字超时会被它们不断重置，防不住）
-    - total_timeout：turn 总预算（对齐节点 timeoutSeconds / Airflow 层看门狗）
-    两道任一超时即抛错记失败，交给 Airflow 重试线——绝不为一条死流堵住
-    整个单线程 worker。
+    部署/凭据/请求/取消/SSE/双看门狗均在客户端；本函数只负责节点过程留痕
+    （生成/思考/工具段）与求助期间的看门狗豁免，不再另养一套传输实现。
     """
-    headers = _agwmngr_headers(workspace_id)
-    base = _agwmngr_base(workspace_id)
-
-    def call(method: str, path: str, payload: dict | None = None, timeout: float = 30):
-        req = urllib.request.Request(
-            f"{base}{path}", method=method,
-            data=json.dumps(payload).encode() if payload is not None else None,
-            headers=headers)
-        with _local_opener.open(req, timeout=timeout) as response:
-            body = response.read() or b"{}"
-            return json.loads(body) if body.strip().startswith((b"{", b"[")) else body.decode()
-
-    def call_checked(method: str, path: str, payload: dict | None = None, timeout: float = 30):
-        # 排障刚需：agwmngr 4xx/5xx 的响应体带真因（如 key 绑定失效 409），
-        # 不能只留 urllib 的状态码短语
-        try:
-            return call(method, path, payload, timeout)
-        except urllib.error.HTTPError as exc:
-            try:
-                detail = exc.read().decode(errors="replace")[:300]
-            except OSError:
-                detail = ""
-            raise CodedError("gateway_rejected", f"agwmngr {method} {path} rejected: HTTP {exc.code} {detail}") from exc
-
-    # ①+② gateway 模式：部署解析走 consumer 目录（应用令牌是 scoped 凭据，
-    # 管理面 /deployments 会 403——12-05 本地实测）；ConsumerDeployment 自带
-    # runtimeType（发布快照口径），一并取代 releases 快照读。
-    from . import direct_call as direct_call_svc
-    _gateway_mode = direct_call_svc.call_mode() == "gateway"
-    if _gateway_mode:
-        if not workspace_id:
-            raise AgentTurnError("direct_binding_missing",
-                                 "gateway 模式要求 workspace_id（凭据按工作区绑定）")
-        try:
-            _conn = direct_call_svc.resolve_connection_safe(workspace_id)
-            _dep_id, runtime_type = direct_call_svc.resolve_deployment(_conn, agent_definition_id)
-            deployment = {"id": _dep_id}
-        except direct_call_svc.DirectCallError as exc:
-            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
-    else:
-        # ① 解析部署：agent 定义 → active 部署里版本号最大的（appliedReleaseNumber）。
-        deployments = call_checked("GET", "/deployments")
-        items = deployments.get("items") if isinstance(deployments, dict) else deployments
-        deployment = _select_deployment(items or [], agent_definition_id)
-
-        # ② 运行时类型（A1，2026-11-15）：按 appliedReleaseId 查发布定义快照——
-        # snapshot.runtime.type 是「部署那一刻」的权威值（发布快照不可变，员工
-        # 改稿不漂移）；按 (deployment, appliedReleaseId) 进程内缓存（release
-        # 不可变，缓存无失效问题）。取不到/未知值 fail-loud，不猜测。
-        runtime_type = _resolve_runtime_type(call_checked, agent_definition_id, deployment)
-
-    # ③′ 网关直调：情报+VK+直连（取消=断连，11-21 红线由 finally close 保证；
-    # 任何环节失败 fail-loud 专用码，不降级）。agwmngr 模式走 invocation 上下文。
-    _gw = None  # (DirectConnection, bearer)
-    if _gateway_mode:
-        try:
-            # 顺序（12-06 首跑死锁修复）：先取 VK 再取 connection——connection
-            # 要求「凭据已交付且已验证」，而它又是 bindingId 的来源；首次使用
-            # 只能按部署领取（claim_credential 无 bindingId 时走 v30 新端点）。
-            _bearer = direct_call_svc.claim_credential(_conn, str(workspace_id), str(deployment["id"]))
-            _info = direct_call_svc.connection_info(_conn, str(deployment["id"]), workspace_key=str(workspace_id))
-            _gw = (_info, _bearer)
-        except direct_call_svc.DirectCallError as exc:
-            raise AgentTurnError(exc.code, exc.message, detail=exc.detail) from exc
-    else:
-        # ③ 调用上下文（15 分钟有效；key 解析交平台默认）
-        context = call_checked("POST", f"/deployments/{deployment['id']}/invocations", {})
-
-    # ④ turn：SSE 聚合（节点超时预算 + 回调余量；builtin 直答通常 <60s）
-    # 会话字段按运行时显式构造（替代旧「先 builtin 后按报错文案换 ACP」的
-    # 试探）：builtin 带 session_id（调用方命名、同 key 续会话）；ACP 带
-    # thread_id 且禁带自造 session_id（ACP 的 session 由网关分配）。
-    session_field = "thread_id" if runtime_type == "acp" else "session_id"
-
-    def _open_gateway_turn(payload_body: dict):
-        _info, _bearer = _gw
-        direct_payload = direct_call_svc.build_turn_payload(
-            prompt=payload_body.get("input", ""), session_hint=payload_body.get(session_field, ""),
-            runtime_type=runtime_type)
-        return urllib.request.Request(
-            direct_call_svc.build_turn_url(_info), method="POST",
-            data=json.dumps(direct_payload).encode(),
-            headers={"Authorization": f"Bearer {_bearer}",
-                     "Content-Type": "application/json",
-                     "Accept": "text/event-stream"})
-
-    def open_turn(payload: dict):
-        if _gateway_mode:
-            return _open_gateway_turn(payload)
-        return urllib.request.Request(
-            f"{base}/invocations/{context['id']}/turn", method="POST",
-            data=json.dumps(payload).encode(),
-            headers=headers)
-
+    client = AgentTurnClient(agent_definition_id=agent_definition_id,
+                             workspace_id=workspace_id, opener=_local_opener,
+                             log_context=run_id or session_hint)
     pieces: list[str] = []
-    event_type = ""
-    # 工作过程留痕（11-24 定案：执行不黑盒）——工具调用起止 + 模型生成段
-    # 起止全部进 trace，写库由 trace_sink 负责（节流/容错在 sink 侧）。
-    # 解析与会话进度行同源（parse_tool_event），两处不各养一套。
     _titles: dict[str, str] = {}
     _starts: dict[str, float] = {}
     _gen_open = False
@@ -858,150 +633,38 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             trace_sink({"t": wall_ms, "k": "tool", "s": "end", "name": name,
                         "ms": int((now - started) * 1000) if started is not None else None,
                         "out": out})
-    # run_id 不进任何 wire 载荷（网关自生成、北向禁传；代理面白名单也无此字段）——
-    # 仅作本进程取消告警日志的关联提示（12-05 自查残留：此前误混进 _turn_body
-    # 会漏进代理 turn 载荷）
-    _turn_body = {"input": prompt, session_field: session_hint}
-
-    def _open():
-        return _local_opener.open(open_turn(_turn_body), timeout=600)
-
     try:
-        response_ctx = _open()
-    except urllib.error.HTTPError as exc:
-        if _gateway_mode:
-            # §六 映射：401=VK 失效（一次重领——管理员轮换后新版本可领；仍失败按
-            # 过期报错，不进重试梯防烧预算）；其余状态各自专属码。
-            from .direct_call import map_gateway_http_error
-            mapped = map_gateway_http_error(exc)
-            if mapped.code != "gateway_credential_expired" or _gw is None:
-                raise AgentTurnError(mapped.code, mapped.message, detail=mapped.detail) from exc
-            # 重领走 direct_call.reclaim_after_401（会话/工作卡共用的唯一实现）：失败时
-            # 保留真因（未留存 / 授权失效 / 不可达-可重试），不再一律压成「连接已过期」
-            try:
-                new_bearer = direct_call_svc.reclaim_after_401(
-                    lambda: direct_call_svc.resolve_connection_safe(workspace_id),
-                    str(workspace_id), str(deployment["id"]), _gw[0].binding_id)
-            except direct_call_svc.DirectCallError as rexc:
-                raise AgentTurnError(rexc.code, f"VK 失效且重领失败：{rexc.message}",
-                                     detail=rexc.detail) from rexc
-            _gw = (_gw[0], new_bearer)
-            # 重领成功后重试 turn：它自己的拒绝按状态码正常归因（401=新钥匙也被拒，
-            # 才是真的「过期」；429/5xx 各归各的码）
-            try:
-                response_ctx = _open()
-            except urllib.error.HTTPError as rexc:
-                retry_mapped = map_gateway_http_error(rexc)
-                raise AgentTurnError(retry_mapped.code, retry_mapped.message,
-                                     detail=retry_mapped.detail) from rexc
-        else:
-            # 排障刚需：agwmngr/网关侧 4xx/5xx 的响应体带真因，不能只留状态码
-            try:
-                detail = exc.read().decode(errors="replace")[:500]
-            except OSError:
-                detail = ""
-            try:
-                payload = json.loads(detail) if detail.strip().startswith(("{", "[")) else detail
-            except (json.JSONDecodeError, TypeError, ValueError):
-                payload = detail
-            raise AgentTurnError((payload.get("error_type") or _fallback_turn_error_code(exc.code)) if isinstance(payload, dict) else _fallback_turn_error_code(exc.code),
-                                 f"agent turn rejected: HTTP {exc.code} {detail}",
-                                 detail=payload) from exc
-    try:
-        with response_ctx as response:
-            # SSE 信封：event: <type> / data: {json}——delta 事件取 text 聚合；
-            # error 事件显式抛错（不静默空回复）
-            # 看门狗计时：仅真实事件行（event:/data:）重置空闲时钟
-            # （systemd 进程级看门狗 2026-11-17 迁 Procrastinate 后改由入口
-            # liveness 心跳统一负责，本函数不再逐事件喂狗——任务级挂死由
-            # 下方 idle/total 双超时兜底，与进程监督分工）
-            import time as _time
-            started = _time.monotonic()
-            last_event = started
-            for raw in response:
-                now = _time.monotonic()
-                if _ask_open:
-                    # 求助挂起中：时钟不推进（不判空闲也不判总预算）
-                    last_event = now
-                if now - last_event > idle_timeout:
-                    raise AgentTurnError("timeout", f"agent turn idle timeout: no SSE event for {idle_timeout:.0f}s")
-                if now - started > total_timeout and not _ask_open:
-                    raise AgentTurnError("timeout", f"agent turn total timeout: exceeded {total_timeout:.0f}s budget")
-                line = raw.decode("utf-8", "replace").strip()
-                if not line or line.startswith(":"):
-                    # 空行/注释（keepalive）：不重置空闲时钟，继续等真实事件
-                    continue
-                last_event = now
-                if line.startswith("event: "):
-                    event_type = line[len("event: "):].strip()
-                    continue
-                if not line.startswith("data: "):
-                    continue
-                data = line[len("data: "):].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    envelope = json.loads(data)
-                except ValueError:
-                    continue
-                if event_type == "error":
-                    # 网关 M1 信封：error_type/message 嵌套在 data（{"error_type",
-                    # "message"}），顶层只有 agent_id/run_id/sequence/segment_index。
-                    # 旧代码读顶层 error_type 恒落 "agent_error"、detail 也取不到
-                    # message（12-09 真机 sequence 31 实证——错误被吞）。
-                    # 分两条：data.error_type（M1 网关自有码，需归一）→ map；
-                    # 顶层 error_type（旧扁平格式，已是 plane 码）→ 直接透传。
-                    err_payload = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
-                    gateway_code = str(err_payload.get("error_type") or "")
-                    if gateway_code:
-                        code = _GATEWAY_TURN_CODE_MAP.get(gateway_code, "agent_error")
-                    else:
-                        code = str(envelope.get("error_type") or "agent_error")
-                    raise AgentTurnError(
-                        code,
-                        f"agent turn error: {str(envelope)[:200]}",
-                        detail=envelope)
-                if event_type == "delta" and isinstance(envelope.get("text"), str):
-                    pieces.append(envelope["text"])
-                    _emit("think", "end")
-                    _emit("gen", "start")
-                    _emit("gen", "text", envelope["text"])
-                elif event_type == "reasoning" and isinstance(envelope.get("text"), str):
-                    _emit("think", "start")
-                    _emit("think", "text", envelope["text"])
-                elif event_type == "done":
-                    # 协议原生收口（11-25 P2 退役）：网关 done 即终止，TurnBudget
-                    # 兜底跑飞。文本哨兵（FINAL_MARKER）已整体退役
-                    _emit("gen", "end")
-                    return "".join(pieces)
-                elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
-                    from .chat import parse_tool_event
-                    for parsed in parse_tool_event(envelope["data"], _titles):
-                        _emit("tool", parsed["phase"], parsed["name"], parsed["cid"],
-                              parsed["out"], parsed.get("input", ""), parsed.get("error", ""))
-                        _ask_key = parsed["cid"] or parsed["name"]
-                        if parsed["name"].startswith("request_human_input"):
-                            if parsed["phase"] == "start":
-                                _ask_open.add(_ask_key)
-                            else:
-                                _ask_open.discard(_ask_key)
+        for event in client.events(
+                prompt, session_hint, idle_timeout=idle_timeout,
+                total_timeout=total_timeout, is_waiting=lambda: bool(_ask_open)):
+            kind = event["type"]
+            if kind == "delta":
+                pieces.append(event["text"])
+                _emit("think", "end")
+                _emit("gen", "start")
+                _emit("gen", "text", event["text"])
+            elif kind == "reasoning":
+                _emit("think", "start")
+                _emit("think", "text", event["text"])
+            elif kind == "tool_call":
+                from .chat import parse_tool_event
+                for parsed in parse_tool_event(event["data"], _titles):
+                    _emit("tool", parsed["phase"], parsed["name"], parsed["cid"],
+                          parsed["out"], parsed.get("input", ""), parsed.get("error", ""))
+                    ask_key = parsed["cid"] or parsed["name"]
+                    if parsed["name"].startswith("request_human_input"):
+                        if parsed["phase"] == "start":
+                            _ask_open.add(ask_key)
+                        else:
+                            _ask_open.discard(ask_key)
+            elif kind == "done":
+                _emit("gen", "end")
+                return "".join(pieces)
     except AgentTurnError:
-        # 未收口即放弃：显式取消沙箱 turn，防事件停滞期断连检测失灵留孤儿。
-        # gateway 模式取消=断连本身（turn 生命周期绑定请求上下文，代码层
-        # Phase 0 已证）；close 失败必留痕——11-21 孤儿红线，不静默。
         _emit("gen", "end")
-        if _gateway_mode:
-            try:
-                response_ctx.close()
-            except Exception as close_exc:  # noqa: BLE001 —— 取消失败=潜在孤儿烧钱
-                logging.getLogger("plane.orchestration.worker").warning(
-                    "direct_call 取消断连失败（潜在孤儿 turn，run_id=%s）: %s", run_id, close_exc)
-        else:
-            _cancel_agent_turn(context['id'], base, headers)
         raise
     _emit("gen", "end")
     return "".join(pieces)
-
 
 def reconcile_publishing_once() -> dict:
     """发布收尾对账：publishing 版本轮询 DAG 就绪→激活→finish_publish。

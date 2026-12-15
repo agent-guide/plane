@@ -75,6 +75,8 @@ class DirectCallCredential(OrchestrationBaseModel):
     此前按 (workspace, deployment) 各存各领，先到的工作区领走后其余工作区再领
     必撞 already delivered（12-14 生产实证：review / test 共用应用）。
     workspace 仅记录首次领取方（审计），不参与归属判定，也不随工作区删除而丢钥匙。
+    历史工作区未记录 application_id 时，以 workspace:<工作区 id> 隔离保存（迁移 0027），
+    防止不同应用被空值误并；补录真实应用 ID 后由读取路径收编到真实应用归属。
     """
 
     application_id = models.CharField(max_length=128, default="")

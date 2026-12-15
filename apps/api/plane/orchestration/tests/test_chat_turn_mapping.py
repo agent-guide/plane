@@ -12,7 +12,7 @@
 import json
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import SimpleTestCase
 
 from plane.orchestration.chat import stream_agent_turn
 from plane.orchestration.worker import AgentTurnError
@@ -38,8 +38,8 @@ class _FakeResponse:
 class _FakeOpener:
     """按调用序返回脚本化响应：JSON（部署/invocation）或 SSE（turn）。
 
-    DELETE（turn 显式取消）返回固定应答，不消耗脚本队列——错误路径会
-    触发 _cancel_agent_turn，脚本里没为它排响应。"""
+    DELETE（turn 显式取消）返回固定应答，不消耗脚本队列——AgentTurnClient
+    在提前关流/异常时通过代理 DELETE 取消，脚本无需另排响应。"""
 
     def __init__(self, responses): self.responses = list(responses)
 
@@ -67,23 +67,23 @@ def _setup(runtime_type="builtin"):
     ]
 
 
-class StreamAgentTurnMappingTests(TestCase):
+class StreamAgentTurnMappingTests(SimpleTestCase):
     def setUp(self):
-        # 清 runtime 类型进程级缓存：脚本化响应按调用序消费，缓存命中会错位
-        from plane.orchestration import worker
-        worker._RUNTIME_CACHE.clear()
+        # 部署快照缓存跨用例保留；本组脚本依赖固定的三次准备请求序列。
+        from plane.orchestration import direct_call
+        direct_call._RUNTIME_CACHE.clear()
 
     def _run(self, opener):
         events = []
         # 本组测试契约是 agwmngr 帧映射；call_mode 必须钉死 agwmngr，否则
         # 环境 ORCHESTRATION_AGENT_CALL_MODE=gateway 时走进直调分支（要工作区
         # 绑定）假红——测试与传输模式解耦（gateway 路径有 test_direct_call 覆盖）
-        with patch("plane.orchestration.chat._local_opener", opener), \
-             patch("plane.orchestration.chat._agwmngr_base", return_value="http://mgr"), \
-             patch("plane.orchestration.chat._agwmngr_headers", return_value={}), \
+        connection = type("Conn", (), {"base_url": "http://mgr", "tenant_id": "t1", "token": "app-token"})()
+        with patch("plane.orchestration.agent_turn._local_opener", opener), \
+             patch("plane.orchestration.direct_call.resolve_connection_safe", return_value=connection), \
              patch("plane.orchestration.direct_call.call_mode", return_value="agwmngr"):
             for ev in stream_agent_turn(agent_definition_id="agent:t1:analyst",
-                                        prompt="hi", session_hint="s1"):
+                                        prompt="hi", session_hint="s1", workspace_id="ws-1"):
                 events.append(ev)
         return events
 
