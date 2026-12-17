@@ -53,7 +53,6 @@ type Props = {
   disableDrag?: boolean;
   disableDrop?: boolean;
   isLastChild: boolean;
-  renderInExtendedSidebar?: boolean;
 };
 
 /** 项目流程库入口（Agent Teams extension，2026-10-29 方案 A）：与「工作项」
@@ -72,23 +71,14 @@ const PROJECT_WORKFLOW_NAV_ITEM = (workspaceSlug: string, projectId: string) => 
 ];
 
 export const SidebarProjectsListItem = observer(function SidebarProjectsListItem(props: Props) {
-  const {
-    projectId,
-    handleCopyText,
-    disableDrag,
-    disableDrop,
-    isLastChild,
-    handleOnProjectDrop,
-    projectListType,
-  } = props;
+  const { projectId, handleCopyText, disableDrag, disableDrop, isLastChild, handleOnProjectDrop } = props;
   // store hooks
   const { t } = useTranslation();
   const { getPartialProjectById } = useProject();
   const { allowPermissions } = useUserPermissions();
   const { getIsProjectListOpen, toggleProjectListOpen } = useCommandPalette();
   const { preferences: projectPreferences } = useProjectNavigationPreferences();
-  const { isExtendedProjectSidebarOpened, toggleExtendedProjectSidebar, toggleSidebar, toggleAnySidebarDropdown } =
-    useAppTheme();
+  const { toggleSidebar, toggleAnySidebarDropdown } = useAppTheme();
 
   // states
   const [leaveProjectModalOpen, setLeaveProjectModal] = useState(false);
@@ -106,7 +96,6 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
   // derived values
   const project = getPartialProjectById(projectId);
 
-
   // fork 定案（2026-11-30 修正落地）：项目名点击 = 概览页——此前走用户
   // default_tab 偏好，默认 tab 即当前页时点击表现为「没反应」。
   const overviewUrl = project ? getTabUrl(workspaceSlug.toString(), project.id, "overview") : "";
@@ -114,12 +103,6 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
   // toggle project list open
   const setIsProjectListOpen = (value: boolean) => toggleProjectListOpen(projectId, value);
   // auth
-  const isAdmin = allowPermissions(
-    [EUserPermissions.ADMIN],
-    EUserPermissionsLevel.PROJECT,
-    workspaceSlug.toString(),
-    project?.id
-  );
   const isAuthorized = allowPermissions(
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.PROJECT,
@@ -145,10 +128,6 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
     router.push(overviewUrl);
     // the sidebar overlays the page on mobile, so collapse it once a project is opened
     if (window.innerWidth < 768) toggleSidebar(true);
-    // close the extended sidebar if it is open
-    if (isExtendedProjectSidebarOpened && !isAccordionMode) {
-      toggleExtendedProjectSidebar(false);
-    }
   };
 
   const shouldHighlightProject = URLProjectId === project?.id && projectPreferences.navigationMode !== "ACCORDION";

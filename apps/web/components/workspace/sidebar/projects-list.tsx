@@ -4,30 +4,28 @@
  * See the LICENSE file for details.
  */
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { observer } from "mobx-react";
 import { useParams, usePathname } from "next/navigation";
-import { MoreHorizontal, Plus } from "lucide-react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { IconButton } from "@makeplane/propel/components/icon-button";
+import { Icon } from "@makeplane/propel/components/icon";
+import { SearchOutline } from "@makeplane/propel/icons";
+import { Input } from "@makeplane/propel/components/input";
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
 import { ListItemButton } from "@makeplane/propel/elements/list";
 import { setToast } from "@plane/blocks/toast";
-import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { Loader } from "@plane/blocks/skeleton";
 import { copyUrlToClipboard, cn, orderJoinedProjects } from "@plane/utils";
 // components
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 // hooks
-import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
-import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
 // plane web imports
 import type { TProject } from "@plane/types";
 // components
@@ -40,15 +38,14 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
   const [isAllProjectsListOpen, setIsAllProjectsListOpen] = useState(true);
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false); // scroll animation state
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputId = useId();
   // refs
   const containerRef = useRef<HTMLDivElement | null>(null);
   // store hooks
   const { t } = useTranslation();
   const { toggleCreateProjectModal } = useCommandPalette();
   const { allowPermissions } = useUserPermissions();
-  const { preferences: projectPreferences } = useProjectNavigationPreferences();
-  const { isExtendedProjectSidebarOpened, toggleExtendedProjectSidebar } = useAppTheme();
-
   const { loader, getPartialProjectById, joinedProjectIds: joinedProjects, updateProjectView } = useProject();
   // router params
   const { workspaceSlug } = useParams();
@@ -60,14 +57,15 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
     EUserPermissionsLevel.WORKSPACE
   );
 
-  // Compute limited projects for main sidebar
-  const displayedProjects = projectPreferences.showLimitedProjects
-    ? joinedProjects.slice(0, projectPreferences.limitedProjectsCount)
+  // 全量展示，搜索只过滤当前已加载的 joined projects；名称与标识均可检索。
+  const query = searchQuery.trim().toLowerCase();
+  const displayedProjects = query
+    ? joinedProjects.filter((projectId) => {
+        const project = getPartialProjectById(projectId);
+        if (!project) return false;
+        return project.name.toLowerCase().includes(query) || project.identifier.toLowerCase().includes(query);
+      })
     : joinedProjects;
-
-  // Check if there are more projects to show
-  const hasMoreProjects =
-    projectPreferences.showLimitedProjects && joinedProjects.length > projectPreferences.limitedProjectsCount;
 
   const handleCopyText = (projectId: string) => {
     copyUrlToClipboard(`${workspaceSlug}/projects/${projectId}/issues`).then(() => {
@@ -76,6 +74,7 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
         title: t("link_copied"),
         message: t("project_link_copied_to_clipboard"),
       });
+      return null;
     });
   };
 
@@ -190,6 +189,23 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
               ) : null
             }
           >
+            <div className="sticky top-0 z-10 mb-1.5 bg-surface-2 px-2.5 py-1">
+              <label
+                htmlFor={searchInputId}
+                className="flex h-9 items-center gap-2 rounded-lg px-2.5 text-tertiary transition-colors focus-within:bg-layer-transparent-selected focus-within:ring-1 focus-within:ring-accent-strong/20 hover:bg-layer-transparent-hover"
+              >
+                <Icon icon={SearchOutline} tint="placeholder" />
+                <Input
+                  id={searchInputId}
+                  size="md"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={t("search")}
+                  aria-label={t("search")}
+                />
+              </label>
+            </div>
             {displayedProjects.map((projectId, index) => (
               <SidebarProjectsListItem
                 key={projectId}
@@ -202,25 +218,9 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
                 handleOnProjectDrop={handleOnProjectDrop}
               />
             ))}
-            {hasMoreProjects && (
-              <ListItem density="comfortable">
-                <ListItemButton
-                  type="button"
-                  onClick={() => toggleExtendedProjectSidebar()}
-                  id="extended-project-sidebar-toggle"
-                  aria-label={t(
-                    isExtendedProjectSidebarOpened
-                      ? "aria_labels.projects_sidebar.close_extended_sidebar"
-                      : "aria_labels.projects_sidebar.open_extended_sidebar"
-                  )}
-                >
-                  <MoreHorizontal />
-                  <ListItemLabel>
-                    {isExtendedProjectSidebarOpened ? t("sidebar.hide") : t("sidebar.more")}
-                  </ListItemLabel>
-                </ListItemButton>
-              </ListItem>
-            )}
+            {query && displayedProjects.length === 0 ? (
+              <div className="px-2.5 py-2 text-12 text-tertiary">{t("no_matching_results")}</div>
+            ) : null}
           </SidebarSectionMenu>
         </>
 

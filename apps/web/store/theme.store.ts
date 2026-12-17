@@ -12,7 +12,6 @@ export interface IThemeStore {
   sidebarCollapsed: boolean | undefined;
   sidebarPeek: boolean | undefined;
   isExtendedSidebarOpened: boolean | undefined;
-  isExtendedProjectSidebarOpened: boolean | undefined;
   profileSidebarCollapsed: boolean | undefined;
   workspaceAnalyticsSidebarCollapsed: boolean | undefined;
   issueDetailSidebarCollapsed: boolean | undefined;
@@ -24,7 +23,6 @@ export interface IThemeStore {
   toggleSidebar: (collapsed?: boolean) => void;
   toggleSidebarPeek: (peek?: boolean) => void;
   toggleExtendedSidebar: (collapsed?: boolean) => void;
-  toggleExtendedProjectSidebar: (collapsed?: boolean) => void;
   toggleProfileSidebar: (collapsed?: boolean) => void;
   toggleWorkspaceAnalyticsSidebar: (collapsed?: boolean) => void;
   toggleIssueDetailSidebar: (collapsed?: boolean) => void;
@@ -39,7 +37,6 @@ export class ThemeStore implements IThemeStore {
   sidebarCollapsed: boolean | undefined = undefined;
   sidebarPeek: boolean | undefined = undefined;
   isExtendedSidebarOpened: boolean | undefined = undefined;
-  isExtendedProjectSidebarOpened: boolean | undefined = undefined;
   profileSidebarCollapsed: boolean | undefined = undefined;
   workspaceAnalyticsSidebarCollapsed: boolean | undefined = undefined;
   issueDetailSidebarCollapsed: boolean | undefined = undefined;
@@ -54,7 +51,6 @@ export class ThemeStore implements IThemeStore {
       sidebarCollapsed: observable.ref,
       sidebarPeek: observable.ref,
       isExtendedSidebarOpened: observable.ref,
-      isExtendedProjectSidebarOpened: observable.ref,
       profileSidebarCollapsed: observable.ref,
       workspaceAnalyticsSidebarCollapsed: observable.ref,
       issueDetailSidebarCollapsed: observable.ref,
@@ -66,7 +62,6 @@ export class ThemeStore implements IThemeStore {
       toggleSidebar: action,
       toggleSidebarPeek: action,
       toggleExtendedSidebar: action,
-      toggleExtendedProjectSidebar: action,
       toggleProfileSidebar: action,
       toggleWorkspaceAnalyticsSidebar: action,
       toggleIssueDetailSidebar: action,
@@ -119,19 +114,6 @@ export class ThemeStore implements IThemeStore {
       this.isExtendedSidebarOpened = updatedState;
     });
     localStorage.setItem("extended_sidebar_collapsed", updatedState.toString());
-  };
-
-  /**
-   * Toggle the extended project sidebar collapsed state
-   * @param collapsed
-   */
-  toggleExtendedProjectSidebar = (collapsed?: boolean) => {
-    if (collapsed === undefined) {
-      this.isExtendedProjectSidebarOpened = !this.isExtendedProjectSidebarOpened;
-    } else {
-      this.isExtendedProjectSidebarOpened = collapsed;
-    }
-    localStorage.setItem("extended_project_sidebar_collapsed", this.isExtendedProjectSidebarOpened.toString());
   };
 
   /**

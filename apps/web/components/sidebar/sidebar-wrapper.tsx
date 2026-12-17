@@ -88,7 +88,7 @@ export const SidebarWrapper = observer(function SidebarWrapper(props: TSidebarWr
         <div className="flex min-h-0 flex-1 flex-col">
           <ScrollArea orientation="vertical" visibility="auto" size="sm">
             {/* 分组节奏：组间 20px（原 16 均匀）——区块之间呼吸，组内由各组件自管 */}
-            <div className="flex min-h-full w-full flex-col gap-5 overflow-x-hidden px-3 pt-5 pb-4">{children}</div>
+            <div className="flex min-h-full w-full flex-col gap-5 overflow-x-clip px-3 pt-5 pb-4">{children}</div>
           </ScrollArea>
         </div>
       </div>

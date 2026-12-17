@@ -845,8 +845,6 @@
   "personal": "Личное",
   "accordion_navigation_control": "Навигация с аккордеоном",
   "horizontal_navigation_bar": "Вкладочная навигация",
-  "show_limited_projects_on_sidebar": "Показывать ограниченное число проектов в боковой панели",
-  "enter_number_of_projects": "Введите число проектов",
   "pin": "Закрепить",
   "unpin": "Открепить",
   "workspace_dashboards": "Дашборды",

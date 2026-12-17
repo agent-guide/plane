@@ -845,8 +845,6 @@
   "personal": "Personnel",
   "accordion_navigation_control": "Navigation latérale en accordéon",
   "horizontal_navigation_bar": "Navigation par onglets",
-  "show_limited_projects_on_sidebar": "Afficher un nombre limité de projets dans la barre latérale",
-  "enter_number_of_projects": "Entrez le nombre de projets",
   "pin": "Épingler",
   "unpin": "Désépingler",
   "workspace_dashboards": "Tableaux de bord",

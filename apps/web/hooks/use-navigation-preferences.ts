@@ -113,34 +113,19 @@ export const useProjectNavigationPreferences = () => {
   const { workspaceSlug } = useParams();
   const { getProjectNavigationPreferences, updateProjectNavigationPreferences } = useWorkspace();
 
-  // Get preferences from the store
+  // 项目数量限制功能已下线：旧 navigation_project_limit 只作历史数据保留，
+  // 不再参与读取或展示；这里只消费仍然有效的导航模式偏好。
   const storePreferences = getProjectNavigationPreferences(workspaceSlug?.toString() || "");
-
-  // Computed preferences with fallback logic: API → defaults
   const preferences: TProjectNavigationPreferences = useMemo(() => {
-    // 1. Try API data first
-    if (
-      storePreferences &&
-      (storePreferences.navigation_control_preference || storePreferences.navigation_project_limit !== undefined)
-    ) {
-      const limit = storePreferences.navigation_project_limit ?? DEFAULT_PROJECT_PREFERENCES.limitedProjectsCount;
-
-      return {
-        navigationMode: storePreferences.navigation_control_preference || DEFAULT_PROJECT_PREFERENCES.navigationMode,
-        limitedProjectsCount: limit > 0 ? limit : DEFAULT_PROJECT_PREFERENCES.limitedProjectsCount,
-        showLimitedProjects: limit > 0, // Derived: 0 = false, >0 = true
-      };
+    if (storePreferences?.navigation_control_preference) {
+      return { navigationMode: storePreferences.navigation_control_preference };
     }
-
-    // 2. Fall back to defaults
     return DEFAULT_PROJECT_PREFERENCES;
   }, [storePreferences]);
 
-  // Update navigation mode
   const updateNavigationMode = useCallback(
     async (mode: TProjectNavigationMode) => {
       if (!workspaceSlug) return;
-
       await updateProjectNavigationPreferences(workspaceSlug.toString(), {
         navigation_control_preference: mode,
       });
@@ -148,39 +133,7 @@ export const useProjectNavigationPreferences = () => {
     [workspaceSlug, updateProjectNavigationPreferences]
   );
 
-  // Update show limited projects
-  const updateShowLimitedProjects = useCallback(
-    async (show: boolean) => {
-      if (!workspaceSlug) return;
-
-      // When toggling off, set to 0; when toggling on, use current count or default
-      const newLimit = show ? preferences.limitedProjectsCount || DEFAULT_PROJECT_PREFERENCES.limitedProjectsCount : 0;
-
-      await updateProjectNavigationPreferences(workspaceSlug.toString(), {
-        navigation_project_limit: newLimit,
-      });
-    },
-    [workspaceSlug, updateProjectNavigationPreferences, preferences.limitedProjectsCount]
-  );
-
-  // Update limited projects count
-  const updateLimitedProjectsCount = useCallback(
-    async (count: number) => {
-      if (!workspaceSlug) return;
-
-      await updateProjectNavigationPreferences(workspaceSlug.toString(), {
-        navigation_project_limit: count,
-      });
-    },
-    [workspaceSlug, updateProjectNavigationPreferences]
-  );
-
-  return {
-    preferences,
-    updateNavigationMode,
-    updateShowLimitedProjects,
-    updateLimitedProjectsCount,
-  };
+  return { preferences, updateNavigationMode };
 };
 
 export const useWorkspaceNavigationPreferences = () => {

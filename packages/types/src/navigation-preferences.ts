@@ -21,8 +21,6 @@ export type TProjectNavigationMode = "ACCORDION" | "TABBED";
 
 export interface TProjectDisplaySettings {
   navigationMode: TProjectNavigationMode;
-  showLimitedProjects: boolean;
-  limitedProjectsCount: number;
 }
 
 export interface TPersonalNavigationPreferences {
@@ -31,8 +29,6 @@ export interface TPersonalNavigationPreferences {
 
 export interface TProjectNavigationPreferences {
   navigationMode: TProjectNavigationMode;
-  showLimitedProjects: boolean;
-  limitedProjectsCount: number;
 }
 
 export interface TWorkspaceNavigationItemState {
@@ -60,8 +56,6 @@ export const DEFAULT_PERSONAL_PREFERENCES: TPersonalNavigationPreferences = {
 
 export const DEFAULT_PROJECT_PREFERENCES: TProjectNavigationPreferences = {
   navigationMode: "ACCORDION",
-  showLimitedProjects: false,
-  limitedProjectsCount: 10,
 };
 
 export const DEFAULT_WORKSPACE_PREFERENCES: TWorkspaceNavigationPreferences = {

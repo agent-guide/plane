@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -13,17 +13,9 @@ import { CloseOutline, DragDropOutline } from "@makeplane/propel/icons";
 import { WORKSPACE_SIDEBAR_DYNAMIC_NAVIGATION_ITEMS_LINKS, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Checkbox } from "@makeplane/propel/components/checkbox";
-import { CheckboxField } from "@makeplane/propel/components/checkbox-field";
 import { Field, FieldItem, FieldItemContent } from "@makeplane/propel/components/field";
-import {
-  Field as InputField,
-  FieldError as InputFieldError,
-  FieldLabel as InputFieldLabel,
-} from "@makeplane/propel/elements/field";
 import { RadioGroup } from "@makeplane/propel/components/radio";
 import { RadioGroupFieldOption } from "@makeplane/propel/components/radio-group-field";
-import { Separator } from "@makeplane/propel/components/separator";
-import { Input, InputGroup } from "@makeplane/propel/elements/input";
 import {
   Dialog,
   DialogBody,
@@ -109,8 +101,6 @@ export const CustomizeNavigationDialog = observer(function CustomizeNavigationDi
 ) {
   const { isOpen, onClose } = props;
   const { t } = useTranslation();
-  const projectCountId = useId();
-
   // router
   const { workspaceSlug } = useParams();
 
@@ -121,20 +111,12 @@ export const CustomizeNavigationDialog = observer(function CustomizeNavigationDi
     togglePersonalItem,
     updatePersonalItemOrder,
   } = usePersonalNavigationPreferences();
-  const {
-    preferences: projectPreferences,
-    updateNavigationMode,
-    updateShowLimitedProjects,
-    updateLimitedProjectsCount,
-  } = useProjectNavigationPreferences();
+  const { preferences: projectPreferences, updateNavigationMode } = useProjectNavigationPreferences();
   const {
     preferences: workspacePreferences,
     toggleWorkspaceItem,
     updateWorkspaceItemOrder,
   } = useWorkspaceNavigationPreferences();
-
-  // local state for limited projects count input
-  const [projectCountInput, setProjectCountInput] = useState(projectPreferences.limitedProjectsCount.toString());
 
   // Filter personal items by feature flags
   const filteredPersonalItems = PERSONAL_ITEMS;
@@ -216,31 +198,6 @@ export const CustomizeNavigationDialog = observer(function CustomizeNavigationDi
     // oxlint-disable-next-line unicorn/no-array-sort
     return items.sort((a, b) => a.sortOrder - b.sortOrder);
   }, [personalPreferences, filteredPersonalItems]);
-
-  // Prevent typing invalid characters in number input
-  // oxlint-disable-next-line unicorn/consistent-function-scoping
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Block: e, E, +, -, .
-    if (["e", "E", "+", "-", "."].includes(e.key)) {
-      e.preventDefault();
-    }
-  };
-
-  // Handle project count input change
-  const handleProjectCountChange = (value: string) => {
-    // Strip any non-digit characters
-    const cleanedValue = value.replace(/\D/g, "");
-    setProjectCountInput(cleanedValue);
-
-    // Parse and validate the value
-    const numValue = parseInt(cleanedValue, 10);
-
-    // If valid number, enforce minimum of 1
-    if (!isNaN(numValue)) {
-      const validValue = Math.max(1, numValue);
-      updateLimitedProjectsCount(validValue);
-    }
-  };
 
   return (
     <Dialog
@@ -344,57 +301,6 @@ export const CustomizeNavigationDialog = observer(function CustomizeNavigationDi
                       />
                     </RadioGroup>
                   </Field>
-
-                  <div className="px-2">
-                    <Separator orientation="horizontal" decorative />
-                  </div>
-
-                  {/* Limited Projects Checkbox */}
-                  <div className="flex flex-col">
-                    <CheckboxField
-                      size="md"
-                      label={t("show_limited_projects_on_sidebar")}
-                      checked={projectPreferences.showLimitedProjects}
-                      onCheckedChange={(checked) => void updateShowLimitedProjects(checked)}
-                    />
-
-                    {projectPreferences.showLimitedProjects && (
-                      // Indented to line up with the "Show limited projects" label above it.
-                      <div className="flex flex-col gap-2 pr-2 pb-1 pl-8">
-                        <InputField size="md">
-                          <InputFieldLabel htmlFor={projectCountId} size="md" inset={false}>
-                            {t("enter_number_of_projects")}
-                          </InputFieldLabel>
-                          <InputGroup size="lg">
-                            <Input
-                              id={projectCountId}
-                              size="lg"
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={projectCountInput}
-                              onKeyDown={handleKeyDown}
-                              onChange={(e) => handleProjectCountChange(e.target.value)}
-                              aria-invalid={
-                                parseInt(projectCountInput) < 1 && projectCountInput !== "" ? true : undefined
-                              }
-                              aria-describedby={
-                                parseInt(projectCountInput) < 1 && projectCountInput !== ""
-                                  ? `${projectCountId}-error`
-                                  : undefined
-                              }
-                              data-invalid={parseInt(projectCountInput) >= 1 ? undefined : ""}
-                            />
-                          </InputGroup>
-                          {parseInt(projectCountInput) < 1 && projectCountInput !== "" && (
-                            <InputFieldError id={`${projectCountId}-error`} size="md">
-                              Minimum value is 1
-                            </InputFieldError>
-                          )}
-                        </InputField>
-                      </div>
-                    )}
-                  </div>
                 </div>
               </NavigationSection>
             </div>
