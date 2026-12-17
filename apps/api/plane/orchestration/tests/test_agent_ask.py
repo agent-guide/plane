@@ -199,7 +199,7 @@ class AskAnsweredTests(AgentAskTestBase):
         payloads = [v[1] for v in DEFERRED.values() if v[0] == "orchestration.agent_invoke"]
         p = payloads[-1]
         self.assertEqual(p["nodeKey"], "analyze_0")
-        self.assertEqual(p["attempt"], 1)
+        self.assertEqual(p["attempt"], 2)
         self.assertIn("gross weight 96 KGM", p["humanAnswer"])
 
     def test_answer_reject_cancels_execution(self):
@@ -389,7 +389,7 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
         self.assertFalse(FileAsset.objects.filter(id=asset.id).exists())
         approval.refresh_from_db()
         self.assertEqual(approval.attachment_ids, [])
-        self.assertEqual(approval.result, BusinessApproval.Result.REJECTED)
+        self.assertEqual(approval.result, BusinessApproval.Result.CANCELLED)
 
     def test_answer_returns_attachment_results(self):
         """C4：作答响应回告附件解析结果（ok/未上传/读取失败）。"""

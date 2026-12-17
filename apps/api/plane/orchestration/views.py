@@ -168,6 +168,11 @@ def _artifacts_json(execution):
     } for a in execution.artifacts.order_by("version")]
 
 
+def _approval_visible_q(user):
+    from django.db.models import Q
+    return Q(candidates__user=user) | Q(candidates__isnull=True)
+
+
 def _approval_json(a: BusinessApproval):
     """审批列表/详情一体（旧收件箱列表+详情两次取数，新域一次给全）。"""
     e = a.execution
@@ -180,11 +185,22 @@ def _approval_json(a: BusinessApproval):
                 "id": str(asset.id),
                 "name": (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1],
             })
+    branch_node = next((n for n in _frozen_definition(a.execution).get("nodes", [])
+                        if n.get("key") == a.node_ref), {}) if a.kind == BusinessApproval.Kind.BRANCH_SELECTION else {}
     return {
-        "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref,
+        "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref, "kind": a.kind,
+        "selectionMode": branch_node.get("selectionMode", "single"),
         "question": a.question, "options": a.options, "freeText": a.free_text,
         "result": a.result, "reason": a.reason,
         "answeredAt": a.answered_at.isoformat() if a.answered_at else None,
+        "answeredBy": ({"id": str(a.answered_by_id),
+                        "name": a.answered_by.display_name or a.answered_by.email}
+                       if a.answered_by_id else None),
+        "candidates": [
+            {"id": str(c.user_id), "name": c.user.display_name or c.user.email}
+            for c in a.candidates.select_related("user").order_by("created_at")
+        ],
+        "candidateHistory": a.candidate_history or [],
         "createdAt": a.created_at.isoformat(),
         "attachments": attachments,
         # 作答形态依据：人工审批节点纯按钮（通过/驳回无下游资料消费），
@@ -246,7 +262,7 @@ def _upcoming_steps(execution: WorkItemExecution) -> list[str]:
     choices = {
         node_key: chosen for node_key, chosen in NodeRuntimeRecord.objects.filter(
             execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).values_list("node_key", "result__chosenBranch") if chosen}
+        ).values_list("node_key", "result__chosenBranches") if chosen}
     pruned = pruned_node_keys(definition, choices) if choices else set()
     return [
         (n.get("name") or n.get("key"))
@@ -256,9 +272,11 @@ def _upcoming_steps(execution: WorkItemExecution) -> list[str]:
 
 
 def _execution_json(e: WorkItemExecution):
+    from .execution_members import active_members_json
     return {
         "id": e.id, "issueId": e.issue_id, "bindingId": e.binding_id,
-        "businessStatus": e.business_status, "currentMemberId": e.current_member_id,
+        "businessStatus": e.business_status,
+        "activeMembers": active_members_json(e),
         "engineRunRef": e.engine_run_ref, "version": e.transition_version,
         "completedAt": e.completed_at.isoformat() if e.completed_at else None,
         "updatedAt": e.updated_at.isoformat(),
@@ -294,7 +312,9 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
         if node.get("type") in ("ai", "condition"):
             return agent_role_by_def.get(str(node.get("expertId") or ""))
         if node.get("type") == "human_approval":
-            return human_names.get(str(node.get("approverUserId") or ""))
+            from .issue_state_sync import approver_user_ids_of
+            names = [human_names.get(uid) for uid in approver_user_ids_of(node)]
+            return "、".join(n for n in names if n) or None
         return None
 
     events = [{
@@ -806,32 +826,19 @@ class TeamShareableIssuesEndpoint(OrchestrationBaseView):
             last = result[-1]
             next_cursor = f"{last.updated_at.isoformat()}|{last.id}"
 
-        # 批量取执行 + 成员
+        # 批量取执行；活跃成员按节点派生。
+        from .execution_members import active_members_json_many
         exec_map = {
             e.issue_id: e for e in WorkItemExecution.objects.filter(
                 id__in=[i.latest_execution_id for i in result if i.latest_execution_id]
-            ).select_related("current_member", "current_member__user")
+            ).select_related("issue", "binding__team")
         }
-        agent_defs = {
-            e.current_member.agent_definition_id
-            for e in exec_map.values()
-            if e.current_member and e.current_member.kind == "agent"
-        }
-        # WorkItemExecution 无 workspace 直字段：经 issue 取（同一工作区的执行面板）
-        _first_exec = next(iter(exec_map.values()), None)
-        _ws_id = str(_first_exec.issue.workspace_id) if _first_exec else None
-        agent_names = resolve_agent_names(agent_defs, _ws_id)
+        member_map = active_members_json_many(exec_map.values())
 
         items = []
         for issue in result:
             ex = exec_map.get(issue.id)
-            member = ex.current_member if ex else None
-            if member is not None and member.kind == "human":
-                member_name = member.user.display_name if member.user else None
-            elif member is not None:
-                member_name = agent_names.get(member.agent_definition_id)
-            else:
-                member_name = None
+            member_names = [m["name"] for m in member_map.get(str(ex.id), [])] if ex else []
             items.append({
                 "issueId": str(issue.id),
                 "taskName": issue.name,
@@ -844,7 +851,7 @@ class TeamShareableIssuesEndpoint(OrchestrationBaseView):
                 "stateColor": issue.state.color if issue.state_id else None,
                 "stateGroup": issue.state.group if issue.state_id else None,
                 "projectName": issue.project.name,
-                "activeMemberName": member_name,
+                "activeMemberNames": member_names,
                 # 执行状态（贴回卡片的「执行中自取」加成徽标）
                 "controlStatus": ex.business_status if ex else None,
             })
@@ -868,21 +875,13 @@ class TeamActiveTasksEndpoint(OrchestrationBaseView):
         visible = _visible_project_ids(request.user, slug)
         if visible is not None:
             executions = executions.filter(binding__project_id__in=visible).select_related(
-            "issue", "issue__project", "current_member", "current_member__user",
+            "issue", "issue__project", "binding__team",
         ).order_by("-updated_at")
-        # 数字成员显示名：对本团队做一次目录批量查询
-        team = AgentTeam.objects.filter(workspace__slug=slug, id=team_id).only("id").first()
-        names = _agent_names_for(team) if team else {}
+        from .execution_members import active_members_json_many
+        member_map = active_members_json_many(executions)
         items = []
         for e in executions:
-            member = e.current_member
-            member_name = None
-            if member is not None:
-                # 人类成员取 Plane 显示名；数字成员经 agwmngr 目录（失败为 None → 前端显「—」）
-                if member.kind == "human":
-                    member_name = member.user.display_name if member.user else None
-                else:
-                    member_name = names.get(member.agent_definition_id)
+            member_names = [m["name"] for m in member_map[str(e.id)]]
             items.append({
                 "taskBindingId": e.id,
                 "issueId": e.issue_id,
@@ -895,7 +894,7 @@ class TeamActiveTasksEndpoint(OrchestrationBaseView):
                 "stateColor": e.issue.state.color if e.issue.state_id else None,
                 "stateGroup": e.issue.state.group if e.issue.state_id else None,
                 "projectName": e.issue.project.name,
-                "activeMemberName": member_name,
+                "activeMemberNames": member_names,
                 "updatedAt": e.updated_at.isoformat(),
             })
         return Response(items)
@@ -1055,6 +1054,28 @@ class ProjectWorkflowDetailEndpoint(OrchestrationBaseView):
             return Response({"error": "not found"}, status=404)
         versions = [_version_json(v) for v in wf.versions.order_by("-version")]
         return Response({**_workflow_json(wf), "versions": versions})
+
+    def post(self, request, slug, project_id, workflow_id):
+        wf = self._get(slug, project_id, workflow_id)
+        if not wf:
+            return Response({"error": "not found"}, status=404)
+        execution = None
+        execution_id = str(request.data.get("executionId") or "")
+        if execution_id:
+            execution = WorkItemExecution.objects.filter(
+                id=execution_id, binding__project_id=project_id,
+                binding__workflow_version__workflow=wf,
+            ).first()
+            if execution is None:
+                return Response({"error": "not found"}, status=404)
+        try:
+            from .dispatch_preview import build_dispatch_preview
+            return Response(build_dispatch_preview(
+                workflow=wf, node_id=str(request.data.get("nodeId") or ""),
+                sample=str(request.data.get("sample") or ""), execution=execution,
+            ))
+        except TeamDomainError as exc:
+            return _error_response(exc)
 
     def patch(self, request, slug, project_id, workflow_id):
         wf = self._get(slug, project_id, workflow_id)
@@ -1221,6 +1242,14 @@ class ProjectExecutionsEndpoint(OrchestrationBaseView):
         return Response([_execution_json(e) for e in executions])
 
 
+class ToolCatalogEndpoint(OrchestrationBaseView):
+    workspace_roles = (WS_MEMBER, WS_MEMBER)
+
+    def get(self, request, slug):
+        from .tool_registry import list_tool_catalog
+        return Response(list_tool_catalog())
+
+
 class ApprovalsEndpoint(OrchestrationBaseView):
     workspace_roles = (WS_MEMBER, WS_MEMBER)  # 授权声明（default-deny 基类）
     @staticmethod
@@ -1241,38 +1270,121 @@ class ApprovalsEndpoint(OrchestrationBaseView):
 
         可见性：指定审批人（assignee=request.user）或未指定时团队 human 成员（§3.3 收窄）。
         """
-        from django.db.models import Q
         approvals = BusinessApproval.objects.filter(
             execution__binding__project__workspace__slug=slug,
-        ).filter(Q(assignee=request.user) | Q(assignee__isnull=True)).select_related(
+        ).filter(_approval_visible_q(request.user)).select_related(
             "execution", "execution__issue", "execution__issue__project",
-            "execution__binding", "execution__binding__team",
-        ).order_by("-created_at")
+            "execution__binding", "execution__binding__team", "answered_by",
+        ).prefetch_related("candidates__user").order_by("-created_at").distinct()
         visible = [a for a in approvals
-                   if a.assignee_id is not None or self._user_in_execution_team(request.user.id, a)]
+                   if a.candidates.exists() or self._user_in_execution_team(request.user.id, a)]
         return Response([_approval_json(a) for a in visible])
+
+    def patch(self, request, slug, approval_id):
+        """团队负责人/工作区管理员调整 PENDING 确认单候选人，保留审计历史。"""
+        approval = BusinessApproval.objects.filter(
+            execution__binding__project__workspace__slug=slug, id=approval_id,
+        ).select_related("execution", "execution__binding__team").first()
+        if not approval:
+            return Response({"error": "not found"}, status=404)
+        team = approval.execution.binding.team
+        if not (_is_workspace_admin(request.user, slug) or team.created_by_id == request.user.id):
+            return Response({"error": "not found"}, status=404)
+        if approval.result != BusinessApproval.Result.PENDING:
+            return Response(error_payload("approval_already_settled", "already answered"), status=409)
+        raw = request.data.get("candidateUserIds")
+        if not isinstance(raw, list):
+            return Response(error_payload("workflow_node_invalid", "candidateUserIds must be an array"), status=400)
+        candidate_ids = list(dict.fromkeys(str(v) for v in raw))
+        eligible = set(team.members.filter(
+            kind=AgentTeamMember.Kind.HUMAN, enabled=True,
+            user_id__in=candidate_ids).values_list("user_id", flat=True))
+        if len(eligible) != len(candidate_ids):
+            return Response(error_payload("workflow_approver_not_in_team", "Candidate outside team roster"), status=400)
+        if not candidate_ids and not team.members.filter(kind=AgentTeamMember.Kind.HUMAN, enabled=True).exists():
+            return Response(error_payload("workflow_approver_unavailable", "No eligible responder"), status=400)
+        from django.db import transaction
+        from .models import BusinessApprovalCandidate
+        with transaction.atomic():
+            previous = [str(v) for v in approval.candidates.values_list("user_id", flat=True)]
+            approval.candidates.all().delete()
+            BusinessApprovalCandidate.objects.bulk_create([
+                BusinessApprovalCandidate(approval=approval, user_id=user_id)
+                for user_id in candidate_ids
+            ])
+            approval.candidate_history = list(approval.candidate_history or []) + [{
+                "at": timezone.now().isoformat(), "by": str(request.user.id),
+                "previous": previous, "current": candidate_ids,
+            }]
+            approval.save(update_fields=["candidate_history", "updated_at"])
+        from .execution_status import refresh_execution_status
+        refresh_execution_status(approval.execution, event_id=f"approval-candidates:{approval.id}:{len(approval.candidate_history)}")
+        return Response(_approval_json(approval))
 
     def post(self, request, slug, approval_id):
         """审批作答（approved/rejected + 理由）；恢复执行经 outbox 由 worker 投递。"""
-        from django.db.models import Q
         approval = BusinessApproval.objects.filter(
             execution__binding__project__workspace__slug=slug, id=approval_id,
-        ).filter(Q(assignee=request.user) | Q(assignee__isnull=True)).select_related(
-            "execution", "execution__binding", "execution__binding__team").first()
+        ).filter(_approval_visible_q(request.user)).select_related(
+            "execution", "execution__binding", "execution__binding__team", "answered_by",
+        ).prefetch_related("candidates__user").first()
         if not approval:
             return Response({"error": "not found"}, status=404)
-        if approval.assignee_id is None and not self._user_in_execution_team(request.user.id, approval):
+        if not approval.candidates.exists() and not self._user_in_execution_team(request.user.id, approval):
             return Response({"error": "not found"}, status=404)
         if approval.result != BusinessApproval.Result.PENDING:
             return Response(error_payload("approval_already_settled", "already answered"), status=409)
         decision = request.data.get("decision")
         if decision not in ("approved", "rejected"):
             return Response({"error": "decision must be approved/rejected"}, status=400)
-        approval.result = decision
-        approval.reason = request.data.get("reason", "")
-        approval.answered_at = timezone.now()
-        approval.answered_by = request.user
-        approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+        if decision == "rejected" and request.data.get("previewRedo"):
+            definition = _frozen_definition(approval.execution)
+            action = str(request.data.get("redoAction") or "redispatch")
+            if action not in ("redo_content", "redispatch"):
+                return Response(error_payload("workflow_node_invalid", "Unknown redo action"), status=400)
+            from .graph_utils import descendants, nearest_redo_targets
+            candidates = nearest_redo_targets(
+                definition, approval.node_ref,
+                {"human_approval", "ai", "tool"} if action == "redo_content"
+                else {"human_approval", "ai", "condition"})
+            requested = str(request.data.get("targetNodeRef") or "")
+            target = next((n for n in candidates if n.get("key") == requested), None)
+            if target is None and not requested and len(candidates) == 1:
+                target = candidates[0]
+            payload = {"candidates": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                                      for n in candidates]}
+            if target is None and len(candidates) > 1:
+                from .redo_action import suggest_redo_action
+                return Response({**error_payload("redo_target_required", "Choose which upstream step to redo"),
+                                 **payload, "suggestedAction": suggest_redo_action(request.data.get("reason") or "")}, status=409)
+            if target is None:
+                code = "redo_no_upstream" if action == "redo_content" else "workflow_node_invalid"
+                return Response(error_payload(code, "No upstream step to redo"), status=409)
+            affected = {target["key"]} | descendants(definition, target["key"])
+            nodes = definition.get("nodes", [])
+            order = {n.get("key"): n.get("order", 0) for n in nodes}
+            successful = set(approval.execution.node_records.filter(status="success").values_list("node_key", flat=True))
+            return Response({
+                "target": {"key": target["key"], "name": target.get("name") or target["key"]},
+                "affectedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                                  for n in sorted(nodes, key=lambda n: order.get(n.get("key"), 0))
+                                  if n.get("key") in affected],
+                "preservedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                                   for n in nodes if n.get("key") in successful and n.get("key") not in affected],
+            })
+        if decision == "approved":
+            approval.result = decision
+            approval.reason = request.data.get("reason", "")
+            approval.answered_at = timezone.now()
+            approval.answered_by = request.user
+            approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+        else:
+            approval.reason = request.data.get("reason", "")
+        def _mark_rejected():
+            approval.result = BusinessApproval.Result.REJECTED
+            approval.answered_at = timezone.now()
+            approval.answered_by = request.user
+            approval.save(update_fields=["result", "answered_at", "answered_by"])
         from . import execution as execution_svc
         # agent 求助单（AI 节点发起，能力化人工介入）：答复 = 补充资料 →
         # 同节点重跑（attempt+1，prompt 注入答复）；拒绝 = 终止执行。
@@ -1280,8 +1392,30 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         _definition = _frozen_definition(approval.execution)
         _node_type = next((n.get("type") for n in (_definition.get("nodes") or [])
                            if n.get("key") == approval.node_ref), None)
+        if approval.kind == BusinessApproval.Kind.BRANCH_SELECTION:
+            if decision == BusinessApproval.Result.REJECTED and request.data.get("retryRouting"):
+                from .routing_fallback import retry_branch_selection
+                retry_branch_selection(approval=approval)
+                return Response({"id": str(approval.id), "result": "superseded", "retrying": True})
+            if decision != BusinessApproval.Result.APPROVED:
+                approval.result = BusinessApproval.Result.PENDING
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "answered_at", "answered_by"])
+                return Response(error_payload("workflow_node_invalid", "Choose branches to continue"), status=400)
+            try:
+                from .routing_fallback import answer_branch_selection
+                answer_branch_selection(approval=approval, selected=request.data.get("selectedBranches") or [])
+            except TeamDomainError as exc:
+                approval.result = BusinessApproval.Result.PENDING
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "answered_at", "answered_by"])
+                return _error_response(exc)
+            return Response(_approval_json(approval))
         if _node_type in ("ai", "condition"):
             if decision == BusinessApproval.Result.REJECTED:
+                _mark_rejected()
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1326,11 +1460,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 "attempt": attempt,
                 "humanAnswer": human_answer,
             }
-            from .tasks import defer_command, execution_lock
+            from .tasks import defer_command, node_lock
             defer_command(
                 idempotency_key=f"agent_call:{approval.execution_id}:{approval.node_ref}:{attempt}",
                 task_name="orchestration.agent_invoke",
-                payload=payload, lock=execution_lock(approval.execution_id))
+                payload=payload, lock=node_lock(approval.execution_id, approval.node_ref))
             # 答答回写卡评论（C2，2026-11-15）：补料内容以答者身份落到动态流
             # ——团队可见、事后可追溯；附件挂到该评论（UI 按评论附件渲染，
             # 后续 prompt 组装经评论附件管线同样可见）。失败不阻断作答
@@ -1349,6 +1483,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                               if n.get("key") == approval.node_ref), {})
             if _node_def.get("options"):
                 # 画布自定义选项：维持「终止」语义（v2 定案——自定义流程不被动改）
+                _mark_rejected()
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1371,16 +1506,41 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             # - 都没有（单节点流程）→ 无对象可退，按终止收口
             # 此前无对象可退时 redo 抛错被 except: pass 吞掉，执行永久卡在
             # waiting_human（12-06 回归实测）。
-            _ancestors, _frontier = set(), {approval.node_ref}
-            _edges = (_definition.get("edges") or [])
-            while _frontier:
-                _frontier = {e.get("source") for e in _edges if e.get("target") in _frontier}
-                _ancestors |= _frontier
+            from .graph_utils import nearest_redo_targets
+            _redo_action = str(request.data.get("redoAction") or "redispatch")
+            if _redo_action not in ("redo_content", "redispatch"):
+                return Response(error_payload("workflow_node_invalid", "Unknown redo action"), status=400)
+            _target_candidates = nearest_redo_targets(
+                _definition, approval.node_ref,
+                {"human_approval", "ai", "tool"} if _redo_action == "redo_content"
+                else {"human_approval", "ai", "condition"})
+            _requested_target = str(request.data.get("targetNodeRef") or "")
             _return_target = next(
-                (n for n in reversed(_definition.get("nodes") or [])
-                 if n.get("key") in _ancestors
-                 and n.get("type") in ("human_approval", "ai", "condition")), None)
+                (n for n in _target_candidates if n.get("key") == _requested_target), None)
+            if _return_target is None and not _requested_target and len(_target_candidates) == 1:
+                _return_target = _target_candidates[0]
+            if _return_target is None and len(_target_candidates) > 1:
+                approval.result = BusinessApproval.Result.PENDING
+                approval.reason = ""
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+                payload = error_payload("redo_target_required", "Choose which upstream step to redo")
+                from .redo_action import suggest_redo_action
+                payload["suggestedAction"] = suggest_redo_action(approval.reason)
+                payload["candidates"] = [
+                    {"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                    for n in _target_candidates
+                ]
+                return Response(payload, status=409)
+            if _return_target is None and _redo_action == "redo_content":
+                approval.result = BusinessApproval.Result.PENDING
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "answered_at", "answered_by"])
+                return Response(error_payload("redo_no_upstream", "No upstream content node to redo"), status=409)
             if _return_target is None:
+                _mark_rejected()
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1394,11 +1554,15 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 if _return_target.get("type") == "human_approval":
                     _, _target_def = execution_svc.on_human_return(
                         execution_id=approval.execution_id, node_ref=approval.node_ref,
-                        feedback=_feedback, event_id=f"approval:{approval.id}")
+                        feedback=_feedback, event_id=f"approval:{approval.id}",
+                        target_node_ref=_return_target.get("key"), requested_by=request.user,
+                        approval_id=approval.id)
                 else:
                     _, _target_def = execution_svc.on_human_redo(
                         execution_id=approval.execution_id, node_ref=approval.node_ref,
-                        feedback=_feedback, event_id=f"approval:{approval.id}")
+                        feedback=_feedback, event_id=f"approval:{approval.id}",
+                        target_node_ref=_return_target.get("key"), requested_by=request.user,
+                        approval_id=approval.id, redo_action=_redo_action)
                 # 用户回执（投影非事实源）：驳回去向一目了然——署名按上游
                 # AI 节点 expertId 对应的负责员工（非在牌/首个成员）
                 try:
@@ -1425,13 +1589,28 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                                              f"{escape((approval.reason or '').strip())}</p>")
                 except Exception:
                     pass
+            except TeamDomainError as exc:
+                approval.result = BusinessApproval.Result.PENDING
+                approval.reason = ""
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+                return _error_response(exc)
             except Exception:
-                # 审批记录仍成立；不静默——留痕供排查（上游节点缺失/并发冲突）
+                approval.result = BusinessApproval.Result.PENDING
+                approval.reason = ""
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
                 logger.exception("人工驳回重做派发失败 execution=%s node=%s",
                                  approval.execution_id, approval.node_ref)
+                return Response(error_payload("engine_clear_failed", "Rerun preparation failed"), status=500)
             _reclaim_unlinked(approval, _merged)
+            _rerun = approval.execution.reruns.order_by("-created_at").first()
             return Response({"id": str(approval.id), "result": decision,
-                             "attachmentResults": _results})
+                             "attachmentResults": _results,
+                             "rerunId": str(_rerun.id) if _rerun else None,
+                             "rerunCount": len(_rerun.affected_node_keys or []) if _rerun else 0})
         else:
             # 人工节点通过（v2）：拍板备注 + 附件内容落节点 output——下游节点
             # prompt 经 prior_outputs 携带（确认人说的「按 480 确认」下一段可见）
@@ -1441,11 +1620,19 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             _blocks, _results = answer_attachment_results(
                 _merged, workspace_id=approval.execution.binding.project.workspace_id)
             from .node_runtime import NodeRuntimeRecord
+            from .output_artifacts import persist_large_text_output
+            _answer_text = ((approval.reason or "").strip()
+                            + ("\n" + "\n".join(_blocks) if _blocks else ""))
+            _answer_record = NodeRuntimeRecord.objects.filter(
+                execution=approval.execution, node_key=approval.node_ref).first()
+            _answer_artifacts = persist_large_text_output(
+                execution=approval.execution, node_key=approval.node_ref,
+                text=_answer_text, attempt=_answer_record.attempt if _answer_record else 1,
+                producer_id=str(request.user.id))
             NodeRuntimeRecord.objects.filter(
                 execution=approval.execution, node_key=approval.node_ref
-            ).update(result={"output": ((approval.reason or "").strip()
-                                        + ("\n" + "\n".join(_blocks) if _blocks else "")),
-                             "choice": decision})
+            ).update(result={"output": _answer_text, "choice": decision,
+                             "artifacts": _answer_artifacts})
             _reclaim_unlinked(approval, _merged)
             if getattr(approval, "in_turn", False):
                 # in-turn 求助（11-25 终态 §二）：员工 turn 仍阻塞在
@@ -1456,18 +1643,20 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
                 return Response({"id": approval.id, "result": approval.result})
             # 人工恢复命令（worker 兜底推进；本地无 worker 时由过渡内联处理）
-            from .tasks import defer_command, execution_lock
+            from .tasks import defer_command, node_lock
             defer_command(
                 idempotency_key=f"approval:{approval.id}",
                 task_name="orchestration.human_resume",
                 payload={"executionId": approval.execution_id, "approvalId": approval.id},
-                lock=execution_lock(approval.execution_id))
+                lock=node_lock(approval.execution_id, approval.node_ref))
             # 双保险之一：作答即内联推进执行状态（即时生效，无 worker 环境也可用）；
             # 另一道是 worker 对该命令的幂等消费（已推进过按 409 视为已办）。
             # 勿删此段——删后无 worker 环境人工确认推不动，且要吃轮询延迟。
 
             try:
-                execution_svc.on_human_resume(execution_id=approval.execution_id, event_id=f"approval:{approval.id}")
+                execution_svc.on_human_resume(
+                    execution_id=approval.execution_id, node_ref=approval.node_ref,
+                    event_id=f"approval:{approval.id}")
             except Exception:
                 pass  # 执行未在等待态（终态/冲突）时审批仍成立
             # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
@@ -1483,12 +1672,11 @@ class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
     """
 
     def _load(self, request, slug, approval_id):
-        from django.db.models import Q
         approval = BusinessApproval.objects.filter(
             execution__binding__project__workspace__slug=slug, id=approval_id,
-        ).filter(Q(assignee=request.user) | Q(assignee__isnull=True)).select_related(
-            "execution", "execution__binding__team").first()
-        if approval and approval.assignee_id is None and not ApprovalsEndpoint._user_in_execution_team(
+        ).filter(_approval_visible_q(request.user)).select_related(
+            "execution", "execution__binding__team").prefetch_related("candidates").first()
+        if approval and not approval.candidates.exists() and not ApprovalsEndpoint._user_in_execution_team(
                 request.user.id, approval):
             return None
         return approval
@@ -1692,8 +1880,7 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
         executions = list(WorkItemExecution.objects.filter(
             binding__project__workspace__slug=slug, binding__project_id=project_id,
             issue_id=issue_id,
-        ).select_related("binding", "binding__team", "issue__state",
-                         "current_member", "current_member__user").order_by("created_at"))
+        ).select_related("binding", "binding__team", "issue__state").order_by("created_at"))
         if not executions:
             # 已绑定但无执行（历史卡/自动启动失败）：给启动信号而非静默 204
             if ProjectTeamBinding.objects.filter(
@@ -1706,12 +1893,8 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
         execution = executions[-1]
         team = execution.binding.team
         names = _agent_names_for(team)
-        member_name = None
-        if execution.current_member is not None:
-            if execution.current_member.kind == "human":
-                member_name = execution.current_member.user.display_name if execution.current_member.user else None
-            else:
-                member_name = names.get(execution.current_member.agent_definition_id)
+        from .execution_members import active_members_json
+        active_members = active_members_json(execution)
 
         # 当前步骤：最新 running 节点，缺省回执行状态（只算最新执行，历史段不进导航）
         definition = _frozen_definition(execution)
@@ -1728,10 +1911,26 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
         # 工件列表：与审批「依据」同一 helper（节点名映射在 helper 内按冻结快照解析）
         artifacts = _artifacts_json(execution)
 
-        from django.db.models import Q
-        pending = execution.approvals.filter(
-            result=BusinessApproval.Result.PENDING).filter(
-            Q(assignee=request.user) | Q(assignee__isnull=True)).first()
+        can_manage_approvals = _is_workspace_admin(request.user, slug) or team.created_by_id == request.user.id
+        pending_qs = execution.approvals.filter(result=BusinessApproval.Result.PENDING)
+        if not can_manage_approvals:
+            pending_qs = pending_qs.filter(_approval_visible_q(request.user))
+        pending_qs = pending_qs.select_related("answered_by").prefetch_related(
+            "candidates__user").order_by("created_at").distinct()
+        pending = []
+        for approval in pending_qs:
+            has_candidates = approval.candidates.exists()
+            can_answer = (approval.candidates.filter(user=request.user).exists() if has_candidates
+                          else ApprovalsEndpoint._user_in_execution_team(request.user.id, approval))
+            if can_manage_approvals or can_answer:
+                pending.append((approval, can_answer))
+        active_steps = [{
+            "key": rec.node_key,
+            "name": node_names.get(rec.node_key, rec.node_key),
+            "status": "running" if rec.status == "retrying" else rec.status,
+            "startedAt": rec.round_started_at.isoformat() if rec.round_started_at else None,
+        } for rec in execution.node_records.exclude(
+            status__in=["success", "failed", "skipped", "cancelled"]).order_by("updated_at")]
 
         # 全历史执行段（12-08 执行历史）：每条执行独立重建时间线，按时间升序。
         # 段内事件复用 _execution_timeline_events（节点名/执行者名按该执行自己的
@@ -1762,13 +1961,18 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                             "group": execution.issue.state.group}
                            if execution.issue.state_id else None),
             "teamId": team.id, "teamName": team.name,
-            "currentMemberName": member_name,
+            "activeMembers": active_members,
             "workflowStep": step,
             "durationSeconds": duration,
             "engineRunRef": execution.engine_run_ref,
             "retryable": execution.business_status in TERMINAL_STATUSES,
             "artifacts": artifacts,
-            "pendingApproval": _approval_json(pending) if pending else None,
+            "pendingApprovals": [
+                {**_approval_json(a), "canAnswer": can_answer}
+                for a, can_answer in pending
+            ],
+            "canManageApprovals": can_manage_approvals,
+            "activeSteps": active_steps,
             # 全历史执行段（12-08）：替代原单执行 timeline；前端按 index 分段渲染，
             # 段间用「第 N 次执行」标记隔开，像聊天一样连续显示完整工作过程
             "executions": execution_segments,
@@ -1866,6 +2070,16 @@ class DagNodeRuntimeBase(BaseAPIView):
     def _denied(self):
         return Response({"error": "unauthorized"}, status=401)
 
+    @staticmethod
+    def _stale_attempt(record, request) -> bool:
+        raw = request.data.get("attempt")
+        if record is None or raw is None:
+            return False
+        try:
+            return int(raw) < int(record.attempt)
+        except (TypeError, ValueError):
+            return True
+
     def _prune_if_unreachable(self, execution, definition: dict, node_key: str) -> bool:
         """剪枝闸门（权威判定在后端，Airflow 只镜像）。
 
@@ -1878,7 +2092,7 @@ class DagNodeRuntimeBase(BaseAPIView):
         from .execution_context import pruned_node_keys
         choices = dict(NodeRuntimeRecord.objects.filter(
             execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).values_list("node_key", "result__chosenBranch"))
+        ).values_list("node_key", "result__chosenBranches"))
         choices = {k: v for k, v in choices.items() if v}
         if node_key not in pruned_node_keys(definition, choices):
             return False
@@ -1891,7 +2105,7 @@ class DagNodeRuntimeBase(BaseAPIView):
         BusinessApproval.objects.filter(
             execution=execution, node_ref=node_key,
             result=BusinessApproval.Result.PENDING,
-        ).update(result=BusinessApproval.Result.REJECTED,
+        ).update(result=BusinessApproval.Result.SUPERSEDED,
                  reason="该分支已被条件节点剪枝，审批自动作废",
                  answered_at=timezone.now())
         return True
@@ -1906,6 +2120,9 @@ class DagNodeView(DagNodeRuntimeBase):
         if not execution:
             return Response({"error": "run not found"}, status=404)
         record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
+        from .reruns import rerun_blocks_node
+        if rerun_blocks_node(execution, node_key):
+            return Response(record.view())
         definition = _frozen_definition(execution)
         # 剪枝闸门前置：死分支节点（含已被拉起的竞态残留）observe 即判 skipped
         if self._prune_if_unreachable(execution, definition, node_key):
@@ -1916,8 +2133,9 @@ class DagNodeView(DagNodeRuntimeBase):
         node_type = next((n.get("type") for n in (definition.get("nodes") or [])
                           if n.get("key") == node_key), None)
         if (node_type == "human_approval"
-                and record.status == NodeRuntimeRecord.Status.RUNNING
-                and execution.business_status == "running"):
+                and record.status in (NodeRuntimeRecord.Status.RUNNING,
+                                      NodeRuntimeRecord.Status.WAITING_HUMAN)
+                and execution.business_status not in ("completed", "failed", "cancelled")):
             from . import execution as execution_svc
             execution_svc.on_human_handoff(
                 execution_id=execution.id, event_id=f"observe:{node_key}:{record.id}",
@@ -1936,6 +2154,9 @@ class DagNodeStartView(DagNodeRuntimeBase):
         if not execution:
             return Response({"error": "run not found"}, status=404)
         record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
+        from .reruns import rerun_blocks_node
+        if rerun_blocks_node(execution, node_key):
+            return Response({"accepted": True, "status": NodeRuntimeRecord.Status.PENDING})
         # start 幂等守卫：SUCCESS/CANCELLED 不可复活（终局后 sensor 重试曾把
         # 记录拉回 RUNNING 造成僵尸）。FAILED 允许重试重驱——Airflow
         # RetryPolicy 重打 start 即引擎的重试意志；attempt 用记录级单调自增
@@ -1971,10 +2192,8 @@ class DagNodeStartView(DagNodeRuntimeBase):
             return Response({"accepted": True, "status": record.status})
         record.status = NodeRuntimeRecord.Status.RUNNING
         record.last_event_id = request.data.get("eventId", "")
-        # 首轮开始时刻（12-08 因果排序）：仅首次启动落库；失败重试等重跑已由
-        # snapshot_attempt 重置 round_started_at，这里不再覆盖（None 守卫）
-        if record.round_started_at is None:
-            record.round_started_at = timezone.now()
+        record.engine_token = str(request.data.get("engineToken") or "")
+        # round_started_at 由 worker 真正开工时写入；此处 RUNNING 可能仍在队列等待。
         record.save()
         # 按发布版本 definition 的节点类型分派：人工节点 → handoff（waiting_human
         # + 建待审批）；AI/条件节点 → agent.invoke 命令（worker 真调 agwmngr）
@@ -1997,108 +2216,59 @@ class DagNodeStartView(DagNodeRuntimeBase):
                 record.save(update_fields=["status", "updated_at"])
                 return Response({"accepted": True, "status": "pending"})
             from . import execution as execution_svc
-            execution_svc.on_human_handoff(
+            execution = execution_svc.on_human_handoff(
                 execution_id=execution.id,
                 event_id=request.data.get("eventId") or f"node:{node_key}:{record.attempt}",
                 member=None, node_ref=node_key)
         elif node_type in ("ai", "condition"):
-            # agent 上牌（§7.3）：AI 节点开始 → 当前执行成员=团队 agent 成员 +
-            # 卡片指派 bot（投影失败不阻塞节点执行）
-            try:
-                from .models import AgentTeamMember
-                from .bot_provisioning import sync_issue_assignee
-                # 按节点 expertId 对应团队成员（曾误取「任一启用 agent」——
-                # 每个节点上牌都是同一个人，WB-2005 审单节点上了录入员）
-                _expert = node.get("expertId")
-                agent_member = AgentTeamMember.objects.filter(
-                    team=execution.binding.team, kind="agent", enabled=True,
-                    agent_definition_id=_expert,
-                ).first() if _expert else None
-                if agent_member is not None:
-                    prev_member = execution.current_member
-                    WorkItemExecution.objects.filter(id=execution.id).update(
-                        current_member=agent_member, updated_at=timezone.now())
-                    execution.refresh_from_db()
-                    sync_issue_assignee(issue=execution.issue, previous_member=prev_member,
-                                        next_member=agent_member,
-                                        workspace_id=str(execution.issue.workspace_id))
-            except Exception:
-                pass
             payload = {"executionId": execution.id, "nodeKey": node_key, "attempt": record.attempt}
             # 人工答复随行（B1）：失败自动重派也带上最近答复——防「答复后偶发
             # 空回复→重派把用户答复丢了」；为空则不带（worker 按无答复处理）。
             if record.human_answer:
                 payload["humanAnswer"] = record.human_answer
-            from .tasks import defer_command, execution_lock
+            from .tasks import defer_command, node_lock
             defer_command(
                 idempotency_key=f"agent_call:{execution.id}:{node_key}:{record.attempt}",
                 task_name="orchestration.agent_invoke",
-                payload=payload, lock=execution_lock(execution.id))
+                payload=payload, lock=node_lock(execution.id, node_key))
+        elif node_type == "tool":
+            payload = {"executionId": execution.id, "nodeKey": node_key, "attempt": record.attempt}
+            from .tasks import defer_command, node_lock
+            defer_command(
+                idempotency_key=f"tool_call:{execution.id}:{node_key}:{record.attempt}",
+                task_name="orchestration.tool_invoke",
+                payload=payload, lock=node_lock(execution.id, node_key))
+        from .execution_status import refresh_execution_status
+        execution = refresh_execution_status(execution, event_id=request.data.get("eventId", ""))
         return Response({"accepted": True, "status": record.status})
 
 
 class DagNodeFinishView(DagNodeRuntimeBase):
     def post(self, request, run_ref, node_key):
-        from .node_runtime import NodeRuntimeRecord
         if not self._auth(request):
             return self._denied()
         execution = self._execution(run_ref)
         if not execution:
             return Response({"error": "run not found"}, status=404)
-        record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_key).first()
-        skipped = (request.data.get("result") or {}).get("status") == "skipped"
-        status = NodeRuntimeRecord.Status.SKIPPED if skipped else NodeRuntimeRecord.Status.SUCCESS
-        if record:
-            record.status = status
-            record.result = request.data.get("result") or {}
-            record.save()
-        if node_key == "human" or skipped:
-            return Response({"accepted": True, "status": status})
-        # 无更多待跑节点时的运行终态由引擎 terminal 事件结算（worker 投递），
-        # 此处仅登记节点事实——与旧系统「节点事件→运行聚合」分工一致。
-        return Response({"accepted": True, "status": status})
+        from .node_lifecycle import finish_node
+        return Response(finish_node(
+            execution=execution, node_key=node_key,
+            attempt=request.data.get("attempt"), result=request.data.get("result") or {}))
 
 
 class DagNodeFailView(DagNodeRuntimeBase):
-    def _comment_failure(self, *, execution, node_key: str, result: dict | None):
-        from .execution_context import comment_failure
-        comment_failure(execution=execution, node_key=node_key, result=result)
-
     def post(self, request, run_ref, node_key):
-        from .node_runtime import NodeRuntimeRecord
-        from . import execution as execution_svc
         if not self._auth(request):
             return self._denied()
         execution = self._execution(run_ref)
         if not execution:
             return Response({"error": "run not found"}, status=404)
-        record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
-        record.status = NodeRuntimeRecord.Status.FAILED
-        # 结果合并不覆盖（11-25 用户盲盒实证）：重试耗尽时传感器上报的
-        # "retries exhausted" 文案不含原因，整份覆盖会把 worker 先前写入的
-        # error_normalized（真因）丢掉——用户只见「运行失败：retries
-        # exhausted」，具体原因要查日志。保留原始归一化 + 人话化终局文案。
-        incoming = request.data.get("result") or {}
-        prior = record.result or {}
-        merged = {**prior, **incoming}
-        if "error_normalized" not in incoming and "error_normalized" in prior:
-            merged["error_normalized"] = prior["error_normalized"]
-        raw_error = str(incoming.get("error") or "")
-        if "retries exhausted" in raw_error:
-            origin = ((prior.get("error_normalized") or {}).get("detail")
-                      or prior.get("error") or "原因未知")
-            merged["error"] = f"已自动重试仍失败：{origin}"
-        record.result = merged
-        record.save()
-        # 失败原因上卡片（C5 一期）：以当前在牌团队助手身份落到动态流，
-        # 终结不再「悄悄失败」。投影非事实源，回写失败不阻断登记。
-        self._comment_failure(execution=execution, node_key=node_key, result=record.result)
-        # 11-23 修正（112102 事故）：节点失败 ≠ 执行终态——引擎（Airflow）
-        # 可能还在重试该节点。执行终态唯一由 DAG run 终局决定（DAG 级回调
-        # 推送 + 对账循环兜底），此前这里直接 on_engine_terminal(failed)
-        # 把重试窗口内的执行钉死为失败，重试成功也翻不回来。
-        return Response({"accepted": True, "status": record.status})
-
+        from .node_lifecycle import fail_node
+        return Response(fail_node(
+            execution=execution, node_key=node_key,
+            attempt=request.data.get("attempt"), result=request.data.get("result") or {},
+            event_id=str(request.data.get("eventId") or ""),
+            engine_token=str(request.data.get("engineToken") or "")))
 
 class ExecutionSupplementsView(BaseAPIView):
     """执行中补料自取接口（C8-B，steering 一期）。
@@ -2307,6 +2477,16 @@ class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
             return Response({"error": "not_found_or_not_owned",
                              "message": "编号不存在或不属于本任务，请从附件清单原样复制 file_id"},
                             status=404)
+        attributes = asset.attributes or {}
+        if attributes.get("agent_generated"):
+            from .execution_context import frozen_definition
+            from .graph_utils import ancestors
+            allowed_nodes = ancestors(frozen_definition(grant.execution), grant.node_key)
+            if (attributes.get("execution_id") != str(grant.execution_id)
+                    or attributes.get("node_key") not in allowed_nodes):
+                return Response({"error": "not_found_or_not_owned",
+                                 "message": "编号不存在或不属于当前节点的上游产物"},
+                                status=404)
 
         try:
             with default_storage.open(asset.asset.name, "rb") as f:

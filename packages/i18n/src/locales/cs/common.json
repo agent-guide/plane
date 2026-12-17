@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Dobré ráno",
   "greeting_afternoon": "Dobré odpoledne",
-  "greeting_evening": "Dobrý večer"
+  "greeting_evening": "Dobrý večer",
+  "common.actions.download": "Download"
 }

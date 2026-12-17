@@ -35,6 +35,12 @@ def _config(workspace_id: str | None = None) -> tuple[str, str, str] | None:
     return conn.base_url, conn.token, conn.tenant_id
 
 
+def internal_router_id(workspace_id: str | None = None) -> str | None:
+    """平台分派器是租户级基础设施，不属于任何项目团队名册。"""
+    cfg = _config(workspace_id)
+    return f"agent:{cfg[2]}:workflow-router" if cfg else None
+
+
 def _deployments(base: str, token: str, tenant: str) -> list | None:
     """管理面 /deployments 列「所有」部署（含无凭证的新实例）——应用令牌可访问
     （12-09 resolve 已实证），与 consumer 目录（只列有凭证）口径不同。"""
@@ -156,6 +162,8 @@ def list_catalog(workspace_id: str | None = None) -> list[dict] | None:
     for d in deployments:
         if str(d.get("lifecycleState", "")).lower() == "active":
             did = d.get("definitionId")
+            if did and did.endswith(":workflow-router"):
+                continue
             if did and did not in active_ids:
                 active_ids.append(did)
     catalog: list[dict] = []

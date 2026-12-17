@@ -98,12 +98,21 @@ def _work_status_block(member) -> str:
     from plane.db.models.issue import Issue
     records = (NodeRuntimeRecord.objects.filter(
         execution__business_status="running", status=NodeRuntimeRecord.Status.RUNNING,
-        execution__current_member=member,
-    ).select_related("execution", "execution__issue").order_by("-updated_at")[:5])
-    if not records:
+        execution__binding__team=member.team,
+    ).select_related("execution", "execution__issue", "execution__binding").order_by("-updated_at")[:20])
+    from .execution_context import frozen_definition
+    owned = []
+    for record in records:
+        node = next((n for n in (frozen_definition(record.execution).get("nodes") or [])
+                     if n.get("key") == record.node_key), {})
+        if node.get("expertId") == member.agent_definition_id:
+            owned.append(record)
+        if len(owned) >= 5:
+            break
+    if not owned:
         return "当前没有进行中的任务。"
     lines = []
-    for r in records:
+    for r in owned:
         issue: Issue = r.execution.issue
         lines.append(f"- 工作卡「{issue.name}」（{issue.id}）的「{r.node_key}」步骤，进行中")
     return "进行中的任务：\n" + "\n".join(lines)

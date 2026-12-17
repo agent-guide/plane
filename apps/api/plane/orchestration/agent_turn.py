@@ -331,7 +331,8 @@ class AgentTurnClient:
                             code = _GATEWAY_TURN_CODE_MAP.get(gateway_code, "agent_error")
                         else:
                             code = str(envelope.get("error_type") or "agent_error")
-                        raise AgentTurnError(code, f"agent turn error: {str(envelope)[:200]}",
+                        message = str(nested.get("message") or envelope.get("message") or "").strip()
+                        raise AgentTurnError(code, f"agent turn error: {message or str(envelope)[:1000]}",
                                              detail=envelope)
                     if event_type == "delta" and isinstance(envelope.get("text"), str):
                         yield {"type": "delta", "text": envelope["text"]}

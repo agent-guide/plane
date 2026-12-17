@@ -33,11 +33,16 @@ _CANVAS_TO_DEFINITION = {
 _UNSAFE_KEY_CHARS = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
-def compile_graph(graph: dict) -> dict:
+def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict:
     """画布 graph 编译为校验过的 definition；非法输入抛 TeamDomainError(400)。"""
     if not isinstance(graph, dict):
         raise TeamDomainError("workflow_graph_invalid", "Workflow graph must be an object")
     nodes = graph.get("nodes") or []
+    if any(n.get("type") == NODE_TYPE_CONDITION for n in nodes):
+        raise TeamDomainError(
+            "workflow_node_type_unknown",
+            "Condition nodes are internal; configure dispatch on outgoing edges",
+        )
     edges = graph.get("edges") or []
     node_ids = {n.get("id") for n in nodes}
     # 悬挂边（指向已删节点）直接丢弃——画布删除可能留尾巴，后端不信任客户端形状
@@ -46,15 +51,90 @@ def compile_graph(graph: dict) -> dict:
     if not nodes:
         raise TeamDomainError("workflow_empty", "A workflow needs at least one node")
 
+    nodes, edges = _expand_dispatch_nodes(nodes, edges, internal_router_id=internal_router_id)
+    _validate_connected(nodes, edges)
     ordered = _topological_order(nodes, edges)
     keys = _node_keys(ordered)
     compiled = [_compile_node(node, keys[node["id"]], order) for order, node in enumerate(ordered)]
     compiled_edges = [
-        {"source": keys[e["source"]], "target": keys[e["target"]], "label": e.get("label")}
+        {k: v for k, v in {
+            "source": keys[e["source"]], "target": keys[e["target"]], "label": e.get("label"),
+            "description": _text(e.get("description")),
+        }.items() if v is not None}
         for e in edges
     ]
     _validate_condition_branches(compiled, compiled_edges)
+    _validate_edge_labels(compiled, compiled_edges)
     return {"nodes": compiled, "edges": compiled_edges}
+
+
+def _validate_connected(nodes: list, edges: list) -> None:
+    """除单节点流程外禁止孤岛；执行顺序只能由显式连线表达。"""
+    if len(nodes) <= 1:
+        return
+    adjacency = {n.get("id"): set() for n in nodes}
+    for edge in edges:
+        source, target = edge.get("source"), edge.get("target")
+        adjacency[source].add(target)
+        adjacency[target].add(source)
+    first = nodes[0].get("id")
+    reached, frontier = set(), [first]
+    while frontier:
+        current = frontier.pop()
+        if current in reached:
+            continue
+        reached.add(current)
+        frontier.extend(adjacency[current] - reached)
+    if len(reached) != len(nodes):
+        names = [str((n.get("data") or {}).get("name") or n.get("id"))
+                 for n in nodes if n.get("id") not in reached]
+        raise TeamDomainError(
+            "workflow_graph_invalid",
+            "Workflow has disconnected nodes: " + ", ".join(names))
+
+
+def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str | None = None) -> tuple[list, list]:
+    """把出边 dispatch 配置降级为现有内部分派节点（单一上游情形）。"""
+    expanded_nodes = [dict(n) for n in nodes]
+    expanded_edges = [dict(e) for e in edges]
+    additions = []
+    for node in nodes:
+        outgoing = [e for e in edges if e.get("source") == node.get("id")]
+        edge_config = next((e.get("dispatch") for e in outgoing if e.get("dispatch") is not None), None)
+        config = edge_config
+        if config is None:
+            continue
+        if edge_config is not None:
+            # 出边是同一组分派的编辑载体；编译仍生成唯一内部动作。
+            if any(e.get("dispatch") != edge_config for e in outgoing):
+                raise TeamDomainError("workflow_graph_invalid", "Outgoing dispatch settings must match")
+        if not isinstance(config, dict):
+            raise TeamDomainError("workflow_graph_invalid", "dispatch must be an object")
+        mode = str(config.get("mode") or "single")
+        if mode not in ("single", "multiple"):
+            raise TeamDomainError("workflow_graph_invalid", "dispatch.mode must be single or multiple")
+        if not outgoing:
+            raise TeamDomainError("workflow_graph_invalid", "dispatch requires outgoing edges")
+        source_id = node["id"]
+        dispatch_id = f"dispatch_{source_id}"
+        additions.append({
+            "id": dispatch_id,
+            "type": NODE_TYPE_CONDITION,
+            "position": node.get("position"),
+            "data": {
+                "name": "选择处理方式",
+                "prompt": config.get("prompt"),
+                "expertId": config.get("expertId") or internal_router_id,
+                "internalRouter": not bool(config.get("expertId")),
+                "selectionMode": mode,
+            },
+        })
+        for edge in expanded_edges:
+            if edge.get("source") == source_id:
+                edge["source"] = dispatch_id
+        expanded_edges.append({"source": source_id, "target": dispatch_id})
+    expanded_nodes.extend(additions)
+    return expanded_nodes, expanded_edges
 
 
 def _topological_order(nodes: list, edges: list) -> list:
@@ -112,6 +192,15 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             # 分支来自带 label 的出边，随整图拓扑校验
             compiled["expertId"] = _text(data.get("expertId"))
             compiled["prompt"] = _text(data.get("prompt"))
+            if node_type == "condition":
+                selection_mode = str(data.get("selectionMode") or "single").strip()
+                if selection_mode not in ("single", "multiple"):
+                    raise ValueError("selectionMode must be single or multiple")
+                if data.get("internalRouter"):
+                    compiled["internalRouter"] = True
+                # single 是缺省且不进入规范形，保持既有定义哈希稳定
+                if selection_mode == "multiple":
+                    compiled["selectionMode"] = "multiple"
             # 连接绑定（连接管理设计 §6）：仅连接名进 definition，凭据永不入
             conn_map = data.get("connections")
             if isinstance(conn_map, dict) and conn_map:
@@ -123,7 +212,7 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             compiled["connection"] = _text(data.get("connection"))
             compiled["params"] = data.get("params") or None
         else:  # human_approval
-            compiled["approverUserId"] = _text(data.get("approverUserId"))
+            compiled["approverUserIds"] = _approver_user_ids(data)
             compiled["escalationUserId"] = _text(data.get("escalationUserId"))
             compiled["prompt"] = _text(data.get("prompt"))
             compiled["options"] = _options(data.get("options"))
@@ -161,11 +250,35 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
             raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has an unlabelled branch")
         if len({str(label).strip() for label in labels}) != len(labels):
             raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has duplicate branch labels")
+    for node in nodes:
+        if node["type"] == NODE_TYPE_CONDITION and not node.get("expertId") and not node.get("internalRouter"):
+            raise TeamDomainError("workflow_node_invalid", f"Condition node '{node['key']}' requires an agent")
+
+
+def _validate_edge_labels(nodes: list, edges: list) -> None:
+    condition_keys = {n["key"] for n in nodes if n["type"] == NODE_TYPE_CONDITION}
+    for edge in edges:
+        if edge["source"] not in condition_keys and str(edge.get("label") or "").strip():
+            raise TeamDomainError(
+                "workflow_graph_invalid",
+                f"Only condition nodes may label outgoing edges: '{edge['source']}'")
 
 
 def _text(value) -> str | None:
     text = str(value).strip() if value is not None else ""
     return text or None
+
+
+def _approver_user_ids(data: dict) -> list[str] | None:
+    """候选人规范形：去空、去重、保序；空列表与不设置都不入定义。"""
+    raw = data.get("approverUserIds")
+    if raw is None:
+        legacy = _text(data.get("approverUserId"))
+        raw = [legacy] if legacy else []
+    if not isinstance(raw, list):
+        raise ValueError("approverUserIds must be an array")
+    values = list(dict.fromkeys(filter(None, (_text(v) for v in raw))))
+    return values or None
 
 
 def _options(value) -> list[dict] | None:

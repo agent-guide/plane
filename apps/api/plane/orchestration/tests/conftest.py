@@ -41,7 +41,7 @@ def _stub_command_defer(request, monkeypatch):
         yield
         return
 
-    def fake_defer(*, idempotency_key, task_name, payload, lock=None):
+    def fake_defer(*, idempotency_key, task_name, payload, lock=None, schedule_in=None):
         if idempotency_key in DEFERRED:  # 永久幂等（等价旧唯一键 get_or_create）
             return False
         DEFERRED[idempotency_key] = (task_name, payload, lock)

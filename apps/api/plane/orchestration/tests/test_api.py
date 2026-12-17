@@ -154,8 +154,8 @@ class OrchestrationAPITest(TestCase):
             status=ProjectTeamBinding.Status.ACTIVE)
         issue = Issue.objects.create(project=self.project, name="详情工作项", created_by=self.owner)
         execution = WorkItemExecution.objects.get(issue=issue)  # 建卡自动启动
-        execution.business_status, execution.current_member = "running", member
-        execution.save(update_fields=["business_status", "current_member", "updated_at"])
+        execution.business_status = "running"
+        execution.save(update_fields=["business_status", "updated_at"])
 
         # 详情：viewer 标志（owner=管理员）
         r = self.client.get(f"/api/workspaces/aws-orch/agent-teams/{team.id}/")
@@ -178,7 +178,7 @@ class OrchestrationAPITest(TestCase):
         task = r.json()[0]
         self.assertEqual(task["taskName"], "详情工作项")
         self.assertEqual(task["controlStatus"], "running")
-        self.assertEqual(task["activeMemberName"], self.human.display_name)
+        self.assertEqual(task["activeMemberNames"], [])
 
         # 终态后不出现
         execution.business_status = "completed"
@@ -256,9 +256,11 @@ class OrchestrationAPITest(TestCase):
             status=ProjectTeamBinding.Status.ACTIVE)
         issue = Issue.objects.create(project=self.project, name="徽章工作项", created_by=self.owner)
         execution = WorkItemExecution.objects.get(issue=issue)  # 建卡自动启动
-        execution.business_status, execution.current_member = "running", member
-        execution.save(update_fields=["business_status", "current_member", "updated_at"])
-        BusinessApproval.objects.create(execution=execution, node_ref="n1:1", assignee=self.human, options=["ok"])
+        execution.business_status = "running"
+        execution.save(update_fields=["business_status", "updated_at"])
+        approval = BusinessApproval.objects.create(execution=execution, node_ref="n1:1", options=["ok"])
+        from plane.orchestration.models import BusinessApprovalCandidate
+        BusinessApprovalCandidate.objects.create(approval=approval, user=self.human)
 
         r = self.client.get(f"/api/workspaces/aws-orch/projects/{self.project.id}/team-panel/")
         self.assertEqual(r.status_code, 200)
@@ -301,6 +303,10 @@ class OrchestrationAPITest(TestCase):
 
         human_client = Client()
         WorkspaceMember.objects.get_or_create(workspace=self.ws, member=self.human, defaults={"role": 15})
+        from plane.db.models.project import ProjectMember
+        ProjectMember.objects.get_or_create(
+            workspace=self.ws, project=self.project, member=self.human,
+            defaults={"role": 15, "is_active": True})
         human_client.force_login(self.human)
         r = human_client.get(
             f"/api/workspaces/aws-orch/projects/{self.project.id}/work-items/{issue.id}/runtime/")
@@ -308,7 +314,7 @@ class OrchestrationAPITest(TestCase):
         body = r.json()
         self.assertEqual(body["businessStatus"], "waiting_human")
         self.assertEqual(body["teamName"], "面板团队")
-        self.assertIsNotNone(body["pendingApproval"])  # 人工成员视角有待办
+        self.assertEqual(len(body["pendingApprovals"]), 1)  # 人工成员视角有待办
         self.assertTrue(any(e["kind"] == "approval" for seg in body["executions"] for e in seg["timeline"]))
 
         # 取消：终态 + outbox engine.cancel
@@ -425,7 +431,7 @@ class OrchestrationAPITest(TestCase):
         execution = WorkItemExecution.objects.get(issue=issue)  # 建卡自动启动
         on_engine_started(execution_id=execution.id, event_id="e0", engine_run_ref="r")
         on_human_handoff(execution_id=execution.id, event_id="e1", member=member)
-        # handoff 即自动建待审批（assignee=人工成员的 Plane 用户）
+        # handoff 即自动建待审批（候选人=人工成员的 Plane 用户）
         approval = BusinessApproval.objects.get(execution=execution, result=BusinessApproval.Result.PENDING)
 
         human_client = Client()
@@ -465,8 +471,8 @@ class OrchestrationAPITest(TestCase):
         services.bind_project(project=self.project, team=team, user_id=self.owner.id, is_admin=True, workflow_version=v)
         issue = Issue.objects.create(project=self.project, name="收窄工作项", created_by=self.owner)
         execution = WorkItemExecution.objects.get(issue=issue)
-        # 手造未指定审批人的待审批（走 _ensure_pending_approval 之外的无 assignee 路径）
-        BusinessApproval.objects.create(execution=execution, node_ref="confirm:1", assignee=None,
+        # 手造未指定审批人的待审批（无候选人 → 团队 human 可答）
+        BusinessApproval.objects.create(execution=execution, node_ref="confirm:1",
                                         question="未指定审批人", result=BusinessApproval.Result.PENDING)
 
         # 团队外第三人：workspace 成员但不在团队 → 不可见不可答

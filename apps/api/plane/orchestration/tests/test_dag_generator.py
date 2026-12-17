@@ -54,6 +54,31 @@ class RenderEquivalenceTests(SimpleTestCase):
         self.assertIn("dag_id='wf_01430b427_v1'", out)  # 取 id 末 9 位
         self.assertIn('tags=["workflow_version", \'22e8460a', out)
         self.assertIn('max_active_runs=16', out)
+        self.assertIn('"engineToken"', out)
+        self.assertIn("context['ti'].start_date", out)
+        self.assertIn("_INTERNAL_HTTP.trust_env = False", out)
+        self.assertIn('node["type"] in ("ai", "condition", "tool")', out)
+        self.assertIn("response = _INTERNAL_HTTP.request(", out)
+
+    def test_republish_published_definitions_dry_run_then_atomic_write(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from plane.orchestration.dag_publication import republish_published_definitions
+        version = SimpleNamespace(
+            workflow_id="wfv_" + "r" * 30, version=3, content_hash="h" * 64,
+            definition=SINGLE_AI)
+        queryset = version
+        with tempfile.TemporaryDirectory() as root, patch(
+                "plane.orchestration.models.WorkflowVersion.objects.filter") as manager:
+            manager.return_value.select_related.return_value.order_by.return_value = [queryset]
+            self.assertEqual(republish_published_definitions(Path(root), dry_run=True), 1)
+            self.assertEqual(list(Path(root).glob("*.py")), [])
+            self.assertEqual(republish_published_definitions(Path(root)), 1)
+            files = list(Path(root).glob("*.py"))
+            self.assertEqual(len(files), 1)
+            self.assertIn('"engineToken"', files[0].read_text())
 
     def test_human_node_uses_sensor_not_execution_timeout(self):
         out = render_dag(

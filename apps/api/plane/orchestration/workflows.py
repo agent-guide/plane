@@ -53,7 +53,8 @@ def save_draft_version(*, workflow: WorkflowDefinition, user_id) -> WorkflowVers
     from .graph_compiler import compile_graph
     if not workflow.draft:
         raise TeamDomainError("workflow_draft_empty", "Workflow draft is empty")
-    definition = compile_graph(workflow.draft)
+    from .agent_directory import internal_router_id
+    definition = compile_graph(workflow.draft, internal_router_id=internal_router_id(str(workflow.project.workspace_id)))
     digest = _digest(definition)
     latest = workflow.versions.order_by("-version").first()
     # 同内容草稿重复保存 → 复用既有 draft 版本（幂等），不堆叠空版本
@@ -82,7 +83,9 @@ def start_publish(*, workflow: WorkflowDefinition, user_id,
     # 现状 worker 对空 expertId 直接报 no agent reference，发布期拦截属修复校验洞
     for node in ((draft_version.definition or {}).get("nodes") or []):
         if node.get("type") in ("ai", "condition") and not (node.get("expertId") or "").strip():
-            raise TeamDomainError("workflow_agent_required", f"Node '{node.get('name') or node.get('key')}' requires an assigned team agent")
+            message = ("Platform routing is not configured" if node.get("internalRouter")
+                       else f"Node '{node.get('name') or node.get('key')}' requires an assigned team agent")
+            raise TeamDomainError("workflow_agent_required", message)
     if capability_validator is not None:
         try:
             capability_validator(draft_version.definition)

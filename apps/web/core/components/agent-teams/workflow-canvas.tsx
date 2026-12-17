@@ -8,7 +8,7 @@
 // Node types (§5): agent (autonomous LLM work), tool (deterministic MCP call,
 // connection-resolved credentials), human_confirm (pauses the run for a person).
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import {
   Background,
@@ -33,7 +33,12 @@ import {
 // oxlint-disable-next-line import/no-unassigned-import
 import "@xyflow/react/dist/style.css";
 import type { WorkflowGraph, WorkflowGraphNode } from "@/services/agent-teams/workflow.service";
+import type { DispatchPreviewResult } from "@/services/agent-teams/orchestration.service";
+
 import { FormSelect } from "./form-select";
+import { MemberMultiSelect } from "./member-multi-select";
+import { AgentAssignmentFields } from "./agent-assignment-fields";
+import { DispatchConfig, type DispatchValue } from "./dispatch-config";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 // 控件统一（规范定案）：主表单文本框迁 propel Input（2xl=输入件 40px 档 +
@@ -44,7 +49,7 @@ import { MousePointerClick, Plus } from "lucide-react";
 const FIELD_LABEL_CLASS = "block text-12 font-normal text-secondary";
 const FIELD_HINT_CLASS = "block text-11 font-normal leading-relaxed text-tertiary";
 
-export const NODE_TYPES = ["agent", "tool", "human_confirm", "condition"] as const;
+export const NODE_TYPES = ["agent", "tool", "human_confirm"] as const;
 export type GraphNodeType = (typeof NODE_TYPES)[number];
 
 // Options are label-first (industry pattern): the user writes display text and at
@@ -60,10 +65,9 @@ type NodeData = {
   connection?: string;
   params?: string; // edited as JSON text, serialized on save
   message?: string;
-  approverUserId?: string; // human_confirm: the Tenant user who answers the confirmation
+  approverUserIds?: string[]; // human_confirm: any one candidate may answer
   freeText?: boolean; // human_confirm: free-text answer instead of approve/reject
   options?: NodeOption[]; // human_confirm: design-time choices (approve/reject default)
-  branches?: { label: string; target: string }[]; // condition: derived from out-edges
   [key: string]: unknown;
 };
 export type FlowNode = Node<NodeData, GraphNodeType>;
@@ -75,7 +79,6 @@ const NODE_TYPE_LABEL_KEYS: Record<string, string> = {
   agent: "agent_teams_node_type_agent",
   tool: "agent_teams_node_type_tool",
   human_confirm: "agent_teams_node_type_human_confirm",
-  condition: "agent_teams_node_type_condition",
 };
 
 const nodeTypeLabel = (t: ReturnType<typeof useTranslation>["t"], type: string) =>
@@ -84,9 +87,6 @@ const nodeTypeLabel = (t: ReturnType<typeof useTranslation>["t"], type: string) 
 function nodeSummary(data: NodeData, boundMemberLabel: string): string {
   if (data.expertId) return data.prompt || boundMemberLabel;
   if (data.tool_name) return data.tool_name;
-  if (Array.isArray(data.branches) && data.branches.length > 0) {
-    return data.branches.map((b) => b.label || b.target).join(" / ");
-  }
   if (data.message) return data.message;
   return data.prompt || "";
 }
@@ -147,17 +147,17 @@ function branchSummary(nodeId: string, edges: Edge[], nodes: FlowNode[], placeho
 
 // Type-coded accent (n8n/Dify pattern): one quiet color dot per node class so
 // a populated canvas reads by shape of color before any label. Canvas-local
-// coding — agent ink, tool neutral, confirm amber (needs a human), condition
-// green (routes onward).
+// coding — agent ink, tool neutral, confirm amber (needs a human).
 const TYPE_ACCENTS: Record<string, string> = {
   agent: "#6366f1",
   tool: "#64748b",
   human_confirm: "#f59e0b",
-  condition: "#22c55e",
 };
 
 export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>) {
   const { t } = useTranslation();
+  const edges = useEdges();
+  const routed = edges.some((e) => e.source === id && e.data?.dispatch);
   const accent = TYPE_ACCENTS[type] ?? "#64748b";
   const label = nodeTypeLabel(t, type);
   return (
@@ -189,7 +189,7 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
       <p className="mt-1.5 line-clamp-2 text-12 leading-relaxed text-secondary">
         {nodeSummary(data, t("agent_teams_canvas_bound_member")) || "—"}
       </p>
-      {type === "condition" ? <ConditionBranchLine nodeId={id} /> : null}
+      {routed ? <ConditionBranchLine nodeId={id} /> : null}
       <Handle
         type="source"
         position={Position.Bottom}
@@ -203,7 +203,6 @@ const nodeTypes = {
   agent: GraphNodeCard,
   tool: GraphNodeCard,
   human_confirm: GraphNodeCard,
-  condition: GraphNodeCard,
 };
 
 export function graphToFlow(graph: WorkflowGraph | null | undefined): {
@@ -211,20 +210,31 @@ export function graphToFlow(graph: WorkflowGraph | null | undefined): {
   edges: Edge[];
 } {
   return {
-    nodes: (graph?.nodes ?? []).map((n) => ({
-      id: n.id,
-      type: (NODE_TYPES as readonly string[]).includes(n.type) ? (n.type as GraphNodeType) : "agent",
-      position: n.position ?? { x: 0, y: 0 },
-      data: {
-        ...n.data,
-        params: n.data.params ? JSON.stringify(n.data.params, null, 2) : "",
-        options: normalizeOptions(n.data.options),
-      },
-    })),
+    nodes: (graph?.nodes ?? []).map((n) => {
+      if (!(NODE_TYPES as readonly string[]).includes(n.type)) {
+        throw new Error(`Unsupported workflow node type: ${n.type}`);
+      }
+      return {
+        id: n.id,
+        type: n.type,
+        position: n.position ?? { x: 0, y: 0 },
+        data: {
+          ...n.data,
+          params: n.data.params ? JSON.stringify(n.data.params, null, 2) : "",
+          options: normalizeOptions(n.data.options),
+          approverUserIds: Array.isArray(n.data.approverUserIds)
+            ? n.data.approverUserIds.map(String)
+            : typeof n.data.approverUserId === "string" && n.data.approverUserId
+              ? [n.data.approverUserId]
+              : [],
+        },
+      };
+    }),
     edges: (graph?.edges ?? []).map((e) => ({
       id: e.id ?? `${e.source}-${e.target}`,
       source: e.source,
       target: e.target,
+      data: { description: e.description, dispatch: e.dispatch },
       // Branch label rides on the edge (n8n/Dify pattern).
       label: e.label || undefined,
       labelStyle: { fill: "#d97706", fontSize: 10, fontWeight: 600 },
@@ -237,7 +247,7 @@ export function graphToFlow(graph: WorkflowGraph | null | undefined): {
   };
 }
 
-function flowToGraphNodes(nodes: FlowNode[], edges: Edge[], branchPlaceholder: string): WorkflowGraphNode[] {
+function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
   return nodes.map((n) => {
     const data: Record<string, unknown> = { name: (n.data.name || "").trim() };
     if (n.type === "agent") {
@@ -256,19 +266,9 @@ function flowToGraphNodes(nodes: FlowNode[], edges: Edge[], branchPlaceholder: s
         }
       }
     }
-    if (n.type === "condition") {
-      const outEdges = edges.filter((e) => e.source === n.id);
-      data.branches = outEdges.map((e) => ({
-        label:
-          ((e as Edge & { label?: string }).label || "").trim() ||
-          branchPlaceholder.replace("{index}", String(outEdges.indexOf(e) + 1)),
-        target: e.target,
-      }));
-    }
     if (n.type === "human_confirm") {
       data.message = (n.data.message || "").trim();
-      // The backend rejects an approval node without an active Tenant approver.
-      if ((n.data.approverUserId || "").trim()) data.approverUserId = (n.data.approverUserId || "").trim();
+      data.approverUserIds = Array.from(new Set((n.data.approverUserIds ?? []).filter(Boolean)));
       if (n.data.freeText === true) data.freeText = true;
       const options = normalizeOptions(n.data.options);
       if (options.length > 0) {
@@ -298,9 +298,7 @@ function nodeFieldMissing(node: FlowNode): boolean {
   // 现状员工留空执行必炸（worker no agent reference），收紧即修复。
   if (node.type === "agent") return !(node.data.expertId || "").trim();
   if (node.type === "tool") return !(node.data.tool_name || "").trim();
-  if (node.type === "human_confirm")
-    return !(node.data.message || "").trim() || !(node.data.approverUserId || "").trim();
-  // condition needs a name only — branches come from drawn out-edges.
+  if (node.type === "human_confirm") return !(node.data.message || "").trim();
   return false;
 }
 
@@ -357,6 +355,7 @@ export function WorkflowCanvasEditor({
   connections = [],
   employees = [],
   users = [],
+  onPreviewDispatch,
   headerLeft,
   headerRight,
 }: {
@@ -367,6 +366,7 @@ export function WorkflowCanvasEditor({
   employees?: EmployeeEntry[];
   users?: UserEntry[];
   /** 单行头部左区（返回/标题等）；缺省渲染添加节点菜单。 */
+  onPreviewDispatch?: (nodeId: string, sample: string) => Promise<DispatchPreviewResult>;
   headerLeft?: React.ReactNode;
   /** 单行头部右区（发布/设置等），渲染在保存按钮左侧。 */
   headerRight?: React.ReactNode;
@@ -379,13 +379,66 @@ export function WorkflowCanvasEditor({
     agent: t("agent_teams_canvas_add_agent"),
     tool: t("agent_teams_canvas_add_tool"),
     human_confirm: t("agent_teams_canvas_add_confirm"),
-    condition: t("agent_teams_canvas_add_condition"),
   };
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [routingSamples, setRoutingSamples] = useState<Record<string, string>>({});
+  const [dispatchPreviews, setDispatchPreviews] = useState<Record<string, DispatchPreviewResult>>({});
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  useEffect(() => setDispatchPreviews({}), [nodes, edges]);
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId]);
+  const selectedEdges = useMemo(() => edges.filter((e) => e.source === selectedId), [edges, selectedId]);
+  const selectedDispatch = selectedEdges[0]?.data?.dispatch as DispatchValue | undefined;
+  const updateSelectedDispatch = (dispatch?: DispatchValue) => {
+    if (!selectedId) return;
+    setEdges((current) =>
+      current.map((edge) =>
+        edge.source === selectedId
+          ? {
+              ...edge,
+              label: dispatch ? edge.label : undefined,
+              data: { ...edge.data, dispatch, description: dispatch ? edge.data?.description : undefined },
+            }
+          : edge
+      )
+    );
+  };
+  const [branchTargetToAdd, setBranchTargetToAdd] = useState("");
+  const addSelectedBranch = () => {
+    if (!selectedId || !branchTargetToAdd || !selectedDispatch) return;
+    const edge: Edge = {
+      id: `${selectedId}-${branchTargetToAdd}-${Date.now().toString(36)}`,
+      source: selectedId,
+      target: branchTargetToAdd,
+      data: { dispatch: selectedDispatch },
+      labelStyle: { fill: "#d97706", fontSize: 10, fontWeight: 600 },
+      labelBgStyle: { fill: "#fffbeb", stroke: "#fde68a", strokeWidth: 1 },
+      labelBgPadding: [5, 2],
+      labelBgBorderRadius: 5,
+      markerEnd: { type: MarkerType.Arrow, color: "#94a3b8", width: 14, height: 14 },
+      style: { stroke: "#cbd5e1", strokeWidth: 1.5 },
+    };
+    setEdges((current) => [...current, edge]);
+    setBranchTargetToAdd("");
+  };
+  const removeSelectedBranch = (edgeId: string) => setEdges((current) => current.filter((edge) => edge.id !== edgeId));
+  const moveSelectedBranch = (edgeId: string, direction: -1 | 1) => {
+    if (!selectedId) return;
+    setEdges((current) => {
+      const indices = current
+        .map((edge, index) => (edge.source === selectedId ? index : -1))
+        .filter((index) => index >= 0);
+      const position = indices.findIndex((index) => current[index].id === edgeId);
+      const swapPosition = position + direction;
+      if (position < 0 || swapPosition < 0 || swapPosition >= indices.length) return current;
+      const next = [...current];
+      [next[indices[position]], next[indices[swapPosition]]] = [next[indices[swapPosition]], next[indices[position]]];
+      return next;
+    });
+  };
 
   // AI 节点的连接选择数据（设计 §5.2）：数字员工自带工具能力，按连接类型分组提供选择
   const agentConnections = useMemo(() => {
@@ -399,7 +452,7 @@ export function WorkflowCanvasEditor({
   }, [selectedNode, connections]);
 
   const onConnect = useCallback(
-    (connection: Connection) =>
+    (connection: Connection) => {
       setEdges((eds) =>
         addEdge(
           {
@@ -413,7 +466,8 @@ export function WorkflowCanvasEditor({
           },
           eds
         )
-      ),
+      );
+    },
     [setEdges]
   );
 
@@ -435,9 +489,7 @@ export function WorkflowCanvasEditor({
               ? { name: "", tool_name: toolCatalog[0]?.tool_name ?? "", connection: "", params: "" }
               : type === "human_confirm"
                 ? { name: "", message: "", options: [] }
-                : type === "condition"
-                  ? { name: "", branches: [] }
-                  : { name: "", prompt: "" },
+                : { name: "", prompt: "" },
         },
       ]);
       setSelectedId(id);
@@ -466,7 +518,16 @@ export function WorkflowCanvasEditor({
       setError(t("agent_teams_canvas_empty_field_error"));
       return;
     }
-    const graphNodes = flowToGraphNodes(nodes, edges, t("agent_teams_canvas_branch_placeholder"));
+    const routedSources = new Set(edges.filter((e) => e.data?.dispatch).map((e) => e.source));
+    const invalidBranch = Array.from(routedSources).some((source) => {
+      const names = edges.filter((e) => e.source === source).map((e) => String(e.label ?? "").trim());
+      return names.length < 2 || names.some((name) => !name) || new Set(names).size !== names.length;
+    });
+    if (invalidBranch) {
+      setError(t("agent_teams_canvas_branch_validation"));
+      return;
+    }
+    const graphNodes = flowToGraphNodes(nodes);
     const nodeIds = new Set(graphNodes.map((n) => n.id));
     const graph: WorkflowGraph = {
       version: 1,
@@ -477,7 +538,9 @@ export function WorkflowCanvasEditor({
           id: e.id,
           source: e.source,
           target: e.target,
-          label: ((e as Edge & { label?: string }).label || "").trim() || undefined,
+          description: typeof e.data?.description === "string" ? e.data.description.trim() || undefined : undefined,
+          dispatch: e.data?.dispatch as DispatchValue | undefined,
+          label: String(e.label ?? "").trim() || undefined,
         })),
     };
     if (hasGraphCycle(graph.nodes, graph.edges)) {
@@ -515,7 +578,7 @@ export function WorkflowCanvasEditor({
           placement="bottom-start"
           closeOnSelect
         >
-          {(["agent", "tool", "human_confirm", "condition"] as const).map((type) => (
+          {(["agent", "tool", "human_confirm"] as const).map((type) => (
             <CustomMenu.MenuItem key={type} onClick={() => addNode(type)} className="flex items-center gap-2.5">
               <span
                 className="size-[7px] shrink-0 rounded-full"
@@ -602,73 +665,7 @@ export function WorkflowCanvasEditor({
               </div>
               {selectedNode.type === "agent" ? (
                 <>
-                  <div className="grid gap-1.5">
-                    <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_field_employee")}</span>
-                    {employees.length > 0 ? (
-                      <span className="block">
-                        <FormSelect
-                          value={selectedNode.data.expertId ?? ""}
-                          placeholder={t("agent_teams_canvas_generic_agent")}
-                          options={employees.map((emp) => ({
-                            id: emp.id,
-                            name: emp.categoryName ? `${emp.name} (${emp.categoryName})` : emp.name,
-                          }))}
-                          onChange={(v) => patchSelected({ expertId: v })}
-                        />
-                      </span>
-                    ) : (
-                      <>
-                        <div className="[&_input]:text-body-sm-regular">
-                          <InputGroup size="2xl">
-                            <PropelInput
-                              size="2xl"
-                              value={selectedNode.data.expertId ?? ""}
-                              onChange={(e) => patchSelected({ expertId: e.target.value })}
-                              placeholder="expert_…"
-                            />
-                          </InputGroup>
-                        </div>
-                        {t("agent_teams_canvas_field_employee_empty_hint") ? (
-                          <span className={FIELD_HINT_CLASS}>
-                            · {t("agent_teams_canvas_field_employee_empty_hint")}
-                          </span>
-                        ) : null}
-                      </>
-                    )}
-                    {(() => {
-                      const picked = (selectedNode.data.expertId ?? "").trim();
-                      const bound = employees.find((emp) => emp.id === picked);
-                      if (bound)
-                        return (
-                          <span className={FIELD_HINT_CLASS}>
-                            · {t("agent_teams_canvas_employee_persona_injected")}
-                          </span>
-                        );
-                      // 越界警示：已选值不在团队名册（挂载时后端会拦，提前在画布可见）
-                      if (picked && employees.length > 0 && t("agent_teams_canvas_employee_out_of_roster"))
-                        return (
-                          <span className="text-11 text-danger-primary">
-                            · {t("agent_teams_canvas_employee_out_of_roster")}
-                          </span>
-                        );
-                      return null;
-                    })()}
-                    {t("agent_teams_canvas_member_source_hint") ? (
-                      <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_member_source_hint")}</span>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-1.5">
-                    <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_field_prompt")}</span>
-                    <TextArea
-                      mode="primary"
-                      textAreaSize="sm"
-                      className="font-normal min-h-28 w-full resize-y text-13"
-                      value={selectedNode.data.prompt ?? ""}
-                      onChange={(e) => patchSelected({ prompt: e.target.value })}
-                      placeholder={t("agent_teams_canvas_field_prompt_placeholder")}
-                    />
-                    <span className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_prompt_hint")}</span>
-                  </div>
+                  <AgentAssignmentFields data={selectedNode.data} employees={employees} onChange={patchSelected} />
                   {/* 连接（条件区，设计 §5.2）：所选员工携带工具时为每类工具选连接 */}
                   {agentConnections.length > 0 ? (
                     <div className="flex flex-col gap-2 rounded-md border border-subtle px-2.5 py-2">
@@ -774,38 +771,227 @@ export function WorkflowCanvasEditor({
                   </div>
                 </>
               ) : null}
-              {selectedNode.type === "condition" ? (
-                <div className="mt-4">
-                  <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_field_branches")}</p>
-                  <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_branches_hint")}</p>
-                  <div className="mt-2 space-y-2">
-                    {edges
-                      .filter((e) => e.source === selectedNode.id)
-                      .map((edge) => {
-                        const target = nodes.find((n) => n.id === edge.target);
-                        return (
-                          <div key={edge.id} className="flex items-center gap-2">
-                            <Input
-                              mode="primary"
-                              placeholder={t("agent_teams_canvas_branch_label_auto", {
-                                index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
-                              })}
-                              onChange={(e) =>
-                                setEdges((current) =>
-                                  current.map((x) => (x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x))
-                                )
-                              }
-                              className="w-full"
-                              inputSize="xs"
+              <DispatchConfig value={selectedDispatch} employees={employees} onChange={updateSelectedDispatch} />
+              {selectedDispatch ? (
+                <div className="mt-4 grid gap-4">
+                  <div>
+                    <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_field_branches")}</p>
+                    <p className={FIELD_HINT_CLASS}>
+                      {t(
+                        selectedDispatch
+                          ? "agent_teams_canvas_dispatch_branches_hint"
+                          : "agent_teams_canvas_field_branches_hint"
+                      )}
+                    </p>
+                    <div className="mt-2 space-y-2">
+                      {edges
+                        .filter((e) => e.source === selectedNode.id)
+                        .map((edge, branchIndex) => {
+                          const target = nodes.find((n) => n.id === edge.target);
+                          return (
+                            <div key={edge.id} className="grid gap-2 rounded-md border border-subtle p-2.5">
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  mode="primary"
+                                  aria-label={t("agent_teams_canvas_branch_name_required")}
+                                  placeholder={
+                                    selectedDispatch
+                                      ? t("agent_teams_canvas_branch_name_required")
+                                      : t("agent_teams_canvas_branch_label_auto", {
+                                          index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
+                                        })
+                                  }
+                                  value={String(edge.label ?? "")}
+                                  onChange={(e) =>
+                                    setEdges((current) =>
+                                      current.map((x) =>
+                                        x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x
+                                      )
+                                    )
+                                  }
+                                  className="w-full"
+                                  inputSize="xs"
+                                />
+                                <span className="shrink-0 truncate text-12 text-tertiary">
+                                  → {target?.data.name || target?.id.slice(0, 8) || "?"}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    className="px-1 text-12"
+                                    disabled={branchIndex === 0}
+                                    aria-label={t("agent_teams_canvas_branch_move_up")}
+                                    onClick={() => moveSelectedBranch(edge.id, -1)}
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="px-1 text-12"
+                                    disabled={branchIndex === selectedEdges.length - 1}
+                                    aria-label={t("agent_teams_canvas_branch_move_down")}
+                                    onClick={() => moveSelectedBranch(edge.id, 1)}
+                                  >
+                                    ↓
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="px-1 text-12 text-danger-primary"
+                                    aria-label={t("agent_teams_canvas_branch_delete")}
+                                    onClick={() => removeSelectedBranch(edge.id)}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              </div>
+                              {selectedDispatch ? (
+                                <TextArea
+                                  mode="primary"
+                                  textAreaSize="sm"
+                                  aria-label={t("agent_teams_canvas_branch_description")}
+                                  placeholder={t("agent_teams_canvas_branch_description")}
+                                  className="font-normal min-h-16 w-full resize-y text-12"
+                                  value={String(edge.data?.description ?? "")}
+                                  onChange={(e) =>
+                                    setEdges((current) =>
+                                      current.map((x) =>
+                                        x.id === edge.id
+                                          ? {
+                                              ...x,
+                                              data: { ...x.data, description: e.target.value },
+                                            }
+                                          : x
+                                      )
+                                    )
+                                  }
+                                />
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      {edges.filter((e) => e.source === selectedNode.id).length === 0 ? (
+                        <p className="text-12 text-tertiary">{t("agent_teams_canvas_no_branches")}</p>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <FormSelect
+                        value={branchTargetToAdd}
+                        placeholder={t("agent_teams_canvas_branch_add_target")}
+                        options={nodes
+                          .filter(
+                            (node) =>
+                              node.id !== selectedNode.id && !selectedEdges.some((edge) => edge.target === node.id)
+                          )
+                          .map((node) => ({ id: node.id, name: node.data.name || node.id }))}
+                        onChange={setBranchTargetToAdd}
+                      />
+                      <Button
+                        stretch="auto"
+                        variant="secondary"
+                        size="sm"
+                        disabled={!branchTargetToAdd}
+                        label={t("agent_teams_canvas_branch_add")}
+                        onClick={addSelectedBranch}
+                      />
+                    </div>
+                    {selectedDispatch ? (
+                      <section
+                        className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
+                        aria-label={t("agent_teams_canvas_dispatch_preview")}
+                      >
+                        <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_dispatch_preview")}</p>
+                        <p className="text-12 text-primary">
+                          {t(
+                            selectedDispatch.mode === "multiple"
+                              ? "agent_teams_canvas_selection_multiple"
+                              : "agent_teams_canvas_selection_single"
+                          )}
+                        </p>
+                        {selectedDispatch.prompt?.trim() ? (
+                          <p className="text-12 text-secondary">{selectedDispatch.prompt.trim()}</p>
+                        ) : null}
+                        <p className="text-12 text-secondary">{t("agent_teams_canvas_dispatch_inputs")}</p>
+                        <TextArea
+                          mode="primary"
+                          textAreaSize="sm"
+                          className="font-normal min-h-16 w-full resize-y text-12"
+                          value={routingSamples[selectedNode.id] ?? ""}
+                          onChange={(event) =>
+                            setRoutingSamples((current) => ({
+                              ...current,
+                              [selectedNode.id]: event.target.value,
+                            }))
+                          }
+                          placeholder={t("agent_teams_canvas_dispatch_sample")}
+                          aria-label={t("agent_teams_canvas_dispatch_sample")}
+                        />
+                        {(routingSamples[selectedNode.id] ?? "").trim() ? (
+                          <p className="rounded bg-layer-2 p-2 text-12 whitespace-pre-wrap text-secondary">
+                            {(routingSamples[selectedNode.id] ?? "").trim()}
+                          </p>
+                        ) : null}
+                        {onPreviewDispatch ? (
+                          <div className="grid gap-2">
+                            <Button
+                              stretch="auto"
+                              variant="secondary"
+                              size="sm"
+                              loading={previewLoading}
+                              label={t("agent_teams_canvas_dispatch_check")}
+                              onClick={() => {
+                                setPreviewError("");
+                                setPreviewLoading(true);
+                                void onPreviewDispatch(selectedNode.id, routingSamples[selectedNode.id] ?? "")
+                                  .then((result) =>
+                                    setDispatchPreviews((current) => ({ ...current, [selectedNode.id]: result }))
+                                  )
+                                  .catch(() => setPreviewError(t("agent_teams_canvas_dispatch_check_failed")))
+                                  .finally(() => setPreviewLoading(false));
+                              }}
                             />
-                            <span className="shrink-0 truncate text-12 text-tertiary">
-                              → {target?.data.name || target?.id.slice(0, 8) || "?"}
-                            </span>
+                            {previewError ? <p className="text-12 text-danger-primary">{previewError}</p> : null}
                           </div>
-                        );
-                      })}
-                    {edges.filter((e) => e.source === selectedNode.id).length === 0 ? (
-                      <p className="text-12 text-tertiary">{t("agent_teams_canvas_no_branches")}</p>
+                        ) : null}
+                        {dispatchPreviews[selectedNode.id] ? (
+                          <div className="grid gap-1 rounded border border-subtle p-2 text-12">
+                            <p>
+                              {t("agent_teams_canvas_dispatch_legal_output", {
+                                labels: dispatchPreviews[selectedNode.id].legalOutput.allowedLabels.join("、"),
+                              })}
+                            </p>
+                            <p>
+                              {t("agent_teams_canvas_dispatch_missing", {
+                                values: dispatchPreviews[selectedNode.id].missing.length
+                                  ? dispatchPreviews[selectedNode.id].missing
+                                      .map((value) => t(`agent_teams_canvas_dispatch_missing_${value}`))
+                                      .join("、")
+                                  : t("agent_teams_canvas_dispatch_missing_none"),
+                              })}
+                            </p>
+                            {dispatchPreviews[selectedNode.id].files.map((file) => (
+                              <p key={file.file_id ?? `${file.name}-${file.size}`}>
+                                {file.name} · {file.size ?? 0} B
+                              </p>
+                            ))}
+                            <details>
+                              <summary className="cursor-pointer">{t("agent_teams_canvas_dispatch_assembled")}</summary>
+                              <pre className="mt-2 max-h-60 overflow-auto text-11 whitespace-pre-wrap">
+                                {dispatchPreviews[selectedNode.id].prompt}
+                              </pre>
+                            </details>
+                          </div>
+                        ) : null}
+                        <ul className="grid gap-1 text-12 text-secondary">
+                          {selectedEdges.map((edge) => (
+                            <li key={edge.id}>
+                              <span className="font-medium text-primary">{String(edge.label ?? "") || "—"}</span>
+                              {edge.data?.description ? <span> · {String(edge.data.description)}</span> : null}
+                              <span> → {nodes.find((n) => n.id === edge.target)?.data.name || "—"}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_dispatch_preview_hint")}</p>
+                      </section>
                     ) : null}
                   </div>
                 </div>
@@ -825,32 +1011,27 @@ export function WorkflowCanvasEditor({
                   </div>
                   <div className="grid gap-1.5">
                     <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_field_approver")}</span>
-                    <span className="block">
-                      <FormSelect
-                        value={selectedNode.data.approverUserId ?? ""}
-                        placeholder={t("agent_teams_canvas_field_approver_placeholder")}
-                        options={users.map((u) => ({ id: u.id, name: u.name }))}
-                        onChange={(v) => patchSelected({ approverUserId: v })}
-                      />
-                    </span>
+                    <MemberMultiSelect
+                      users={users.map((u) => ({ id: u.id, name: u.name }))}
+                      value={selectedNode.data.approverUserIds ?? []}
+                      onChange={(ids) => patchSelected({ approverUserIds: ids })}
+                      searchPlaceholder={t("agent_teams_canvas_approver_search")}
+                      emptyLabel={t("agent_teams_canvas_approver_no_match")}
+                    />
+                    <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_approver_multiple_hint")}</span>
                     {users.length === 0 && t("agent_teams_canvas_field_approver_empty_hint") ? (
                       <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_field_approver_empty_hint")}</span>
                     ) : null}
                     {(() => {
-                      // 成员收敛 §3.5：越界警示 + 未指定语义提示（收窄为团队真人可答）
-                      const picked = (selectedNode.data.approverUserId ?? "").trim();
-                      if (
-                        picked &&
-                        users.length > 0 &&
-                        !users.some((u) => u.id === picked) &&
-                        t("agent_teams_canvas_approver_out_of_roster")
-                      )
+                      const picked = selectedNode.data.approverUserIds ?? [];
+                      const invalid = picked.filter((id) => users.length > 0 && !users.some((u) => u.id === id));
+                      if (invalid.length > 0 && t("agent_teams_canvas_approver_out_of_roster"))
                         return (
                           <span className="text-11 text-danger-primary">
                             · {t("agent_teams_canvas_approver_out_of_roster")}
                           </span>
                         );
-                      if (!picked && t("agent_teams_canvas_approver_team_hint"))
+                      if (picked.length === 0 && t("agent_teams_canvas_approver_team_hint"))
                         return <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_approver_team_hint")}</span>;
                       return null;
                     })()}

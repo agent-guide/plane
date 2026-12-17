@@ -19,7 +19,7 @@ from .views import (
     ProjectRuntimeOverviewEndpoint,
     ProjectWorkflowDetailEndpoint, ProjectWorkflowsEndpoint, TeamDetailEndpoint,
     TeamLifecycleEndpoint, TeamMemberDetailEndpoint, TeamMembersEndpoint, TeamShareableIssuesEndpoint,
-    TeamsEndpoint, WorkflowPublishEndpoint, WorkflowVersionsEndpoint,
+    TeamsEndpoint, WorkflowPublishEndpoint, WorkflowVersionsEndpoint, ToolCatalogEndpoint,
     ExecutionSupplementsView,
     PlatformAskRegisterView,
     PlatformAttachmentReadView,
@@ -31,10 +31,11 @@ from .views import (
 urlpatterns = [
     path("workspaces/<str:slug>/agent-teams/", TeamsEndpoint.as_view(), name="orchestration-teams"),
     path("workspaces/<str:slug>/agent-teams/approvals/", ApprovalsEndpoint.as_view(), name="orchestration-approvals"),
-    path("workspaces/<str:slug>/agent-teams/approvals/<str:approval_id>/", ApprovalsEndpoint.as_view(http_method_names=["post"]), name="orchestration-approval-answer"),
+    path("workspaces/<str:slug>/agent-teams/approvals/<str:approval_id>/", ApprovalsEndpoint.as_view(http_method_names=["post", "patch"]), name="orchestration-approval-answer"),
     path("workspaces/<str:slug>/agent-teams/approvals/<str:approval_id>/attachments/", ApprovalAttachmentsEndpoint.as_view(), name="orchestration-approval-attachments"),
     # quota / agent-catalog / conversations 必须排在 <team_id> 通配之前，否则会被当成 team_id
     path("workspaces/<str:slug>/orchestration/binding/", WorkspaceOrchestrationBindingEndpoint.as_view(), name="orchestration-workspace-binding"),
+    path("workspaces/<str:slug>/agent-teams/tool-catalog/", ToolCatalogEndpoint.as_view(), name="orchestration-tool-catalog"),
     path("workspaces/<str:slug>/agent-teams/agent-catalog/", TeamAgentCatalogEndpoint.as_view(), name="orchestration-agent-catalog"),
     path("workspaces/<str:slug>/agent-teams/conversations/", ConversationsEndpoint.as_view(), name="orchestration-conversations"),
     path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/", ConversationDetailEndpoint.as_view(), name="orchestration-conversation-detail"),

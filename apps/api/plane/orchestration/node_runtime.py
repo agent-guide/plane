@@ -161,6 +161,7 @@ class NodeRuntimeRecord(models.Model):
     # 开始；首轮由节点 start 落库。轮次在消息流里按它定位，而非靠 trace 首条
     # 推导（trace 缺失的失败重试轮没有可靠开始时刻，曾致轮次错位）。
     round_started_at = models.DateTimeField(null=True, blank=True)
+    engine_token = models.CharField(max_length=250, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

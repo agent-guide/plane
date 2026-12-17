@@ -5,7 +5,7 @@
  */
 
 import { observer } from "mobx-react";
-import { Bot } from "lucide-react";
+import { Bot, Download } from "lucide-react";
 
 import { useTranslation } from "@plane/i18n";
 import { DeleteOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
@@ -109,6 +109,17 @@ export const IssueAttachmentsListItem = observer(function IssueAttachmentsListIt
                 if (e.key === "Enter" || e.key === " ") e.stopPropagation();
               }}
             >
+              {fileURL ? (
+                <a
+                  href={fileURL}
+                  download={`${fileName}.${fileExtension}`}
+                  aria-label={t("common.actions.download")}
+                  className="grid size-6 place-items-center text-secondary hover:text-primary"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Download className="size-4" aria-hidden />
+                </a>
+              ) : null}
               <Menu>
                 {/* Icon-only trigger, so it needs an explicit accessible name. */}
                 <MenuTrigger

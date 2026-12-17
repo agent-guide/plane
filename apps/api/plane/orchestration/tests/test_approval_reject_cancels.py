@@ -48,9 +48,11 @@ class ApprovalRejectCancelsTestBase(TestCase):
         ex.business_status = "waiting_human"
         ex.save(update_fields=["business_status"])
         approval = BusinessApproval.objects.create(
-            execution=ex, node_ref="analyze_0", assignee=self.owner,
+            execution=ex, node_ref="analyze_0",
             options=[{"label": "Approve", "value": "approve", "terminal": False},
                      {"label": "Reject", "value": "reject", "terminal": True}])
+        from plane.orchestration.models import BusinessApprovalCandidate
+        BusinessApprovalCandidate.objects.create(approval=approval, user=self.owner)
         return ex, approval
 
 
@@ -62,7 +64,7 @@ class CancelExecutionTests(ApprovalRejectCancelsTestBase):
         cancelled = cancel_execution(execution=ex2)
         self.assertEqual(cancelled.business_status, "cancelled")
         approval.refresh_from_db()
-        self.assertEqual(approval.result, BusinessApproval.Result.REJECTED)
+        self.assertEqual(approval.result, BusinessApproval.Result.CANCELLED)
         from .conftest import DEFERRED
         task, _payload, _lock = DEFERRED[f"cancel:{ex.id}"]
         self.assertEqual(task, "orchestration.engine_cancel")

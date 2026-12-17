@@ -164,6 +164,21 @@ class AirflowClient:
             if exc.status == 409:
                 return {"dag_run_id": dag_run_id, "note": "idempotent replay"}
             raise
+    def rerun_subgraph(self, *, dag_id: str, dag_run_id: str, task_ids: list[str]) -> dict:
+        """Airflow 官方子图重跑原语；业务层不感知 clearTaskInstances 形状。"""
+        return self._request(
+            "POST", f"dags/{dag_id}/clearTaskInstances",
+            {
+                "dag_run_id": dag_run_id,
+                "task_ids": task_ids,
+                "dry_run": False,
+                "only_failed": False,
+                "only_running": False,
+                "include_upstream": False,
+                "include_downstream": False,
+                "reset_dag_runs": True,
+            },
+        )
 
 
 _cached_airflow_client: AirflowClient | None = None
@@ -1018,6 +1033,14 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
             _record = NodeRuntimeRecord.objects.filter(
                 execution_id=execution_id, node_key=node_key).first()
             _used = _record.failure_retries if _record else 0
+            if (isinstance(exc, AgentTurnError) and exc.code == "branch_unmatched"
+                    and _execution is not None and _used + 1 > _budget):
+                _node = next((n for n in frozen_definition(_execution).get("nodes", [])
+                              if n.get("key") == node_key), None)
+                if _node:
+                    from .routing_fallback import open_branch_selection
+                    open_branch_selection(execution=_execution, node=_node)
+                    return
             NodeRuntimeRecord.objects.filter(
                 execution_id=execution_id, node_key=node_key,
             ).update(status=(NodeRuntimeRecord.Status.RETRYING
@@ -1055,22 +1078,34 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # 执行输入注入（等价旧 _prompt）：任务标题/描述 + 前置节点输出
     from .execution_context import (
         build_node_prompt, build_condition_prompt, condition_branch_labels,
-        match_branch_label, pruned_node_keys, _card_comment_history)
+        match_branch_selection, pruned_node_keys, _card_comment_history)
+    from .graph_utils import ancestors
     from .node_runtime import NodeRuntimeRecord
+    ancestor_keys = ancestors(definition, node_key)
+    order_by_key = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
+    prior_records = sorted(
+        NodeRuntimeRecord.objects.filter(
+            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
+            node_key__in=ancestor_keys,
+        ).exclude(node_key=node_key),
+        key=lambda r: order_by_key.get(r.node_key, 0),
+    )
     prior_outputs = [
         {"node_key": r.node_key,
          "output": (r.result or {}).get("output", ""),
-         "conclusion": (r.result or {}).get("conclusion", "")}
-        for r in NodeRuntimeRecord.objects.filter(
-            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).exclude(node_key=node_key).order_by("updated_at")
+         "conclusion": (r.result or {}).get("conclusion", ""),
+         "artifacts": (r.result or {}).get("artifacts", [])}
+        for r in prior_records
     ]
     labels = condition_branch_labels(definition, node_key) if node.get("type") == "condition" else []
     # G1 消费回执口径：捕获 prompt 组装时刻是否有人的补充——回评只对
     # 真正被注入的补充负责；执行中才发的补充（单节点无下一边界）不算
     # 已纳入，避免误导性回评。
     had_supplements = bool(_card_comment_history(execution.issue))
-    prompt = (build_condition_prompt(node=node, issue=execution.issue, labels=labels) if labels
+    prompt = (build_condition_prompt(node=node, issue=execution.issue, labels=labels,
+                                     prior_outputs=prior_outputs,
+                                     branches=[e for e in definition.get("edges", [])
+                                               if e.get("source") == node_key]) if labels
               else build_node_prompt(node=node, issue=execution.issue, prior_outputs=prior_outputs))
     # agent 求助（能力化人工介入）：重跑时注入人工补充资料
     # （标注为数据防提示词注入；不依赖 agwmngr 会话记忆，双保险）
@@ -1100,10 +1135,19 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                        "不要输出任何说明性文字——包括补料查询结果、数据校验过程、"
                        "修订说明、版本对比、修改要求复述。")
     # 执行中补料纪律（C8-B，2026-11-15）：agent 分阶段自取补充。
-    prompt = (
-        prompt + _narrate_discipline() + _platform_tools_discipline(
-            execution_id=str(execution.id), node_key=node_key)
-        + _stuck_ask_discipline())
+    if node.get("type") != "condition":
+        prompt = (
+            prompt + _narrate_discipline() + _platform_tools_discipline(
+                execution_id=str(execution.id), node_key=node_key)
+            + _stuck_ask_discipline())
+    elif any(prior.get("artifacts") for prior in prior_outputs):
+        ticket = _issue_tool_grant(str(execution.id), node_key)
+        prompt += (
+            "\n\n【分派附件读取】摘要足以判断时直接选择分支；摘要不足或需要精确字段时，"
+            "必须先用 read_attachment 读取相关上游产物，参数 file_id=产物清单中的编号"
+            f"，ticket={ticket}；长文件用 offset 分段读取。只读取当前分派的上游产物，"
+            "不得调用其他工具。读取后仍无法可靠判断时，不要猜分支。"
+        )
     # 线程保鲜（2026-11-11 定案）：每次尝试用全新 ACP 线程——重试
     # 撞进残留中毒线程状态会让 turn 秒拒/挂死（1109 实证）；本就
     # 不依赖 agwmngr 会话记忆（无状态全量重传），换线程零语义损失。
@@ -1116,6 +1160,12 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # update 该字段（不碰乐观锁/状态）；写失败静默（留痕绝不影响执行
     # 本身）；上限 500 条防极长 turn 撑爆行。
     record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_key).first()
+    if record is not None and int(attempt) < int(record.attempt):
+        return  # 重置后旧队列命令不得再发起真实 turn
+    if record is not None:
+        from django.utils import timezone
+        record.round_started_at = timezone.now()
+        record.save(update_fields=["round_started_at", "updated_at"])
     trace_events: list = list((record.trace if record else None) or [])
     _TRACE_CAP = 500
 
@@ -1208,19 +1258,23 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         # 截断显式标注 + 结论拆分（node-output-passing §4.1/§4.2）：纯函数
         # _success_result（单测锁定），全文 output 保留为事实源。
         result = _success_result(reply, trace_events)
+        from .output_artifacts import persist_large_text_output
+        result["artifacts"] = persist_large_text_output(
+            execution=execution, node_key=node_key, text=reply, attempt=attempt)
         if labels:
             # 条件判定（等价旧 workflow_branching）：答复→分支名；未选→节点失败
             # 而不是猜一条路；选中后把不可达节点标 skipped（DAG observe 剪枝）
-            chosen = match_branch_label(reply, labels)
+            chosen = match_branch_selection(reply, labels, node.get("selectionMode", "single"))
             if chosen is None:
                 _internal_node_call("POST", f"/api/internal/workflow-runs/{execution.engine_run_ref or execution.id}"
                                     f"/nodes/{node_key}/fail/",
-                                    {"result": {"error": f"condition reply matches no branch: {reply[:200]}"}})
+                                    {"attempt": attempt,
+                                     "result": {"error": f"condition reply matches no branch: {reply[:200]}"}})
                 raise AgentTurnError("branch_unmatched", f"condition node {node_key} reply matches no branch")
-            result["chosenBranch"] = chosen
+            result["chosenBranches"] = chosen
             choices = dict(NodeRuntimeRecord.objects.filter(
                 execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-            ).values_list("node_key", "result__chosenBranch"))
+            ).values_list("node_key", "result__chosenBranches"))
             choices[node_key] = chosen
             NodeRuntimeRecord.objects.filter(
                 execution=execution, node_key__in=pruned_node_keys(definition, choices),
@@ -1228,22 +1282,29 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
             ).update(status=NodeRuntimeRecord.Status.SKIPPED)
         _internal_node_call("POST", f"/api/internal/workflow-runs/{execution.engine_run_ref or execution.id}"
                             f"/nodes/{node_key}/finish/",
-                            {"result": result})
-        # 成果登记（等价旧 artifacts）：节点产出即成果事实，哈希=内容摘要
-        import hashlib as _hl
-        from .models import WorkItemArtifact
-        _digest = _hl.sha256(reply.encode()).hexdigest()
-        if not WorkItemArtifact.objects.filter(
-                execution=execution, content_hash=_digest).exists():
-            _last = WorkItemArtifact.objects.filter(execution=execution).order_by("-version").first()
-            WorkItemArtifact.objects.create(
-                execution=execution, issue_id=execution.issue_id, content_hash=_digest,
-                version=(_last.version + 1) if _last else 1,
-                storage_ref=f"orchestration://{execution.id}/{node_key}",
-                source_run_ref=execution.engine_run_ref or execution.id,
-                produced_by_id=(next((m.get("id") for m in (
-                    execution.frozen_context.get("members") or [])
-                    if m.get("kind") == "agent"), None)))
+                            {"attempt": attempt, "result": result})
+        _register_artifact(execution=execution, node_key=node_key, reply=reply)
+
+
+def _register_artifact(*, execution, node_key: str, reply: str) -> None:
+    """幂等登记节点成果；执行行短锁防止并行节点撞版本唯一键。"""
+    import hashlib
+    from django.db import transaction
+    from .models import WorkItemArtifact, WorkItemExecution
+    digest = hashlib.sha256(reply.encode()).hexdigest()
+    with transaction.atomic():
+        WorkItemExecution.objects.select_for_update().get(id=execution.id)
+        if WorkItemArtifact.objects.filter(execution=execution, content_hash=digest).exists():
+            return
+        last = WorkItemArtifact.objects.filter(execution=execution).order_by("-version").first()
+        WorkItemArtifact.objects.create(
+            execution=execution, issue_id=execution.issue_id, content_hash=digest,
+            version=(last.version + 1) if last else 1,
+            storage_ref=f"orchestration://{execution.id}/{node_key}",
+            source_run_ref=execution.engine_run_ref or execution.id,
+            produced_by_id=(next((m.get("id") for m in (
+                execution.frozen_context.get("members") or [])
+                if m.get("kind") == "agent"), None)))
 
 
 def handle_human_resume(*, execution_id: str, approval_id: str | None = None) -> None:
@@ -1254,9 +1315,12 @@ def handle_human_resume(*, execution_id: str, approval_id: str | None = None) ->
     """
     from . import execution as execution_svc
     from .services import TeamDomainError
+    from .models import BusinessApproval
+    approval = BusinessApproval.objects.filter(id=approval_id).first() if approval_id else None
     try:
         execution_svc.on_human_resume(
             execution_id=execution_id,
+            node_ref=approval.node_ref if approval is not None else None,
             event_id=f"resume:{approval_id or execution_id}")
     except TeamDomainError as exc:
         # 已非 waiting_human（内联已推进/执行已终态）→ 幂等成功

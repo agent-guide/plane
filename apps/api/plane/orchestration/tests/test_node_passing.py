@@ -65,6 +65,20 @@ class NodePassingTests(AgentAskTestBase):
         self.assertIn("read_attachment", prompt)
         self.assertIn("不要从上游叙述中抄数字", prompt)
 
+    def test_condition_prompt_lists_only_supplied_upstream_artifacts(self):
+        from plane.orchestration.execution_context import build_condition_prompt
+        prompt = build_condition_prompt(
+            node={"key": "route_1", "name": "选择处理方式"}, issue=self.ex.issue,
+            labels=["普通", "加急"], prior_outputs=[{
+                "node_key": "work_0", "conclusion": "摘要不足",
+                "artifacts": [{"file_id": "file-upstream", "name": "完整单据.txt", "size": 9000, "complete": True}],
+            }],
+        )
+        self.assertIn("file_id=file-upstream", prompt)
+        self.assertIn("完整单据.txt", prompt)
+        self.assertIn("摘要不足", prompt)
+        self.assertIn("不要根据摘要不完整地猜测分支", prompt)
+
     def test_issue_materials_excludes_agent_generated(self):
         from plane.orchestration.execution_context import _issue_materials
         self._agent_asset(name="prod.xlsx")

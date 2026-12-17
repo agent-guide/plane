@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Guten Morgen",
   "greeting_afternoon": "Guten Tag",
-  "greeting_evening": "Guten Abend"
+  "greeting_evening": "Guten Abend",
+  "common.actions.download": "Download"
 }

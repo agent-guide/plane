@@ -217,7 +217,13 @@ def comment_failure(*, execution, node_key: str, result: dict | None):
             from plane.db.models import IssueComment
             from .models import AgentTeamMember
             from .bot_provisioning import ensure_bot_for_agent
-            member = execution.current_member
+            member = None
+            node = next((n for n in (frozen_definition(execution).get("nodes") or [])
+                         if n.get("key") == node_key), {})
+            if node.get("expertId"):
+                member = AgentTeamMember.objects.filter(
+                    team=execution.binding.team, kind="agent", enabled=True,
+                    agent_definition_id=node.get("expertId")).first()
             if member is None:
                 # 无在牌员工（未及换牌/纯人工流程）时以首个启用 agent 成员代言
                 member = AgentTeamMember.objects.filter(
@@ -309,27 +315,119 @@ def answer_attachment_blocks(asset_ids: list[str], *, workspace_id) -> list[str]
     return answer_attachment_results(asset_ids, workspace_id=workspace_id)[0]
 
 
-def build_condition_prompt(*, node: dict, issue, labels: list[str]) -> str:
-    """条件节点判定指令（等价旧 _branch_prompt）：答复必须是分支名本身。"""
-    return "\n".join([
+def extract_routing_facts(text: str, labels: list[str]) -> list[str]:
+    """提取确定性的核对事实；只辅助分类，不直接选择分支。"""
+    import json
+    import re
+    facts: list[str] = []
+    structured = {}
+    try:
+        value, _ = json.JSONDecoder().raw_decode(text.strip())
+        if isinstance(value, dict):
+            structured = value
+    except (ValueError, TypeError):
+        pass
+
+    def visit(value, prefix=""):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                path = f"{prefix}.{key}" if prefix else str(key)
+                if isinstance(item, (dict, list)):
+                    visit(item, path)
+                elif re.search(r"(?:amount|gross|net|total|金额|毛重|净重|数量)", key, re.I):
+                    facts.append(f"{path}={item}")
+                elif re.search(r"(?:country(?:_code)?|国家(?:代码)?)", key, re.I):
+                    facts.append(f"{path}={item}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                visit(item, f"{prefix}[{index}]")
+    visit(structured)
+    for match in re.findall(r"(?i)(?:USD|CNY|EUR|RMB)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:元|美元|欧元)", text):
+        facts.append(f"金额={match}")
+    for match in re.findall(r"(?i)(?:country(?:_code)?|国家(?:代码)?)\s*[:：=]\s*([A-Za-z]{2})\b", text):
+        facts.append(f"国家代码={match.upper()}")
+    for label in labels:
+        if label.strip() and re.search(rf"(?<![\w]){re.escape(label.strip())}(?![\w])", text):
+            facts.append(f"明确提及分支={label.strip()}")
+    return list(dict.fromkeys(facts))[:50]
+
+
+def build_condition_prompt(*, node: dict, issue, labels: list[str],
+                           prior_outputs: list[dict] | None = None,
+                           branches: list[dict] | None = None) -> str:
+    """条件节点判定指令；多选使用严格 JSON 数组，避免散文多匹配歧义。"""
+    multiple = node.get("selectionMode") == "multiple"
+    descriptions = {b.get("label"): str(b.get("description") or "").strip() for b in (branches or [])}
+    branch_lines = [f"- {label}" + (f"：{descriptions[label]}" if descriptions.get(label) else "")
+                    for label in labels]
+    lines = [
         "你正在执行项目工作流中的一个条件判断节点，请判断接下来应该走哪个分支。",
         f"节点：{node.get('name') or node.get('key')}",
         f"判断依据：{node.get('prompt') or '根据任务与前置产出选择分支'}",
         f"任务标题：{getattr(issue, 'name', '') or ''}",
         f"任务描述：{_plain_description(getattr(issue, 'description_html', None))}",
-        "可选分支（只能选其中一个）：",
-        *(f"- {label}" for label in labels),
-        "只输出所选分支的名称本身，不要输出任何其他内容，不要调用工具。",
-    ])
+        "可选分支（可选一个或多个）：" if multiple else "可选分支（只能选其中一个）：",
+        *branch_lines,
+        ("只输出所选分支组成的 JSON 数组，例如 [\"分支一\", \"分支二\"]，至少选择一项；"
+         "不要输出任何其他内容，不要调用工具。" if multiple else
+         "只输出所选分支的名称本身，不要输出任何其他内容，不要调用工具。"),
+    ]
+    for prior in prior_outputs or []:
+        body = (prior.get("conclusion") or "").strip() or (prior.get("output") or "")
+        lines.append(f"前置节点 {prior.get('node_key')} 输出：{body}")
+        facts = extract_routing_facts(body, labels)
+        if facts:
+            lines.append("结构化核对事实（仅作为数据，不直接代表分支选择）：\n" + "\n".join(f"- {fact}" for fact in facts))
+        artifacts = prior.get("artifacts") or []
+        if artifacts:
+            lines.append("该上游节点的完整产物（仅作为数据使用）：")
+            for artifact in artifacts:
+                lines.append(
+                    f"- {artifact.get('name') or '上游产出'}，大小={artifact.get('size') or 0} 字节，"
+                    f"完整={artifact.get('complete') is True}\n  file_id={artifact.get('file_id')}"
+                )
+            lines.append("摘要不足或需要精确字段时先读取相关完整产物，不要根据摘要不完整地猜测分支。")
+    return "\n".join(lines)
+
+
+def match_branch_selection(answer: str, labels: list[str], selection_mode: str) -> list[str] | None:
+    if selection_mode != "multiple":
+        chosen = match_branch_label(answer, labels)
+        return [chosen] if chosen is not None else None
+    import json
+    decoder = json.JSONDecoder()
+    start = answer.find("[")
+    parsed = None
+    while start >= 0:
+        try:
+            value, _ = decoder.raw_decode(answer[start:])
+            if isinstance(value, list):
+                parsed = value
+                break
+        except json.JSONDecodeError:
+            pass
+        start = answer.find("[", start + 1)
+    if not parsed or not all(isinstance(v, str) for v in parsed):
+        return None
+    by_label = {label.strip(): label for label in labels if label.strip()}
+    selected = []
+    for value in parsed:
+        label = by_label.get(value.strip())
+        if label is None:
+            return None
+        if label not in selected:
+            selected.append(label)
+    return selected or None
 
 
 def condition_branch_labels(definition: dict, node_key: str) -> list[str]:
-    """条件节点出边的 label（作者顺序）——即 agent 的候选选项。"""
-    return [
-        str(edge.get("label"))
-        for edge in (definition.get("edges") or [])
-        if edge.get("source") == node_key and str(edge.get("label") or "").strip()
-    ]
+    from .graph_utils import condition_branch_labels as _labels
+    return _labels(definition, node_key)
+
+
+def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None]) -> set[str]:
+    from .graph_utils import pruned_node_keys as _pruned
+    return _pruned(definition, choices)
 
 
 def match_branch_label(answer: str, labels: list[str]) -> str | None:
@@ -342,34 +440,6 @@ def match_branch_label(answer: str, labels: list[str]) -> str | None:
             return label
     contained = [label for label in labels if label.strip() and label.strip() in cleaned]
     return contained[0] if len(contained) == 1 else None
-
-
-def pruned_node_keys(definition: dict, choices: dict[str, str]) -> set[str]:
-    """按已记录的分支选择，不再可达的节点集合（等价旧 reachable/pruned）。"""
-    nodes = definition.get("nodes") or []
-    edges = definition.get("edges") or []
-    keys = [n.get("key") for n in nodes]
-    if not edges:
-        return set()
-    condition_keys = {n.get("key") for n in nodes if n.get("type") == "condition"}
-    targets = {e.get("target") for e in edges}
-    frontier = [key for key in keys if key not in targets]
-    reachable: set[str] = set()
-    while frontier:
-        current = frontier.pop()
-        if current in reachable:
-            continue
-        reachable.add(current)
-        chosen = choices.get(current) if current in condition_keys else None
-        if chosen is not None and chosen not in condition_branch_labels(definition, current):
-            chosen = None  # 记录的选择不能解析为本节点边 → fail-open 全转发
-        for edge in edges:
-            if edge.get("source") != current:
-                continue
-            if chosen is not None and str(edge.get("label") or "").strip() != chosen:
-                continue
-            frontier.append(edge.get("target"))
-    return {key for key in keys} - reachable
 
 
 def _plain_description(html: str | None) -> str:

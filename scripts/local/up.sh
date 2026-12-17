@@ -189,7 +189,8 @@ fi
 step "⑨ agwmngr（:${MGR_PORT}）"
 if probe_contains "http://127.0.0.1:$MGR_PORT/api/admin/health" 'ok\|{}'; then ok "agwmngr 已在运行"; else
   stop_if_running "next dev --webpack -p $MGR_PORT" "agwmngr"
-  (cd "$MGR_DIR" && nohup node node_modules/next/dist/bin/next dev --webpack -p $MGR_PORT > /tmp/agwmngr.log 2>&1 &)
+  # Plane .env 的 DATABASE_URL 属于 Plane PG，不能继承给 agwmngr（新版会连错库并触发 consolidation guard）
+  (cd "$MGR_DIR" && env -u DATABASE_URL nohup node node_modules/next/dist/bin/next dev --webpack -p $MGR_PORT > /tmp/agwmngr.log 2>&1 &)
   SECONDS=0; until probe_contains "http://127.0.0.1:$MGR_PORT/api/admin/health" 'ok\|{}'; do
     [ $SECONDS -ge 40 ] && { fail "agwmngr 探活失败"; hint "看 /tmp/agwmngr.log；首次需 bun install + .env.local（gen-env.sh）"; }; sleep 2; done
   ok "agwmngr 已启动"; fi

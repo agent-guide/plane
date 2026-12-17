@@ -38,6 +38,9 @@ import requests
 from airflow.exceptions import AirflowSkipException
 from airflow.sdk import PokeReturnValue, dag, get_current_context, task
 
+_INTERNAL_HTTP = requests.Session()
+_INTERNAL_HTTP.trust_env = False
+
 WORKFLOW_ID = {workflow_id!r}
 WORKFLOW_VERSION_ID_HASH = {definition_hash!r}
 NODES = {nodes_payload!r}
@@ -47,7 +50,7 @@ SENSOR_TIMEOUT_SECONDS = {sensor_timeout}
 def _internal_request(method: str, path: str, timeout_seconds: int = 15, **kwargs):
     base_url = os.environ["ORCHESTRATION_INTERNAL_BASE_URL"].rstrip("/")
     token = os.environ["ORCHESTRATION_INTERNAL_TOKEN"]
-    response = requests.request(
+    response = _INTERNAL_HTTP.request(
         method,
         f"{{base_url}}{{path}}",
         headers={{"X-Orchestration-Token": token}},
@@ -79,8 +82,9 @@ def report_dag_terminal(context):
                 "payload": {{"executionId": run_id.replace("exec-", ""), "engine_status": state}},
             }},
         )
-    except Exception:
-        pass  # 推送失败由对账循环兜底
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("DAG 终态事件推送失败，交由对账循环兜底: %s", exc)
 
 
 def report_sensor_failure(context):
@@ -111,11 +115,13 @@ def report_sensor_failure(context):
             f"/api/internal/workflow-runs/{{run_ref}}/nodes/{{node_key}}/fail/",
             json={{
                 "eventId": f"sensor-fail:{{run_ref}}:{{node_key}}",
+                "engineToken": f"{{context['dag_run'].run_id}}:{{node_key}}:{{context['ti'].start_date}}",
                 "result": {{"error": reason, "timeout": is_timeout}},
             }},
         )
-    except Exception:
-        pass  # 对账兜底；此处仅尽力补原因
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("节点失败原因回写失败，交由对账兜底: %s", exc)
 
 
 def observe_node(node: dict) -> PokeReturnValue:
@@ -143,7 +149,7 @@ def observe_node(node: dict) -> PokeReturnValue:
     except requests.RequestException:
         return PokeReturnValue(is_done=False, xcom_value=None)
     status = result.get("status")
-    if status in {{"pending", "queued"}} or (status == "failed" and node["type"] in ("ai", "condition")):
+    if status in {{"pending", "queued"}} or (status == "failed" and node["type"] in ("ai", "condition", "tool")):
         try:
             start_resp = _internal_request(
                 "POST",
@@ -151,6 +157,7 @@ def observe_node(node: dict) -> PokeReturnValue:
                 json={{
                     "eventId": f"{{run_id}}:{{node['key']}}:{{context['ti'].try_number}}:start",
                     "eventType": "node.started",
+                    "engineToken": f"{{context['dag_run'].run_id}}:{{node['key']}}:{{context['ti'].start_date}}",
                     "attempt": int(context["ti"].try_number),
                     "payload": {{"nodeKey": node["key"]}},
                 }},
@@ -271,6 +278,23 @@ def publish_version(*, dag_root: Path, workflow_id: str, version: int, dag_sourc
         if os.path.exists(temporary_name):
             os.unlink(temporary_name)
     return target
+
+
+def republish_published_definitions(dag_root: Path, *, dry_run: bool = False) -> int:
+    """按不可变 definition/hash 重渲染全部 published DAG（模板升级的部署步骤）。"""
+    from .models import WorkflowVersion
+    versions = WorkflowVersion.objects.filter(
+        status=WorkflowVersion.Status.PUBLISHED).select_related("workflow").order_by("created_at")
+    count = 0
+    for version in versions:
+        source = render_dag(
+            workflow_id=str(version.workflow_id), version=version.version,
+            definition_hash=version.content_hash, definition=version.definition or {})
+        if not dry_run:
+            publish_version(dag_root=dag_root, workflow_id=str(version.workflow_id),
+                            version=version.version, dag_source=source)
+        count += 1
+    return count
 
 
 # ---------------------------------------------------------------- 私有：节点策略

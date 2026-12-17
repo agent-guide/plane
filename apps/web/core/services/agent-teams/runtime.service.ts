@@ -147,7 +147,7 @@ export type AgentTeamActiveTask = {
   // 状态视图（后端按项目打标状态解析）：显示跟着数据走，优先于翻译词表。
   stateName?: string | null;
   stateColor?: string | null;
-  activeMemberName?: string | null;
+  activeMemberNames?: string[];
   externalItemId?: string | null;
   externalProjectId?: string | null;
   updatedAt?: string | null;
@@ -173,7 +173,7 @@ export type ProjectRuntimeTask = {
   // 状态视图（后端按项目打标状态解析）：显示跟着数据走，优先于翻译词表。
   stateName?: string | null;
   stateColor?: string | null;
-  currentMemberName?: string | null;
+  activeMembers?: Array<{ id: string; name: string; kind: string }>;
   updatedAt: string;
 };
 
@@ -202,7 +202,7 @@ export type WorkItemRuntimeSummary = {
   taskName: string;
   teamId: string;
   teamName: string;
-  currentMemberName?: string | null;
+  activeMembers?: Array<{ id: string; name: string; kind: string }>;
   workflowStep?: string | null;
   controlStatus: "queued" | "running" | "waiting_human" | "blocked" | "failed" | "completed" | "cancelled";
   // 状态视图（后端按项目打标状态解析）：显示跟着数据走，优先于翻译词表。
@@ -214,9 +214,9 @@ export type WorkItemRuntimeSummary = {
   durationSeconds?: number | null;
   costUsd?: number | null;
   artifacts?: RuntimeArtifact[];
-  // Inline approval entry (design §12.6.4): the waiting human decision for
-  // this work item, if any. Null when nothing awaits.
-  pendingApproval?: HumanInboxItem | null;
+  activeSteps?: Array<{ key: string; name: string; status: string; startedAt: string | null }>;
+  // Inline approval entries; each card owns its own answer draft.
+  pendingApprovals?: HumanInboxItem[];
 };
 
 /** One deliverable of a work item's run (summary + preview + download flows). */

@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Selamat pagi",
   "greeting_afternoon": "Selamat siang",
-  "greeting_evening": "Selamat malam"
+  "greeting_evening": "Selamat malam",
+  "common.actions.download": "Download"
 }

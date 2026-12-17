@@ -75,7 +75,7 @@ class RetryExhaustedMergeTests(StartExecutionTestBase):
         ex = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
         record = NodeRuntimeRecord.objects.create(
             execution=ex, node_key=NODE_KEY, status=NodeRuntimeRecord.Status.RETRYING,
-            attempt=2, failure_retries=1,
+            attempt=2, failure_retries=1, engine_token="sensor-token",
             result={"error": "agent turn error: ...upstream...",
                     "error_normalized": {"code": "timeout",
                                           "detail": "模型服务响应中断（上游不稳定），稍后重试通常可恢复"}})
@@ -83,7 +83,7 @@ class RetryExhaustedMergeTests(StartExecutionTestBase):
         # 传感器上报：/start 拒绝（retries exhausted）→ raise → 回调 POST fail
         r = self.internal.post(
             f"/api/internal/workflow-runs/{run_ref}/nodes/{NODE_KEY}/fail/",
-            {"eventId": f"sensor-fail:{run_ref}:{NODE_KEY}",
+            {"eventId": f"sensor-fail:{run_ref}:{NODE_KEY}", "engineToken": "sensor-token",
              "result": {"error": f"节点 {NODE_KEY} 运行失败：retries exhausted", "timeout": False}},
             content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
         self.assertEqual(r.status_code, 200, r.content)

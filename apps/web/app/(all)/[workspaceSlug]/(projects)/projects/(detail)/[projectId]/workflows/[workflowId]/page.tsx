@@ -21,6 +21,7 @@ import {
   orchestrationService,
   type OrchestrationWorkflow,
   type OrchestrationWorkflowVersion,
+  type ToolCatalogEntry,
 } from "@/services/agent-teams/orchestration.service";
 import { connectionsService } from "@/services/agent-teams/connections.service";
 // components
@@ -94,6 +95,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
   // 工作区连接（AI 节点连接选择，连接管理设计 §5.2）
   const [connections, setConnections] = useState<Array<{ name: string; type: string; status?: string }>>([]);
+  const [toolCatalog, setToolCatalog] = useState<ToolCatalogEntry[]>([]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -188,6 +190,13 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
         return null;
       })
       .catch(() => undefined);
+    orchestrationService
+      .listToolCatalog(workspaceSlug)
+      .then((items) => {
+        if (!ignore) setToolCatalog(items);
+        return null;
+      })
+      .catch(() => undefined);
     return () => {
       ignore = true;
     };
@@ -272,6 +281,9 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
           <div className="text-sm text-red-500 grid h-full place-items-center">{loadError}</div>
         ) : workflow ? (
           <WorkflowCanvasEditor
+            onPreviewDispatch={(nodeId, sample) =>
+              orchestrationService.previewWorkflowDispatch(workspaceSlug, projectId, workflowId, { nodeId, sample })
+            }
             initialGraph={(workflow.draft as unknown as WorkflowGraph | null) ?? null}
             headerLeft={
               <>
@@ -316,7 +328,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
                 />
               </>
             }
-            toolCatalog={[]}
+            toolCatalog={toolCatalog}
             connections={connections}
             employees={experts}
             users={users}

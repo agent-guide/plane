@@ -223,7 +223,8 @@ class WorkItemExecution(OrchestrationBaseModel):
     binding = models.ForeignKey(ProjectTeamBinding, on_delete=models.PROTECT, related_name="executions")
     engine_run_ref = models.CharField(max_length=200, blank=True, default="")
     business_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="queued")
-    current_member = models.ForeignKey(AgentTeamMember, on_delete=models.SET_NULL, null=True, blank=True, related_name="active_executions")
+    # 运行时实际创建的 IssueAssignee id（投影所有权，不是负责人事实源）。
+    projected_assignee_ids = models.JSONField(default=list, blank=True)
     frozen_context = models.JSONField(default=dict, blank=True)
     transition_version = models.PositiveIntegerField(default=0)
     last_event_id = models.CharField(max_length=200, blank=True, default="")
@@ -244,6 +245,36 @@ class WorkItemExecution(OrchestrationBaseModel):
 # ---------------------------------------------------------------- 人工交互域
 
 
+class ExecutionRerun(OrchestrationBaseModel):
+    """驳回引发的持久子图重跑操作（数据库与引擎 clear 的恢复锚点）。"""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        CLEARING = "clearing", "Clearing"
+        READY = "ready", "Ready"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    execution = models.ForeignKey(WorkItemExecution, on_delete=models.CASCADE, related_name="reruns")
+    target_node_key = models.CharField(max_length=200)
+    affected_node_keys = models.JSONField(default=list)
+    kind = models.CharField(max_length=16, default="redo")
+    feedback = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True, default="")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                     null=True, blank=True, related_name="requested_execution_reruns")
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["execution"], condition=models.Q(status__in=["pending", "clearing"]),
+                name="uniq_active_rerun_per_execution"),
+        ]
+
+
 class BusinessApproval(OrchestrationBaseModel):
     """业务审批（§5.3 类型一；与工具权限请求互不代偿）。"""
 
@@ -251,11 +282,19 @@ class BusinessApproval(OrchestrationBaseModel):
         PENDING = "pending", "Pending"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+        EXPIRED = "expired", "Expired"
+        CANCELLED = "cancelled", "Cancelled"
+        SUPERSEDED = "superseded", "Superseded"
 
+    class Kind(models.TextChoices):
+        HUMAN = "human", "Human"
+        BRANCH_SELECTION = "branch_selection", "Branch Selection"
+
+    kind = models.CharField(max_length=24, choices=Kind.choices, default=Kind.HUMAN)
+    selected_branches = models.JSONField(default=list, blank=True)
     execution = models.ForeignKey(WorkItemExecution, on_delete=models.CASCADE, related_name="approvals")
     node_ref = models.CharField(max_length=200)  # 含引擎步骤/尝试，答复绑定当前步骤
-    # null=True：未钉审批人（definition 未指定且交接成员非人类）——全员可答
-    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="business_approvals", null=True, blank=True)
+    # 空候选人 = 团队 human 成员均可处理；显式候选见 candidates 关联。
     options = models.JSONField(default=list, blank=True)
     # 审批呈现面（handoff 时自发布版本 definition 快照）
     question = models.TextField(blank=True, default="")
@@ -276,6 +315,21 @@ class BusinessApproval(OrchestrationBaseModel):
     # 工具发起、turn 仍阻塞中——答复只回投工具结果（ask-mcp 轮询取走），
     # 不触发 waiting_human 恢复与节点重跑（语义见 agent-execution-protocol-endgame §二）
     in_turn = models.BooleanField(default=False)
+    candidate_history = models.JSONField(default=list, blank=True)
+
+
+class BusinessApprovalCandidate(OrchestrationBaseModel):
+    """一张审批单的候选人；首个有效作答生效，不为每候选人复制审批单。"""
+
+    approval = models.ForeignKey(BusinessApproval, on_delete=models.CASCADE, related_name="candidates")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="business_approval_candidacies")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["approval", "user"], name="uniq_approval_candidate"),
+        ]
+        indexes = [models.Index(fields=["user", "approval"])]
 
 
 class PlatformToolGrant(OrchestrationBaseModel):

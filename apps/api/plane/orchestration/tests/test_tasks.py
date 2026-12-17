@@ -47,6 +47,18 @@ class DeferCommandContractTests(TestCase):
         self.assertFalse(ok)
         app_mock.configure_task.assert_not_called()
 
+    def test_schedule_in_is_forwarded_for_rerun_backoff(self):
+        with patch.object(tasks, "command_exists", return_value=False), \
+             patch.object(tasks, "app") as app_mock, \
+             patch.object(tasks, "_xact_advisory_lock"):
+            ok = tasks.defer_command(
+                idempotency_key="rerun:1:1", task_name="orchestration.rerun_subgraph",
+                payload={"rerunId": "1"}, lock="exec:x", schedule_in={"seconds": 2})
+        self.assertTrue(ok)
+        app_mock.configure_task.assert_called_once_with(
+            "orchestration.rerun_subgraph", queueing_lock="rerun:1:1",
+            lock="exec:x", schedule_in={"seconds": 2})
+
     def test_no_lock_omits_lock_call(self):
         with patch.object(tasks, "command_exists", return_value=False), \
              patch.object(tasks, "app") as app_mock, \

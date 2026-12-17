@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Доброго ранку",
   "greeting_afternoon": "Доброго дня",
-  "greeting_evening": "Доброго вечора"
+  "greeting_evening": "Доброго вечора",
+  "common.actions.download": "Download"
 }

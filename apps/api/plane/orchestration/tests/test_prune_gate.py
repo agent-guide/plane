@@ -25,7 +25,7 @@ User = get_user_model()
 CANVAS_CONDITION = {
     "version": 1,
     "nodes": [
-        {"id": "check", "type": "condition", "position": {"x": 100, "y": 200},
+        {"id": "check", "type": "agent", "position": {"x": 100, "y": 200},
          "data": {"name": "check", "expertId": "agent:t1:analyst", "prompt": "judge"}},
         {"id": "fill", "type": "human_confirm", "position": {"x": 320, "y": 400},
          "data": {"name": "fill", "approverUserId": "", "prompt": "fill missing"}},
@@ -33,8 +33,8 @@ CANVAS_CONDITION = {
          "data": {"name": "declare", "prompt": "declare", "expertId": "agent:t1:analyst"}},
     ],
     "edges": [
-        {"source": "check", "target": "declare", "label": "ok"},
-        {"source": "check", "target": "fill", "label": "missing"},
+        {"source": "check", "target": "declare", "label": "ok", "dispatch": {"mode": "single", "expertId": "agent:t1:analyst"}},
+        {"source": "check", "target": "fill", "label": "missing", "dispatch": {"mode": "single", "expertId": "agent:t1:analyst"}},
         {"source": "fill", "target": "declare"},
     ],
 }
@@ -56,6 +56,8 @@ class PruneGateTestBase(TestCase):
         v = workflows.save_draft_version(workflow=cls.workflow, user_id=cls.owner.id)
         publishing = workflows.start_publish(workflow=cls.workflow, user_id=cls.owner.id)
         cls.version = workflows.finish_publish(version=publishing, engine_deploy_ref={"dag": "x"})
+        cls.fill_key = next(n["key"] for n in cls.version.definition["nodes"] if n.get("name") == "fill")
+        cls.declare_key = next(n["key"] for n in cls.version.definition["nodes"] if n.get("name") == "declare")
         cls.issue = Issue.objects.create(project=cls.project, name="pg工作项", created_by=cls.owner)
         cls.binding = services.bind_project(
             project=cls.project, team=cls.team, user_id=cls.owner.id, is_admin=True, workflow_version=cls.version)
@@ -69,31 +71,31 @@ class PruneGateTestBase(TestCase):
         self.ex.save(update_fields=["engine_run_ref"])
         # 前置：check 节点已成功并选择 ok 分支
         self.check = NodeRuntimeRecord.objects.create(
-            execution=self.ex, node_key="check_0", status=NodeRuntimeRecord.Status.SUCCESS,
-            result={"chosenBranch": "ok"})
+            execution=self.ex, node_key="dispatch_check_1", status=NodeRuntimeRecord.Status.SUCCESS,
+            result={"chosenBranches": ["ok"]})
         # 竞态残留：fill 节点已被传感器拉起（running）且建了待审批
         self.fill = NodeRuntimeRecord.objects.create(
-            execution=self.ex, node_key="fill_1", status=NodeRuntimeRecord.Status.RUNNING)
+            execution=self.ex, node_key=self.fill_key, status=NodeRuntimeRecord.Status.RUNNING)
         self.approval = BusinessApproval.objects.create(
-            execution=self.ex, node_ref="fill_1", question="fill missing")
+            execution=self.ex, node_ref=self.fill_key, question="fill missing")
 
     def _url(self, node_key, action=""):
         base = f"/api/internal/workflow-runs/pg-run-1/nodes/{node_key}/"
         return f"{base}{action}/" if action else base
 
     def test_observe_prunes_running_dead_branch_and_voids_approval(self):
-        r = self.client.get(self._url("fill_1"), HTTP_X_ORCHESTRATION_TOKEN="pg-token")
+        r = self.client.get(self._url(self.fill_key), HTTP_X_ORCHESTRATION_TOKEN="pg-token")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["status"], "skipped")
         self.fill.refresh_from_db()
         self.assertEqual(self.fill.status, NodeRuntimeRecord.Status.SKIPPED)
         self.approval.refresh_from_db()
-        self.assertEqual(self.approval.result, BusinessApproval.Result.REJECTED)
+        self.assertEqual(self.approval.result, BusinessApproval.Result.SUPERSEDED)
 
     def test_start_gate_blocks_dead_branch_before_handoff(self):
         NodeRuntimeRecord.objects.filter(pk=self.fill.pk).update(status=NodeRuntimeRecord.Status.PENDING)
-        r = self.client.post(self._url("fill_1", "start"),
-                             {"eventId": "e1", "payload": {"nodeKey": "fill_1"}},
+        r = self.client.post(self._url(self.fill_key, "start"),
+                             {"eventId": "e1", "payload": {"nodeKey": self.fill_key}},
                              content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="pg-token")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["status"], "skipped")
@@ -102,12 +104,12 @@ class PruneGateTestBase(TestCase):
         # start 被闸门拦截：不产生 agent.invoke 命令
         from .conftest import DEFERRED
         self.assertFalse(any(
-            task == "orchestration.agent_invoke" and payload.get("nodeKey") == "fill_1"
+            task == "orchestration.agent_invoke" and payload.get("nodeKey") == self.fill_key
             for _key, (task, payload, _lock) in DEFERRED.items()))
 
     def test_live_branch_untouched(self):
-        r = self.client.post(self._url("declare_2", "start"),
-                             {"eventId": "e2", "payload": {"nodeKey": "declare_2"}},
+        r = self.client.post(self._url(self.declare_key, "start"),
+                             {"eventId": "e2", "payload": {"nodeKey": self.declare_key}},
                              content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="pg-token")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["status"], "running")

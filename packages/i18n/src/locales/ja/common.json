@@ -910,5 +910,6 @@
   },
   "greeting_morning": "おはようございます",
   "greeting_afternoon": "こんにちは",
-  "greeting_evening": "こんばんは"
+  "greeting_evening": "こんばんは",
+  "common.actions.download": "Download"
 }

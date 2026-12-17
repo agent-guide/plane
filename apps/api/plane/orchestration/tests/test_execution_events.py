@@ -64,7 +64,7 @@ class CoreTransitionTests(ExecutionTestBase):
         on_engine_terminal(execution_id=ex.id, event_id="e2", engine_status="success")
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "completed")
-        self.assertIsNone(ex.current_member)
+        self.assertEqual(ex.projected_assignee_ids, [])
         self.assertIsNotNone(ex.completed_at)
 
     def test_engine_terminal_maps_three_statuses(self):
@@ -101,7 +101,7 @@ class HumanInteractionTests(ExecutionTestBase):
         waiting = on_human_handoff(execution_id=ex.id, event_id="e1", member=agent_member)
         self.assertEqual(waiting.business_status, "waiting_human")
         approval = BusinessApproval.objects.get(execution=ex, result=BusinessApproval.Result.PENDING)
-        self.assertIsNone(approval.assignee)
+        self.assertFalse(approval.candidates.exists())
 
     def test_handoff_idempotent_when_waiting(self):
         """已在 waiting_human（重投/遗留）时再 handoff：跳转移但保证待审批存在。"""
@@ -114,14 +114,15 @@ class HumanInteractionTests(ExecutionTestBase):
         self.assertEqual(again.business_status, "waiting_human")
         self.assertTrue(BusinessApproval.objects.filter(execution=ex).exists())
 
-    def test_handoff_sets_human_member_and_resume_clears(self):
+    def test_handoff_waits_on_node_and_resume_completes_only_that_node(self):
         ex = self._running()
         waiting = on_human_handoff(execution_id=ex.id, event_id="e1", member=self.human_member)
         self.assertEqual(waiting.business_status, "waiting_human")
-        self.assertEqual(waiting.current_member_id, self.human_member.id)
+        from plane.orchestration.models import NodeRuntimeRecord
+        self.assertEqual(NodeRuntimeRecord.objects.get(execution=ex, node_key="human").status, "waiting_human")
         resumed = on_human_resume(execution_id=ex.id, event_id="e2")
         self.assertEqual(resumed.business_status, "running")
-        self.assertIsNone(resumed.current_member_id)  # 清成员，等下个 agent 分派再设
+        self.assertEqual(NodeRuntimeRecord.objects.get(execution=ex, node_key="human").status, "success")
 
     def test_resume_requires_waiting(self):
         ex = self._running()

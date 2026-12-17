@@ -74,6 +74,7 @@ fi
 # 老的 connector:plane-supplements:fetch_supplements 双轨退役方向。
 # upload_file 产出文件回传（12-05 定向）：生成文件上传对象存储供用户下载。
 TOOL_DEFS="request_human_input|Request human input (blocking ask)|平台工具：请求人工输入（阻塞等待答复）
+read_attachment|Read task attachments and node artifacts|平台工具：读取任务附件与节点完整产物
 read_supplements|Query task supplements by ticket|平台工具：票据查询执行中补充资料
 upload_file|Upload generated file for user download|平台工具：上传产出文件供用户下载"
 OFF_LIST=$(api "$AGWMNGR/api/platform/v1/catalog/offerings?category=tool" || echo '{"items":[]}')

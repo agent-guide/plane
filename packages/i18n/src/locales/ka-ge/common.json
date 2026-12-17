@@ -910,5 +910,6 @@
   },
   "greeting_morning": "დილა მშვიდობისა",
   "greeting_afternoon": "შუადღე მშვიდობისა",
-  "greeting_evening": "საღამო მშვიდობისა"
+  "greeting_evening": "საღამო მშვიდობისა",
+  "common.actions.download": "Download"
 }

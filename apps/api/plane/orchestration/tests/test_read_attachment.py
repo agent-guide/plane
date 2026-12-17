@@ -82,6 +82,29 @@ class AttachmentReadTests(AgentAskTestBase):
         r = self._get(str(uuid.uuid4()), self._issue_grant())
         self.assertEqual(r.status_code, 404)
 
+    def test_agent_output_is_limited_to_current_execution_ancestors(self):
+        asset = self._upload("上游产出.txt", "完整上游内容".encode())
+        asset.attributes.update({
+            "agent_generated": True, "execution_id": str(self.ex.id), "node_key": "upstream_0",
+        })
+        asset.save(update_fields=["attributes"])
+        definition = self.ex.binding.workflow_version.definition
+        definition["nodes"].append({"key": "upstream_0", "type": "ai"})
+        definition["nodes"].append({"key": "parallel_1", "type": "ai"})
+        definition["edges"].append({"source": "upstream_0", "target": "analyze_0"})
+        self.ex.binding.workflow_version.definition = definition
+        self.ex.binding.workflow_version.save(update_fields=["definition"])
+        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 200)
+
+        asset.attributes["node_key"] = "parallel_1"
+        asset.save(update_fields=["attributes"])
+        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 404)
+
+        asset.attributes["node_key"] = "upstream_0"
+        asset.attributes["execution_id"] = str(uuid.uuid4())
+        asset.save(update_fields=["attributes"])
+        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 404)
+
     def test_bad_ticket_403(self):
         asset = self._upload("说明.txt", "x".encode())
         r = self._get(str(asset.id), "expired-ticket")

@@ -191,12 +191,19 @@ def _validate_version_roster(version: "WorkflowVersion", team: AgentTeam) -> Non
     for node in nodes:
         if node.get("type") in ("ai", "condition"):
             expert = node.get("expertId") or ""
-            if expert and expert not in agent_ids:
+            if node.get("type") == "condition" and not expert and not node.get("internalRouter"):
+                raise TeamDomainError("workflow_node_invalid", f"Condition node '{node.get('name') or node.get('key')}' requires an agent")
+            if expert and expert not in agent_ids and not node.get("internalRouter"):
                 raise TeamDomainError("workflow_agent_not_in_team", f"Node '{node.get('name') or node.get('key')}' references an agent outside the team roster")
         elif node.get("type") == "human_approval":
-            approver = node.get("approverUserId") or ""
-            if approver and str(approver) not in {str(u) for u in human_ids}:
+            from .issue_state_sync import approver_user_ids_of
+            approvers = approver_user_ids_of(node)
+            if any(str(u) not in {str(v) for v in human_ids} for u in approvers):
                 raise TeamDomainError("workflow_approver_not_in_team", f"Node '{node.get('name') or node.get('key')}' references an approver outside the team roster")
+            if not approvers and not human_ids:
+                raise TeamDomainError(
+                    "workflow_approver_unavailable",
+                    f"Node '{node.get('name') or node.get('key')}' has no eligible human responder")
 
 
 def bind_project(*, project, team: AgentTeam, user_id, is_admin: bool,

@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Günaydın",
   "greeting_afternoon": "İyi öğleden sonra",
-  "greeting_evening": "İyi akşamlar"
+  "greeting_evening": "İyi akşamlar",
+  "common.actions.download": "Download"
 }

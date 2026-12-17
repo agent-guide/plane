@@ -122,6 +122,9 @@ class DagNodeFailEndpointTests(StartExecutionTestBase):
              "payload": {"executionId": ex.id, "engine_run_ref": "af-run-fail"}},
             content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
         self.assertEqual(r.status_code, 200, r.content)
+        from plane.orchestration.models import NodeRuntimeRecord
+        NodeRuntimeRecord.objects.create(
+            execution=ex, node_key="agent_1_0", engine_token="sensor-token")
         return ex
 
     def test_fail_registers_record_settles_and_comments_reason(self):
@@ -130,7 +133,7 @@ class DagNodeFailEndpointTests(StartExecutionTestBase):
         ex = self._start_with_run_ref()
         r = self.internal.post(
             "/api/internal/workflow-runs/af-run-fail/nodes/agent_1_0/fail/",
-            {"eventId": "sensor-fail:af-run-fail:agent_1_0",
+            {"eventId": "sensor-fail:af-run-fail:agent_1_0", "engineToken": "sensor-token",
              "result": {"error": "node agent_1_0 wait timed out (7 days), execution stopped", "timeout": True}},
             content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
         self.assertEqual(r.status_code, 200, r.content)
@@ -153,7 +156,7 @@ class DagNodeFailEndpointTests(StartExecutionTestBase):
         for _ in range(2):
             self.internal.post(
                 "/api/internal/workflow-runs/af-run-fail/nodes/agent_1_0/fail/",
-                {"eventId": "sensor-fail:af-run-fail:agent_1_0",
+                {"eventId": "sensor-fail:af-run-fail:agent_1_0", "engineToken": "sensor-token",
                  "result": {"error": "boom"}},
                 content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
         self.assertEqual(

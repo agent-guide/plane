@@ -910,5 +910,6 @@
   },
   "greeting_morning": "Bună dimineața",
   "greeting_afternoon": "Bună ziua",
-  "greeting_evening": "Bună seara"
+  "greeting_evening": "Bună seara",
+  "common.actions.download": "Download"
 }

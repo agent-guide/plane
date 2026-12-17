@@ -1,0 +1,57 @@
+# Copyright © 2026 agent-guide contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""节点事实 → 执行控制状态的聚合投影。
+
+纯判定与数据库推进分离，便于完整组合测试。终态仍由引擎终态事件/受控取消
+结算；本模块只处理 queued/running/waiting_human 的非终态投影。
+"""
+from __future__ import annotations
+
+
+def aggregated_status(*, current: str, engine_run_ref: str, node_statuses: list[str]) -> str:
+    from .state_machine import TERMINAL_STATUSES
+    if current in TERMINAL_STATUSES or current == "blocked":
+        return current
+    if not engine_run_ref and current == "queued":
+        return "queued"
+    if any(s in ("running", "retrying") for s in node_statuses):
+        return "running"
+    if "waiting_human" in node_statuses:
+        return "waiting_human"
+    # PENDING=调度中；全部节点终态但 DAG 终态事件未到=结算中。两者都不得
+    # 擅自推导 completed，终态权威仍在 DAG run。
+    return "running"
+
+
+def refresh_execution_status(execution, *, event_id: str):
+    from .execution import transition_execution
+    from .state_machine import TERMINAL_STATUSES
+    if execution.business_status in TERMINAL_STATUSES:
+        return execution
+    target = aggregated_status(
+        current=execution.business_status,
+        engine_run_ref=execution.engine_run_ref,
+        node_statuses=list(execution.node_records.values_list("status", flat=True)),
+    )
+    if target == execution.business_status:
+        try:
+            from .execution_members import sync_execution_assignees
+            sync_execution_assignees(execution)
+        except Exception as exc:
+            import logging
+            logging.getLogger("plane.orchestration").exception("assignee projection failed: %s", exc)
+        return execution
+    if execution.business_status == "queued" and execution.engine_run_ref:
+        # started 事件迟到/丢失但节点回调已证明引擎启动：先走法定 queued→running，
+        # 再进入等待，不扩张状态机转移表。
+        execution = transition_execution(
+            execution=execution, target="running", event_id=f"{event_id}:started")
+    if target == execution.business_status:
+        try:
+            from .execution_members import sync_execution_assignees
+            sync_execution_assignees(execution)
+        except Exception as exc:
+            import logging
+            logging.getLogger("plane.orchestration").exception("assignee projection failed: %s", exc)
+        return execution
+    return transition_execution(execution=execution, target=target, event_id=event_id)

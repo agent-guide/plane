@@ -106,9 +106,52 @@ class HumanRedoTestBase(TestCase):
         return client.post(
             f"/api/workspaces/hrws-orch/agent-teams/approvals/{approval.id}/",
             {"decision": decision, "reason": reason}, content_type="application/json")
+    def _finish_rerun(self, ex):
+        from unittest.mock import Mock, patch
+        from plane.orchestration.reruns import handle_rerun
+        operation = ex.reruns.order_by("-created_at").first()
+        self.assertIsNotNone(operation)
+        client = Mock()
+        with patch("plane.orchestration.worker.airflow_client_from_env", return_value=client):
+            handle_rerun(operation.id)
+        operation.refresh_from_db()
+        self.assertEqual(operation.status, "ready", operation.error)
+        return operation, client
 
+    def _start_node(self, ex, node_key):
+        import os
+        from django.test import Client
+        os.environ["ORCHESTRATION_INTERNAL_TOKEN"] = "redo-token"
+        if not ex.engine_run_ref:
+            ex.engine_run_ref = str(ex.id)
+            ex.save(update_fields=["engine_run_ref"])
+        client = Client()
+        response = client.post(
+            f"/api/internal/workflow-runs/{ex.engine_run_ref or ex.id}/nodes/{node_key}/start/",
+            {"eventId": f"start:{node_key}:redo"}, content_type="application/json",
+            HTTP_X_ORCHESTRATION_TOKEN="redo-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response
 
 class HumanRedoTests(HumanRedoTestBase):
+    def test_redo_preview_is_read_only_and_lists_affected_steps(self):
+        ex, approval = self._waiting_confirm()
+        from django.test import Client
+        client = Client(); client.force_login(self.owner)
+        response = client.post(
+            f"/api/workspaces/hrws-orch/agent-teams/approvals/{approval.id}/",
+            {"decision": "rejected", "reason": "金额错误", "redoAction": "redo_content", "previewRedo": True},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["target"]["key"], "analyze_0")
+        self.assertEqual([step["key"] for step in body["affectedSteps"]], ["analyze_0", "confirm_1"])
+        approval.refresh_from_db(); ex.refresh_from_db()
+        self.assertEqual(approval.result, "pending")
+        self.assertFalse(ex.reruns.exists())
+        self.assertEqual(NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0").status, "success")
+
     def test_reject_redoes_upstream_and_requeues_confirm(self):
         ex, approval = self._waiting_confirm()
         r = self._answer(approval, "rejected", "gross weight should be 480")
@@ -116,7 +159,7 @@ class HumanRedoTests(HumanRedoTestBase):
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "running")  # 未取消
         upstream = NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0")
-        self.assertEqual(upstream.status, NodeRuntimeRecord.Status.RUNNING)
+        self.assertEqual(upstream.status, NodeRuntimeRecord.Status.PENDING)
         self.assertEqual(upstream.attempt, 2)
         self.assertEqual(upstream.failure_retries, 0)
         self.assertIn("480", upstream.human_answer)
@@ -128,6 +171,13 @@ class HumanRedoTests(HumanRedoTestBase):
         confirm = NodeRuntimeRecord.objects.get(execution=ex, node_key="confirm_1")
         self.assertEqual(confirm.status, NodeRuntimeRecord.Status.PENDING)
         from .conftest import DEFERRED
+        operation, engine = self._finish_rerun(ex)
+        engine.rerun_subgraph.assert_called_once()
+        self.assertEqual(set(engine.rerun_subgraph.call_args.kwargs["task_ids"]),
+                         {"analyze_0", "confirm_1"})
+        self._start_node(ex, "analyze_0")
+        upstream.refresh_from_db()
+        self.assertEqual(upstream.status, NodeRuntimeRecord.Status.RUNNING)
         entry = DEFERRED.get(f"agent_call:{ex.id}:analyze_0:2")
         self.assertIsNotNone(entry)
         self.assertEqual(entry[0], "orchestration.agent_invoke")
@@ -149,7 +199,18 @@ class HumanRedoTests(HumanRedoTestBase):
         r = self._answer(approval, "rejected", "gross weight should be 480")
         self.assertEqual(r.status_code, 200, r.content)
         upstream = NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0")
-        # 驳回后 round_started_at 必须推进（> 旧值），否则重跑轮 startedAt 错位
+        # clear 前只允许排队；ready 并实际 start 后才记录本轮开始时刻。
+        self.assertIsNone(upstream.round_started_at)
+        self._finish_rerun(ex)
+        self._start_node(ex, "analyze_0")
+        upstream.refresh_from_db()
+        self.assertIsNone(upstream.round_started_at)  # sensor start 仅入队
+        from unittest.mock import patch
+        from plane.orchestration.worker import handle_agent_invoke
+        with patch("plane.orchestration.worker.invoke_agent_node", side_effect=RuntimeError("stop after start")):
+            with self.assertRaises(RuntimeError):
+                handle_agent_invoke(execution_id=ex.id, node_key="analyze_0", attempt=2)
+        upstream.refresh_from_db()
         self.assertIsNotNone(upstream.round_started_at)
         self.assertGreater(upstream.round_started_at, old_start)
 
@@ -237,9 +298,14 @@ class HumanRedoTests(HumanRedoTestBase):
         r = self._answer(approval, "rejected", "gross weight mismatch")
         self.assertEqual(r.status_code, 200, r.content)
         ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "running")  # clear 准备中
+        self._finish_rerun(ex)
+        on_human_handoff(execution_id=ex.id, event_id="handoff:first:redo",
+                         member=None, node_ref="first_0")
+        ex.refresh_from_db()
         self.assertEqual(ex.business_status, "waiting_human")  # 退回后仍等人
         first = NRR.objects.get(execution=ex, node_key="first_0")
-        self.assertEqual(first.status, NRR.Status.PENDING)
+        self.assertEqual(first.status, NRR.Status.WAITING_HUMAN)
         self.assertEqual((first.result or {}), {})  # 旧产出作废
         second = NRR.objects.get(execution=ex, node_key="second_1")
         self.assertEqual(second.status, NRR.Status.PENDING)

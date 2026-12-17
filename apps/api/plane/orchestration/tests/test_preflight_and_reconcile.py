@@ -44,6 +44,19 @@ class PreflightDeploymentTests(StartExecutionTestBase):
             ex = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
         self.assertEqual(ex.business_status, "queued")
 
+    def test_internal_router_never_degrades_availability_check(self):
+        self.version.definition["nodes"].append({
+            "key": "route_9", "type": "condition", "internalRouter": True,
+            "expertId": "agent:t1:workflow-router",
+        })
+        self.version.save(update_fields=["definition"])
+        with mock.patch("plane.orchestration.agent_directory.missing_deployments", return_value=None):
+            with self.assertRaises(TeamDomainError) as ctx:
+                start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
+        self.assertEqual(ctx.exception.code, "not_deployed")
+        self.assertIn("availability could not be verified", ctx.exception.message)
+        self.assertFalse(WorkItemExecution.objects.filter(issue=self.issue).exists())
+
     def test_all_deployed_proceeds(self):
         with mock.patch(
             "plane.orchestration.agent_directory.missing_deployments",

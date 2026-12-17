@@ -19,18 +19,26 @@ export type WorkflowGraphNodeData = {
   connections?: Record<string, string>;
   params?: Record<string, unknown>;
   message?: string;
+  approverUserIds?: string[];
   [key: string]: unknown;
 };
 export type WorkflowGraphNode = {
   id: string;
-  type: "agent" | "tool" | "human_confirm" | "condition";
+  type: "agent" | "tool" | "human_confirm";
   position?: { x: number; y: number };
   data: WorkflowGraphNodeData;
 };
 export type WorkflowGraph = {
   version: number;
   nodes: WorkflowGraphNode[];
-  edges: Array<{ id?: string; source: string; target: string; label?: string }>;
+  edges: Array<{
+    id?: string;
+    source: string;
+    target: string;
+    label?: string;
+    description?: string;
+    dispatch?: { mode: "single" | "multiple"; prompt?: string; expertId?: string };
+  }>;
 };
 
 export type TeamWorkflow = {
@@ -204,7 +212,7 @@ class AgentTeamWorkflowService {
     return expertsRequest((headers) => expertsHttp.get("/api/v1/workflow-tools", { headers }).then((r) => r.data));
   }
 
-  /** 审批人候选：租户成员（与画布 human_confirm 的 approverUserId 契约一致）。 */
+  /** 审批人候选：租户成员（与画布 human_confirm 的 approverUserIds 契约一致）。 */
   async listTenantMembers(tenantId: string): Promise<Array<{ userId: string; name?: string; email?: string }>> {
     const payload = await expertsRequest((headers) =>
       expertsHttp.get(`/api/v1/tenants/${tenantId}/members`, { headers }).then((r) => r.data)

@@ -45,7 +45,7 @@ def command_exists(idempotency_key: str) -> bool:
 
 
 def defer_command(*, idempotency_key: str, task_name: str, payload: dict,
-                  lock: str | None = None) -> bool:
+                  lock: str | None = None, schedule_in: dict | None = None) -> bool:
     """永久幂等投递：同键已投递过（任意状态）则跳过。
 
     等价旧 `OrchestrationOutbox.get_or_create(idempotency_key=...)`——库的
@@ -57,14 +57,21 @@ def defer_command(*, idempotency_key: str, task_name: str, payload: dict,
         _xact_advisory_lock(idempotency_key)
         if command_exists(idempotency_key):
             return False
-        app.configure_task(task_name, queueing_lock=idempotency_key,
-                           lock=lock).defer(**payload)
+        options = {"queueing_lock": idempotency_key, "lock": lock}
+        if schedule_in is not None:
+            options["schedule_in"] = schedule_in
+        app.configure_task(task_name, **options).defer(**payload)
         return True
 
 
 def execution_lock(execution_id: str) -> str:
-    """同执行串行锁键（跨执行并行）。"""
+    """执行级控制命令锁键。"""
     return f"exec:{execution_id}"
+
+
+def node_lock(execution_id: str, node_key: str) -> str:
+    """同节点互斥、跨节点并行；不依赖队列顺序保证业务正确性。"""
+    return f"exec:{execution_id}:node:{node_key}"
 
 
 # ---------------------------------------------------------------- 任务定义
@@ -142,6 +149,18 @@ def human_resume_task(executionId: str, approvalId: str | None = None) -> None:
     handle_human_resume(execution_id=executionId, approval_id=approvalId)
 
 
+@app.task(name="orchestration.tool_invoke")
+def tool_invoke_task(executionId: str, nodeKey: str, attempt: int = 1) -> None:
+    from .tool_runtime import handle_tool_invoke
+    handle_tool_invoke(execution_id=executionId, node_key=nodeKey, attempt=attempt)
+
+
+@app.task(name="orchestration.rerun_subgraph")
+def rerun_subgraph_task(rerunId: str) -> None:
+    from .reruns import handle_rerun
+    handle_rerun(rerunId)
+
+
 # ---------------------------------------------------------------- periodic
 # 旧 worker_loop 三循环之二（对账）+ stalled 回收，粒度：库 periodic 走 cron
 # 分钟级；对账均为兜底路径（事件链是主路径），publishing 面对的 DAG 扫描
@@ -162,7 +181,7 @@ def reconcile_runs_task(context, timestamp: int) -> None:  # pragma: no cover - 
     reconcile_runs_once()
 
 
-@app.periodic(cron="*/10 * * * *")
+@app.periodic(cron="* * * * *")
 @app.task(name="orchestration.retry_stalled", pass_context=True)
 def retry_stalled_task(context, timestamp: int) -> None:
     """库文档标准姿势：捞心跳停止的 worker 遗留的 doing job 并重排队。

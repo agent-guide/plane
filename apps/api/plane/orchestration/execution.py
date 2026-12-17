@@ -20,18 +20,13 @@ from .state_machine import TERMINAL_STATUSES, require_transition
 # 引擎终态 → 业务终态（规格第 4 节调用点 5）
 ENGINE_TERMINAL_MAP = {"success": "completed", "failed": "failed", "cancelled": "cancelled"}
 
-# 哨兵：区分「事件未携带成员」（保持现状）与「显式清空成员」（人工答复恢复）。
-_UNSET = object()
 
-
-def transition_execution(*, execution: WorkItemExecution, target: str, event_id: str,
-                         member=_UNSET) -> WorkItemExecution:
+def transition_execution(*, execution: WorkItemExecution, target: str, event_id: str) -> WorkItemExecution:
     """核心转移：守卫 + 乐观锁 + 终态副作用。
 
     任何失败都不落库、不改内存对象（调用方按 TeamDomainError 处理）。
     """
     current = execution.business_status
-    prev_member = execution.current_member  # 转移前执行成员（§7.3 换牌的「上一任」）
     require_transition(current, target)  # 非法转移 → InvalidTransition(400 语义)
     event_id = (event_id or "")[:64]  # last_event_id varchar(64)：幂等锚截断防 DataError
     terminal = target in TERMINAL_STATUSES
@@ -42,11 +37,6 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
         business_status=current,                          # 状态双条件
     ).update(
         business_status=target,
-        current_member=(
-            None if terminal or member is None
-            else execution.current_member if member is _UNSET
-            else member
-        ),
         transition_version=F("transition_version") + 1,
         last_event_id=event_id,
         completed_at=now if terminal else None,
@@ -61,12 +51,8 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
         from .issue_state_sync import sync_issue_state
         issue = execution.issue
         sync_issue_state(issue=issue, business_status=target)
-        if member is not _UNSET or target in ("waiting_human",):
-            from .bot_provisioning import sync_issue_assignee
-            sync_issue_assignee(
-                issue=issue, previous_member=prev_member,
-                next_member=(None if target in TERMINAL_STATUSES else execution.current_member),
-                workspace_id=str(issue.workspace_id))
+        from .execution_members import sync_execution_assignees
+        sync_execution_assignees(execution, terminal=terminal)
     except Exception as exc:
         import logging
         logging.getLogger("plane.orchestration").exception("issue projection failed: %s", exc)
@@ -122,33 +108,17 @@ def on_human_handoff(*, execution_id: str, event_id: str, member, node_ref: str 
     from .execution_context import frozen_definition
     node = next((n for n in (frozen_definition(ex).get("nodes") or [])
                  if n.get("key") == node_ref), {})
-    from .issue_state_sync import approver_user_id_of
-    approver_id = approver_user_id_of(node)
-    approver_member = None
-    if member is None and approver_id:
-        # current_member 是 AgentTeamMember FK——审批人在团队里才可入位；
-        # 不在团队时 member 保持 None，审批人上牌走转移后显式指派（下方）
-        from .models import AgentTeamMember
-        approver_member = AgentTeamMember.objects.filter(
-            team=ex.binding.team, kind="human", user_id=approver_id).first()
-        member = approver_member
-    if ex.business_status == "waiting_human":
-        execution = ex
-    else:
-        execution = transition_execution(execution=ex, target="waiting_human", event_id=event_id, member=member)
-    _ensure_pending_approval(execution, member, node_ref, default_assignee_id=approver_id)
-    # 审批人不在团队成员时：上牌仍归指定审批人（IssueAssignee FK=User，语义正确）
-    if approver_member is None and approver_id and execution.current_member_id is None:
-        from plane.db.models.issue import IssueAssignee
-        from plane.db.models.project import ProjectMember
-        issue = execution.issue
-        ProjectMember.objects.get_or_create(
-            project_id=issue.project_id, member_id=approver_id, defaults={"role": 15, "is_active": True})
-        IssueAssignee.objects.get_or_create(
-            issue=issue, assignee_id=approver_id, defaults={"project_id": issue.project_id})
-        # 等待人工：摘 agent bot（历史失败转移可能遗留 prev 成员缺失，兜底按 bot 清）
-        IssueAssignee.objects.filter(issue=issue, assignee__is_bot=True).delete()
-    return execution
+    from .issue_state_sync import approver_user_ids_of
+    approver_ids = approver_user_ids_of(node)
+    approver_id = approver_ids[0] if approver_ids else None
+    from .node_runtime import NodeRuntimeRecord
+    record, _ = NodeRuntimeRecord.objects.get_or_create(execution=ex, node_key=node_ref)
+    if record.status not in (NodeRuntimeRecord.Status.SUCCESS, NodeRuntimeRecord.Status.CANCELLED):
+        record.status = NodeRuntimeRecord.Status.WAITING_HUMAN
+        record.save(update_fields=["status", "updated_at"])
+    _ensure_pending_approval(ex, member, node_ref, default_assignee_id=approver_id)
+    from .execution_status import refresh_execution_status
+    return refresh_execution_status(ex, event_id=event_id)
 
 
 def _ensure_pending_approval(execution, member, node_ref: str = "human", *, default_assignee_id=None) -> None:
@@ -181,28 +151,53 @@ def _ensure_pending_approval(execution, member, node_ref: str = "human", *, defa
         "value": o.get("value"),
         "terminal": bool(o.get("terminal", o.get("terminate", False))),
     } for o in options if isinstance(o, dict) and o.get("label")]
-    # 问句 = 画布配置文案 + 需要拍板的内容本身（直接前序步骤的产出，
-    # agent 归纳的 markdown 原文）。不逐节点罗列、不加【xx 的输出】
-    # 工程化包装——审批人看的是待确认内容，不是执行日志回放
+    # 问句只携带本节点直接上游产出；并行兄弟与无关祖先不得串入确认单。
     question = (node or {}).get("message") or ""
     try:
         from .node_runtime import NodeRuntimeRecord
-        prior = NodeRuntimeRecord.objects.filter(
-            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).exclude(node_key=node_ref).order_by("-updated_at").first()
-        content = (((prior.result or {}).get("output")) or "").strip() if prior else ""
-        if content:
-            question = (question + "\n\n" if question else "") + content
+        parent_keys = {
+            e.get("source") for e in (definition.get("edges") or [])
+            if e.get("target") == node_ref
+        }
+        order_by_key = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
+        priors = sorted(
+            NodeRuntimeRecord.objects.filter(
+                execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
+                node_key__in=parent_keys),
+            key=lambda r: order_by_key.get(r.node_key, 0),
+        )
+        contents = [(((p.result or {}).get("conclusion") or (p.result or {}).get("output") or "").strip())
+                    for p in priors]
+        contents = [c for c in contents if c]
+        if contents:
+            question = (question + "\n\n" if question else "") + "\n\n".join(contents)
     except Exception:
         pass
-    # assignee：人类成员 > definition 钉的审批人 > 不钉（全员可答）
-    assignee_id = getattr(member, "user_id", None) or _as_uuid((node or {}).get("approverUserId")) or _as_uuid(default_assignee_id)
-    BusinessApproval.objects.create(
+    from .issue_state_sync import approver_user_ids_of
+    candidate_ids = approver_user_ids_of(node or {})
+    member_user_id = getattr(member, "user_id", None)
+    if not candidate_ids and member_user_id:
+        candidate_ids = [str(member_user_id)]
+    if not candidate_ids and default_assignee_id:
+        candidate_ids = [str(default_assignee_id)]
+    approval = BusinessApproval.objects.create(
         execution=execution, node_ref=node_ref, options=options,
         question=question,
         free_text=bool((node or {}).get("freeText")),
-        assignee_id=assignee_id,
     )
+    from .models import BusinessApprovalCandidate
+    BusinessApprovalCandidate.objects.bulk_create([
+        BusinessApprovalCandidate(approval=approval, user_id=user_id)
+        for user_id in candidate_ids
+    ])
+    from .node_runtime import NodeRuntimeRecord
+    target_record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_ref).first()
+    if target_record is not None and target_record.human_answer:
+        approval.question = ((approval.question or "").rstrip()
+                             + "\n\n" + RETURN_REASON_PREFIX + target_record.human_answer.strip())
+        approval.save(update_fields=["question", "updated_at"])
+        target_record.human_answer = ""
+        target_record.save(update_fields=["human_answer", "updated_at"])
 
 
 def _as_uuid(value):
@@ -215,137 +210,90 @@ def _as_uuid(value):
         return None
 
 
-def on_human_resume(*, execution_id: str, event_id: str) -> WorkItemExecution:
-    """调用点 4：人工答复 → waiting_human→running + 清成员 + 人工节点收口 success
-    （引擎 sensor 轮询 observe 到 success 才放行后续节点）。"""
+def on_human_resume(*, execution_id: str, event_id: str, node_ref: str | None = None) -> WorkItemExecution:
+    """只收口被答复的人工节点；其他并行等待点保持不变。"""
     ex = _load_active(execution_id)
-    if ex.business_status != "waiting_human":
-        raise TeamDomainError("execution_resume_conflict", "Execution is not waiting for a human")
-    resumed = transition_execution(execution=ex, target="running", event_id=event_id, member=None)
     from .node_runtime import NodeRuntimeRecord
-    from .execution_context import frozen_definition
-    definition = frozen_definition(ex)
-    human_keys = {n.get("key") for n in (definition.get("nodes") or []) if n.get("type") == "human_approval"}
-    # 保留已有 result（通过路径先落的拍板备注/附件 output——下游 prior_outputs
-    # 携带），resumedBy 仅补充不覆盖
-    for rec in NodeRuntimeRecord.objects.filter(
-            execution=ex, node_key__in=human_keys, status=NodeRuntimeRecord.Status.RUNNING):
-        rec.status = NodeRuntimeRecord.Status.SUCCESS
-        rec.result = {**(rec.result or {}), "resumedBy": event_id}
-        rec.save(update_fields=["status", "result"])
-    return resumed
+    records = NodeRuntimeRecord.objects.filter(
+        execution=ex,
+        status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.WAITING_HUMAN],
+    )
+    if node_ref is not None:
+        records = records.filter(node_key=node_ref)
+    else:
+        # 兼容内部旧调用：仅在等待点唯一时允许省略 node_ref，绝不批量收口。
+        from .execution_context import frozen_definition
+        human_keys = {
+            n.get("key") for n in (frozen_definition(ex).get("nodes") or [])
+            if n.get("type") == "human_approval"
+        }
+        scoped = records.filter(node_key__in=human_keys) if human_keys else records
+        if scoped.count() != 1:
+            raise TeamDomainError("execution_resume_conflict", "Exactly one waiting human node is required")
+        records = scoped
+    record = records.first()
+    if record is None:
+        raise TeamDomainError("execution_resume_conflict", "Execution has no matching waiting human node")
+    record.status = NodeRuntimeRecord.Status.SUCCESS
+    record.result = {**(record.result or {}), "resumedBy": event_id}
+    record.save(update_fields=["status", "result", "updated_at"])
+    from .execution_status import refresh_execution_status
+    return refresh_execution_status(ex, event_id=event_id)
 
 
-def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: str) -> tuple:
-    """人工确认「驳回=重做」（v2 定案 2026-11-15）：修改要求注入上游最近
-    AI/条件节点重跑，跑完经 sensor start 重入确认节点（新一轮审批）。
-
-    - 反馈文本（驳回理由 + 附件内容块）落上游节点 human_answer，随
-      agent.invoke 幂等命令重派（attempt 单调自增，B1 预算不占）。
-      文本带【驳回修改要求】前缀：worker 注入端据此追加「直接输出修订后
-      终稿、不复述修改过程」纪律（确认人看到的就是干净新版）。
-    - 确认节点记录回 PENDING：sensor 观察到后 POST start 重建审批；
-      start 侧有「上游在跑不 handoff」守卫，确保新审批带的是改后产出。
-    - 上游无 AI/条件节点（纯人工流程）不可重做——调用方按此先验隐藏按钮。
-    - 返回 (execution, target_node_def)：target 供调用方按上游节点 expertId
-      解析真正负责重做的员工（回执署名）。
-    """
-    from .models import NodeRuntimeRecord
+def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: str,
+                  target_node_ref: str | None = None, requested_by=None, approval_id=None,
+                  redo_action: str = "redispatch") -> tuple:
+    """驳回重做：内容重跑业务节点，路径重跑只重跑分派。"""
+    if redo_action not in ("redo_content", "redispatch"):
+        raise TeamDomainError("workflow_node_invalid", "Unknown redo action")
     ex = _load_active(execution_id)
     from .execution_context import frozen_definition
+    from .graph_utils import nearest_redo_targets
     definition = frozen_definition(ex)
-    nodes = definition.get("nodes") or []
-    edges = definition.get("edges") or []
-    # node_ref 的全部上游（传递闭包，edges 方向 source→target）
-    ancestors, frontier = set(), {node_ref}
-    while frontier:
-        frontier = {e.get("source") for e in edges if e.get("target") in frontier}
-        ancestors |= frontier
-    # 定义序中最近的 AI/条件上游
-    target_def = next((n for n in reversed(nodes)
-                       if n.get("key") in ancestors and n.get("type") in ("ai", "condition")), None)
+    candidates = nearest_redo_targets(
+        definition, node_ref, {"ai", "tool"} if redo_action == "redo_content" else {"ai", "condition"})
+    target_def = next((n for n in candidates if n.get("key") == target_node_ref), None)
     if target_def is None:
-        raise TeamDomainError("redo_no_upstream", "No upstream AI node to redo from")
-    target = target_def["key"]
+        if target_node_ref is None and len(candidates) == 1:
+            target_def = candidates[0]
+        elif len(candidates) > 1:
+            raise TeamDomainError("redo_target_required", "Multiple upstream redo targets")
+        else:
+            raise TeamDomainError("redo_no_upstream", "No upstream AI node to redo from")
     if not feedback.startswith(REDO_FEEDBACK_PREFIX):
         feedback = f"{REDO_FEEDBACK_PREFIX}{feedback}"
-    upstream, _ = NodeRuntimeRecord.objects.get_or_create(execution=ex, node_key=target)
-    # 快照当前轮（含 trace/产出），reset 后开始新轮（12-07 消息流按轮回放）
-    from .node_runtime import AttemptReason, snapshot_attempt
-    attempt = snapshot_attempt(upstream, reason=AttemptReason.REDO_REJECT,
-                               trigger=feedback.removeprefix(REDO_FEEDBACK_PREFIX).strip())
-    upstream.failure_retries = 0
-    upstream.human_answer = feedback
-    upstream.save(update_fields=["attempts", "attempt", "status", "trace", "result",
-                                 "failure_retries", "human_answer", "round_started_at",
-                                 "updated_at"])
-    # 确认节点回 PENDING（sensor 下一 poke 重建审批）
-    NodeRuntimeRecord.objects.filter(execution=ex, node_key=node_ref).exclude(
-        status=NodeRuntimeRecord.Status.PENDING
-    ).update(status=NodeRuntimeRecord.Status.PENDING)
-    payload = {
-        "executionId": ex.id, "nodeKey": target,
-        "attempt": attempt,
-        "humanAnswer": feedback,
-    }
-    from .tasks import defer_command, execution_lock
-    defer_command(
-        idempotency_key=f"agent_call:{ex.id}:{target}:{attempt}",
-        task_name="orchestration.agent_invoke",
-        payload=payload, lock=execution_lock(ex.id))
-    # 执行回 running（waiting_human → running；已 running 幂等跳过）
-    if ex.business_status == "waiting_human":
-        transition_execution(execution=ex, target="running", event_id=event_id)
-    else:
-        ex.refresh_from_db()
+    from .reruns import create_rerun
+    ex, _ = create_rerun(execution=ex, source_node_key=node_ref, target_def=target_def,
+                         feedback=feedback, event_id=event_id, kind="redo",
+                         requested_by=requested_by, approval_id=approval_id)
     return ex, target_def
 
 
 RETURN_REASON_PREFIX = "【下游退回】"
 
 
-def on_human_return(*, execution_id: str, node_ref: str, feedback: str, event_id: str) -> tuple:
-    """人工确认「驳回=退回上游人工节点」（2026-12-06 review 回归定案）。
-
-    与 on_human_redo 对称：驳回沿上游找「最近的可重做对象」——若是人工节点，
-    退回该节点重新确认（该节点产出作废重来），执行保持 waiting_human、
-    驳回意见写进上游审批的提问正文；若是 AI/条件节点则走 redo 重跑；
-    两者都没有（单节点流程）由调用方按终止收口。
-
-    - 上游人工节点记录回 PENDING 且清空 result（重审前不得读到旧产出，
-      _ensure_pending_approval 的「前序产出」拼装同源）；
-    - 当前确认节点回 PENDING：上游重新通过后 sensor 会再次进入本节点。
-    """
-    from .models import BusinessApproval, NodeRuntimeRecord
+def on_human_return(*, execution_id: str, node_ref: str, feedback: str, event_id: str,
+                    target_node_ref: str | None = None, requested_by=None, approval_id=None) -> tuple:
+    """退回上游人工节点；与 AI 重做共用持久子图重跑边界。"""
     ex = _load_active(execution_id)
     from .execution_context import frozen_definition
+    from .graph_utils import nearest_redo_targets
     definition = frozen_definition(ex)
-    nodes = definition.get("nodes") or []
-    edges = definition.get("edges") or []
-    ancestors, frontier = set(), {node_ref}
-    while frontier:
-        frontier = {e.get("source") for e in edges if e.get("target") in frontier}
-        ancestors |= frontier
-    target_def = next((n for n in reversed(nodes)
-                       if n.get("key") in ancestors and n.get("type") == "human_approval"), None)
+    candidates = nearest_redo_targets(definition, node_ref, {"human_approval"})
+    target_def = next((n for n in candidates if n.get("key") == target_node_ref), None)
     if target_def is None:
-        raise TeamDomainError("redo_no_upstream", "No upstream human node to return to")
-    target = target_def["key"]
-    NodeRuntimeRecord.objects.filter(execution=ex, node_key=target).update(
-        status=NodeRuntimeRecord.Status.PENDING, result={})
-    NodeRuntimeRecord.objects.filter(execution=ex, node_key=node_ref).exclude(
-        status=NodeRuntimeRecord.Status.PENDING
-    ).update(status=NodeRuntimeRecord.Status.PENDING)
-    execution = on_human_handoff(execution_id=ex.id, event_id=event_id, member=None, node_ref=target)
-    approval = BusinessApproval.objects.filter(
-        execution=execution, node_ref=target,
-        result=BusinessApproval.Result.PENDING).order_by("-created_at").first()
-    if approval is not None and (feedback or "").strip():
-        approval.question = ((approval.question or "").rstrip()
-                             + "\n\n" + RETURN_REASON_PREFIX + feedback.strip())
-        approval.save(update_fields=["question", "updated_at"])
-    return execution, target_def
-
+        if target_node_ref is None and len(candidates) == 1:
+            target_def = candidates[0]
+        elif len(candidates) > 1:
+            raise TeamDomainError("redo_target_required", "Multiple upstream return targets")
+        else:
+            raise TeamDomainError("redo_no_upstream", "No upstream human node to return to")
+    from .reruns import create_rerun
+    ex, _ = create_rerun(execution=ex, source_node_key=node_ref, target_def=target_def,
+                         feedback=feedback, event_id=event_id, kind="return",
+                         requested_by=requested_by, approval_id=approval_id)
+    return ex, target_def
 
 def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: str,
                  options: list | None = None, free_text: bool = True) -> WorkItemExecution:
@@ -380,16 +328,17 @@ def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: s
         BusinessApproval.objects.create(
             execution=execution, node_ref=node_ref,
             question=question[:2000] or "请补充资料",
-            options=opts, free_text=bool(free_text), assignee_id=None,
+            options=opts, free_text=bool(free_text),
         )
     # 节点级状态同步（2026-11-14）：agent 求助 → 节点置 waiting_human，使
     # Airflow 观察循环把「暂停等人工」与「卡死 running」区分开，避免被
     # execution_timeout 误判重试（WB-4005 双线竞态实证）。
     from .node_runtime import NodeRuntimeRecord
-    NodeRuntimeRecord.objects.filter(
-        execution=execution, node_key=node_ref,
-    ).update(status=NodeRuntimeRecord.Status.WAITING_HUMAN)
-    return execution
+    record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_ref)
+    record.status = NodeRuntimeRecord.Status.WAITING_HUMAN
+    record.save(update_fields=["status", "updated_at"])
+    from .execution_status import refresh_execution_status
+    return refresh_execution_status(execution, event_id=event_id)
 
 
 def on_ask_answered(*, execution_id: str, event_id: str) -> WorkItemExecution:
@@ -428,6 +377,10 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     if updated != 1:
         raise TeamDomainError("execution_cancel_conflict", "Execution state changed concurrently during cancel")
     execution.refresh_from_db()
+    from .models import ExecutionRerun
+    execution.reruns.filter(status__in=[ExecutionRerun.Status.PENDING,
+                                        ExecutionRerun.Status.CLEARING]).update(
+        status=ExecutionRerun.Status.CANCELLED, completed_at=_now)
     # 状态投影（2026-11-05 修）：取消也要打标——漏掉会让卡停在取消前的状态
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
     from .issue_state_sync import sync_issue_state
@@ -440,7 +393,7 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     ).update(status=NodeRuntimeRecord.Status.CANCELLED)
     # 作废待审批（收件箱不残留已取消执行的待办）+ 回收未认领挂载附件（C7）
     for stale in execution.approvals.filter(result=BusinessApproval.Result.PENDING):
-        stale.result = BusinessApproval.Result.REJECTED
+        stale.result = BusinessApproval.Result.CANCELLED
         stale.reason = "执行已取消"
         stale.answered_at = dj_tz.now()
         stale.save(update_fields=["result", "reason", "answered_at"])
@@ -466,6 +419,10 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
     if target is None:
         raise TeamDomainError("engine_status_unknown", f"Unknown engine terminal status: {engine_status}")
     ex = _load_active(execution_id)
+    from .reruns import active_rerun
+    if active_rerun(ex) is not None:
+        # clear 会重新激活 run；ready 前的旧成功/失败不得提前结算业务执行。
+        return ex
     settled = transition_execution(execution=ex, target=target, event_id=event_id)
     # 终局统一收口在跑节点记录（running→cancelled）：Airflow sensor 不会立即
     # 感知执行已终局，残留 running 会让叙事流显示"执行中"呼吸灯
@@ -491,7 +448,8 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
     # 作废待审批 + 回收其未认领挂载附件（C7：执行终结 ⇔ 无 pending 审批 ⇔ 无残留附件）
     for stale in BusinessApproval.objects.filter(
             execution=settled, result=BusinessApproval.Result.PENDING):
-        stale.result = BusinessApproval.Result.REJECTED
+        stale.result = (BusinessApproval.Result.CANCELLED if target in ("failed", "cancelled")
+                        else BusinessApproval.Result.SUPERSEDED)
         stale.reason = "执行已终结"
         stale.answered_at = dj_tz.now()
         stale.save(update_fields=["result", "reason", "answered_at"])
@@ -562,7 +520,7 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     同构）：mode=resume（默认）且上一执行为 failed 终态时——
     - 版本钉死上一执行 frozen 的 workflowVersionId（重试不重解析绑定当前版本，
       换新流程走已有的卡片切流程入口，GH Actions re-run 用原 commit 同律）
-    - 继承上一执行的 SUCCESS 节点记录（含 chosenBranch/prior 产出语义自然成立，
+    - 继承上一执行的 SUCCESS 节点记录（含 chosenBranches/prior 产出语义自然成立，
       传感器首 poke 即见 success 跳过；人工审批已通过的不再重问）——
       copy-forward 是地下管道，界面零标注（设计定案：机制词不上界面）
     - 上一执行无成功节点/继承异常 → 自动回退全量（等价 restart，静默）
@@ -632,6 +590,11 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
         if node.get("type") in ("ai", "condition") and node.get("expertId")
     }
     _missing = missing_deployments(list(_agent_ids), _ws_id)
+    if _missing is None and any(node.get("internalRouter") for node in (version.definition or {}).get("nodes", [])):
+        raise TeamDomainError(
+            "not_deployed",
+            "Platform routing availability could not be verified; retry after the platform connection recovers",
+        )
     if _missing:
         _names = resolve_agent_names(_missing, _ws_id)
         raise TeamDomainError(

@@ -910,5 +910,6 @@
   },
   "greeting_morning": "早安",
   "greeting_afternoon": "午安",
-  "greeting_evening": "晚安"
+  "greeting_evening": "晚安",
+  "common.actions.download": "下载"
 }

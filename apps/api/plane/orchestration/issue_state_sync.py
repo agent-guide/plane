@@ -36,7 +36,17 @@ def sync_issue_state(*, issue, business_status: str) -> None:
         issue.save(update_fields=["state", "updated_at"])
 
 
+def approver_user_ids_of(node: dict) -> list[str]:
+    """人工节点候选人（definition 快照，去空去重保序）。"""
+    raw = node.get("approverUserIds")
+    if raw is None:  # 发布迁移前的只读输入；编译输出只使用数组
+        legacy = str(node.get("approverUserId") or "").strip()
+        raw = [legacy] if legacy else []
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(str(v).strip() for v in raw if str(v or "").strip()))
+
+
 def approver_user_id_of(node: dict) -> str | None:
-    """人工节点指定审批人（definition 快照的 approverUserId）。"""
-    value = str(node.get("approverUserId") or "").strip()
-    return value or None
+    values = approver_user_ids_of(node)
+    return values[0] if values else None

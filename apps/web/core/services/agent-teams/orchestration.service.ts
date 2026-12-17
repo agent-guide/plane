@@ -27,6 +27,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let userAction: string | undefined;
     let retryable: boolean | undefined;
     let errorId: string | undefined;
+    let candidates: Array<{ key: string; name: string }> | undefined;
     try {
       const body = await response.json();
       detail = body?.error ?? body?.detail ?? detail;
@@ -34,6 +35,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       userAction = body?.userAction;
       retryable = body?.retryable;
       errorId = body?.errorId;
+      candidates = body?.candidates;
     } catch {
       /* keep statusText */
     }
@@ -45,6 +47,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       userAction,
       retryable,
       errorId,
+      candidates,
     });
   }
   if (response.status === 204) return undefined as T;
@@ -109,7 +112,7 @@ export interface OrchestrationActiveTask {
   stateColor?: string | null;
   stateGroup?: string | null;
   projectName: string;
-  activeMemberName: string | null;
+  activeMemberNames: string[];
   updatedAt: string;
 }
 
@@ -229,7 +232,7 @@ export interface ShareableIssue {
   stateColor: string | null;
   stateGroup: string | null;
   projectName: string;
-  activeMemberName: string | null;
+  activeMemberNames: string[];
   controlStatus: string | null;
 }
 
@@ -487,7 +490,7 @@ export interface OrchestrationExecution {
   issueId: string;
   bindingId: string;
   businessStatus: string;
-  currentMemberId: string | null;
+  activeMembers: Array<{ id: string; name: string; kind: string }>;
   engineRunRef: string;
   version: number;
   completedAt: string | null;
@@ -711,13 +714,15 @@ export interface OrchestrationWorkItemRuntime {
   issueState?: { name: string; color: string; group: string } | null;
   teamId: string;
   teamName: string;
-  currentMemberName: string | null;
+  activeMembers: Array<{ id: string; name: string; kind: string }>;
   workflowStep: string | null;
+  activeSteps: Array<{ key: string; name: string; status: string; startedAt: string | null }>;
   durationSeconds: number | null;
   engineRunRef: string;
   retryable: boolean;
   artifacts: OrchestrationRuntimeArtifact[];
-  pendingApproval: OrchestrationApproval | null;
+  pendingApprovals: OrchestrationApproval[];
+  canManageApprovals?: boolean;
   /** 全历史执行段（12-08 执行历史：多条执行按时间升序；末段=当前执行）。 */
   executions: OrchestrationExecutionSegment[];
   /** 叙事流「排队中」的未来步骤名（剪枝感知，#3） */
@@ -761,6 +766,18 @@ export async function startExecution(
 }
 
 /** 审批选项（definition 快照）：label 展示 / value 机器值 / terminal 终止分支。 */
+export interface ToolCatalogEntry {
+  tool_name: string;
+  description: string;
+  requires_connection?: boolean;
+  connection_type?: string;
+  params?: Array<{ name: string; required?: boolean; description?: string }>;
+}
+
+export async function listToolCatalog(workspace: string): Promise<ToolCatalogEntry[]> {
+  return request(`${WS(workspace)}/agent-teams/tool-catalog/`);
+}
+
 export interface OrchestrationApprovalOption {
   label: string;
   value: string;
@@ -771,10 +788,16 @@ export interface OrchestrationApproval {
   id: string;
   executionId: string;
   nodeRef: string;
+  kind?: "human" | "branch_selection";
+  selectionMode?: "single" | "multiple";
   question: string;
   options: OrchestrationApprovalOption[];
   freeText: boolean;
-  result: "pending" | "approved" | "rejected";
+  result: "pending" | "approved" | "rejected" | "expired" | "cancelled" | "superseded";
+  candidates?: Array<{ id: string; name: string }>;
+  canAnswer?: boolean;
+  candidateHistory?: Array<{ at: string; by: string; previous: string[]; current: string[] }>;
+  answeredBy?: { id: string; name: string } | null;
   reason: string;
   answeredAt: string | null;
   createdAt: string;
@@ -796,6 +819,18 @@ export interface OrchestrationApproval {
 
 export async function listMyApprovals(workspace: string): Promise<OrchestrationApproval[]> {
   return request(`${WS(workspace)}/agent-teams/approvals/`);
+}
+
+export async function updateApprovalCandidates(
+  workspace: string,
+  approvalId: string,
+  candidateUserIds: string[]
+): Promise<OrchestrationApproval> {
+  return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
+    method: "PATCH",
+    body: JSON.stringify({ candidateUserIds }),
+    headers: csrfHeaders(),
+  });
 }
 
 export type TAnswerAttachmentResult = {
@@ -836,16 +871,72 @@ export async function unregisterApprovalAttachment(
   }
 }
 
+export type RedoPreview = {
+  target: { key: string; name: string };
+  affectedSteps: Array<{ key: string; name: string }>;
+  preservedSteps: Array<{ key: string; name: string }>;
+};
+
+export type DispatchPreviewResult = {
+  mode: "single" | "multiple";
+  branches: Array<{ label: string; description: string; target: string }>;
+  legalOutput: { allowedLabels: string[]; emptyAllowed: boolean; cardinality: "exactly_one" | "one_or_more" };
+  task: { title: string; description: string };
+  files: Array<{ file_id?: string; name?: string; size?: number }>;
+  missing: string[];
+  prompt: string;
+  usesRealExecution: boolean;
+};
+
+export async function previewWorkflowDispatch(
+  workspace: string,
+  projectId: string,
+  workflowId: string,
+  input: { nodeId: string; sample?: string; executionId?: string }
+): Promise<DispatchPreviewResult> {
+  return request(`${WS(workspace)}/projects/${projectId}/workflows/${workflowId}/`, {
+    method: "POST",
+    body: JSON.stringify(input),
+    headers: csrfHeaders(),
+  });
+}
+
+export async function previewApprovalRedo(
+  workspace: string,
+  approvalId: string,
+  reason: string,
+  targetNodeRef?: string,
+  redoAction?: "redo_content" | "redispatch"
+): Promise<RedoPreview> {
+  return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
+    method: "POST",
+    body: JSON.stringify({ decision: "rejected", reason, previewRedo: true, targetNodeRef, redoAction }),
+    headers: csrfHeaders(),
+  });
+}
+
 export async function answerApproval(
   workspace: string,
   approvalId: string,
   decision: "approved" | "rejected",
   reason?: string,
-  attachmentIds?: string[]
-): Promise<{ id: string; result: string; attachmentResults?: TAnswerAttachmentResult[] }> {
+  attachmentIds?: string[],
+  targetNodeRef?: string,
+  redoAction?: "redo_content" | "redispatch",
+  selectedBranches?: string[],
+  retryRouting?: boolean
+): Promise<{ id: string; result: string; attachmentResults?: TAnswerAttachmentResult[]; rerunCount?: number }> {
   return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
     method: "POST",
-    body: JSON.stringify({ decision, reason, attachment_ids: attachmentIds }),
+    body: JSON.stringify({
+      decision,
+      reason,
+      attachment_ids: attachmentIds,
+      targetNodeRef,
+      redoAction,
+      selectedBranches,
+      retryRouting,
+    }),
     headers: csrfHeaders(),
   });
 }
@@ -886,7 +977,11 @@ export const orchestrationService = {
   getWorkItemRuntime,
   cancelWorkItemExecution,
   listMyApprovals,
+  previewWorkflowDispatch,
+  previewApprovalRedo,
   answerApproval,
+  updateApprovalCandidates,
+  listToolCatalog,
   registerApprovalAttachment,
   unregisterApprovalAttachment,
 };

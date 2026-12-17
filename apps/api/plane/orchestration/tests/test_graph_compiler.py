@@ -14,8 +14,6 @@ GOLDEN_GRAPH = {
     "nodes": [
         {"id": "start", "type": "agent", "position": {"x": 0, "y": 0},
          "data": {"name": "起草", "prompt": "起草方案", "expertId": "agent:t:writer", "timeoutSeconds": 300}},
-        {"id": "decide", "type": "condition", "position": {"x": 0, "y": 1},
-         "data": {"name": "评审", "prompt": "判断是否通过", "expertId": "agent:t:reviewer"}},
         {"id": "confirm", "type": "human_confirm", "position": {"x": 0, "y": 2},
          "data": {"name": "人工确认", "approverUserId": "u1", "message": "确认发布？",
                   "options": [{"label": "通过", "value": "ok"}, {"label": "驳回", "value": "no", "terminal": True}]}},
@@ -23,9 +21,8 @@ GOLDEN_GRAPH = {
          "data": {"name": "发布", "toolName": "deploy", "connection": "prod", "params": {"env": "test"}}},
     ],
     "edges": [
-        {"id": "e1", "source": "start", "target": "decide"},
-        {"source": "decide", "target": "confirm", "label": "通过"},
-        {"source": "decide", "target": "call", "label": "直接发布"},
+        {"source": "start", "target": "confirm", "label": "通过", "dispatch": {"mode": "single"}},
+        {"source": "start", "target": "call", "label": "直接发布", "dispatch": {"mode": "single"}},
         {"source": "confirm", "target": "call"},
         {"source": "start", "target": "ghost"},  # 悬挂边 → 丢弃
     ],
@@ -38,16 +35,17 @@ class CompileGoldenTests(SimpleTestCase):
         by_key = {n["key"]: n for n in d["nodes"]}
         # 画布 id → slug_key（拓扑序后缀），position 不进 definition
         self.assertEqual([n["key"] for n in d["nodes"]],
-                         ["start_0", "decide_1", "confirm_2", "call_3"])
+                         ["start_0", "dispatch_start_1", "confirm_2", "call_3"])
         self.assertNotIn("position", str(d))
         # AI/条件节点：expertId+prompt；类型映射 agent/condition → ai/condition
         self.assertEqual(by_key["start_0"]["type"], "ai")
         self.assertEqual(by_key["start_0"]["expertId"], "agent:t:writer")
         self.assertEqual(by_key["start_0"]["timeoutSeconds"], 300)
-        self.assertEqual(by_key["decide_1"]["type"], "condition")
+        self.assertEqual(by_key["dispatch_start_1"]["type"], "condition")
         # 人工节点：approver/options 归一（label 优先、terminal 布尔化）
         human = by_key["confirm_2"]
-        self.assertEqual(human["approverUserId"], "u1")
+        self.assertEqual(human["approverUserIds"], ["u1"])
+        self.assertNotIn("approverUserId", human)
         self.assertEqual(human["options"], [
             {"label": "通过", "value": "ok", "terminal": False},
             {"label": "驳回", "value": "no", "terminal": True},
@@ -59,7 +57,7 @@ class CompileGoldenTests(SimpleTestCase):
         # 边：id 换 key、label 保留；悬挂边消失
         pairs = {(e["source"], e["target"]) for e in d["edges"]}
         self.assertEqual(len(d["edges"]), 4)
-        self.assertIn(("decide_1", "confirm_2"), pairs)
+        self.assertIn(("dispatch_start_1", "confirm_2"), pairs)
         self.assertIn(("confirm_2", "call_3"), pairs)
 
     def test_position_change_does_not_rehash(self):
@@ -103,24 +101,30 @@ class CompileErrorTests(SimpleTestCase):
         self._expect({"nodes": [{"id": "a", "type": "wat", "data": {}}], "edges": []},
                      "workflow_node_type_unknown")
 
-    def test_condition_needs_two_labelled_branches(self):
-        one_branch = {
-            "nodes": [{"id": "c", "type": "condition", "data": {}}, {"id": "a", "type": "agent", "data": {}}],
-            "edges": [{"source": "c", "target": "a", "label": "唯一"}],
-        }
-        self._expect(one_branch, "workflow_graph_invalid")
-        unlabelled = {
-            "nodes": [{"id": "c", "type": "condition", "data": {}},
-                      {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
-            "edges": [{"source": "c", "target": "a", "label": "x"}, {"source": "c", "target": "b"}],
-        }
-        self._expect(unlabelled, "workflow_graph_invalid")
+    def test_public_condition_node_is_rejected(self):
+        self._expect({
+            "nodes": [{"id": "c", "type": "condition", "data": {}}], "edges": [],
+        }, "workflow_node_type_unknown")
+
+    def test_dispatch_needs_two_labelled_branches(self):
+        base_nodes = [{"id": "s", "type": "agent", "data": {}},
+                      {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}]
+        dispatch = {"mode": "single"}
+        self._expect({"nodes": base_nodes, "edges": [
+            {"source": "s", "target": "a", "label": "唯一", "dispatch": dispatch},
+        ]}, "workflow_graph_invalid")
+        self._expect({"nodes": base_nodes, "edges": [
+            {"source": "s", "target": "a", "label": "x", "dispatch": dispatch},
+            {"source": "s", "target": "b", "dispatch": dispatch},
+        ]}, "workflow_graph_invalid")
 
     def test_duplicate_branch_labels(self):
+        dispatch = {"mode": "single"}
         self._expect({
-            "nodes": [{"id": "c", "type": "condition", "data": {}},
+            "nodes": [{"id": "s", "type": "agent", "data": {}},
                       {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
-            "edges": [{"source": "c", "target": "a", "label": "同"}, {"source": "c", "target": "b", "label": "同"}],
+            "edges": [{"source": "s", "target": "a", "label": "同", "dispatch": dispatch},
+                      {"source": "s", "target": "b", "label": "同", "dispatch": dispatch}],
         }, "workflow_graph_invalid")
 
     def test_bad_timeout_rejected(self):
@@ -132,6 +136,102 @@ class CompileErrorTests(SimpleTestCase):
         self._expect({"nodes": [{"id": "h", "type": "human_confirm",
                                  "data": {"freeText": "yes"}}], "edges": []},
                      "workflow_node_invalid")
+    def test_dispatch_config_expands_to_internal_condition(self):
+        graph = {
+            "nodes": [
+                {"id": "work", "type": "agent", "data": {"expertId": "agent:t:work"}},
+                {"id": "a", "type": "human_confirm", "data": {}},
+                {"id": "b", "type": "human_confirm", "data": {}},
+            ],
+            "edges": [
+                {"source": "work", "target": "a", "label": "A", "dispatch": {"mode": "multiple", "prompt": "choose by document"}},
+                {"source": "work", "target": "b", "label": "B", "dispatch": {"mode": "multiple", "prompt": "choose by document"}},
+            ],
+        }
+        definition = compile_graph(graph)
+        nodes = {n["key"]: n for n in definition["nodes"]}
+        self.assertIn("dispatch_work_1", nodes)
+        self.assertEqual(nodes["dispatch_work_1"]["selectionMode"], "multiple")
+        self.assertTrue(nodes["dispatch_work_1"]["internalRouter"])
+        self.assertNotIn("expertId", nodes["dispatch_work_1"])
+        pairs = {(e["source"], e["target"], e.get("label")) for e in definition["edges"]}
+        self.assertIn(("work_0", "dispatch_work_1", None), pairs)
+        self.assertIn(("dispatch_work_1", "a_2", "A"), pairs)
+        self.assertIn(("dispatch_work_1", "b_3", "B"), pairs)
+        self.assertNotIn(("work_0", "a_2", "A"), pairs)
+
+    def test_edge_dispatch_and_branch_descriptions_compile(self):
+        dispatch = {"mode": "single"}
+        definition = compile_graph({
+            "nodes": [
+                {"id": "start", "type": "human_confirm", "data": {"name": "提交"}},
+                {"id": "a", "type": "human_confirm", "data": {"name": "甲"}},
+                {"id": "b", "type": "human_confirm", "data": {"name": "乙"}},
+            ],
+            "edges": [
+                {"source": "start", "target": "a", "label": "普通", "description": "常规材料", "dispatch": dispatch},
+                {"source": "start", "target": "b", "label": "加急", "description": "紧急事项", "dispatch": dispatch},
+            ],
+        })
+        route = next(n for n in definition["nodes"] if n["type"] == "condition")
+        self.assertEqual(route["key"], "dispatch_start_1")
+        self.assertTrue(route["internalRouter"])
+        self.assertNotIn("expertId", route)
+        branches = {e["label"]: e.get("description") for e in definition["edges"] if e["source"] == route["key"]}
+        self.assertEqual(branches, {"普通": "常规材料", "加急": "紧急事项"})
+        from plane.orchestration.execution_context import build_condition_prompt
+        class Issue:
+            name = "事项"
+            description_html = ""
+        prompt = build_condition_prompt(node=route, issue=Issue(), labels=list(branches),
+                                        branches=[e for e in definition["edges"] if e["source"] == route["key"]])
+        self.assertIn("- 普通：常规材料", prompt)
+        self.assertIn("- 加急：紧急事项", prompt)
+
+    def test_edge_dispatch_settings_must_be_consistent(self):
+        self._expect({
+            "nodes": [{"id": "s", "type": "agent", "data": {}},
+                      {"id": "a", "type": "agent", "data": {}},
+                      {"id": "b", "type": "agent", "data": {}}],
+            "edges": [
+                {"source": "s", "target": "a", "label": "A", "dispatch": {"mode": "single"}},
+                {"source": "s", "target": "b", "label": "B", "dispatch": {"mode": "multiple"}},
+            ],
+        }, "workflow_graph_invalid")
+
+    def test_disconnected_nodes_are_rejected(self):
+        self._expect({
+            "nodes": [{"id": "a", "type": "agent", "data": {}},
+                      {"id": "b", "type": "agent", "data": {}}],
+            "edges": [],
+        }, "workflow_graph_invalid")
+
+    def test_label_on_regular_parallel_edge_is_rejected(self):
+        self._expect({
+            "nodes": [{"id": "a", "type": "agent", "data": {}},
+                      {"id": "b", "type": "agent", "data": {}}],
+            "edges": [{"source": "a", "target": "b", "label": "not-a-condition"}],
+        }, "workflow_graph_invalid")
+
+    def test_multiple_selection_and_candidate_users_compile(self):
+        graph = {
+            "nodes": [
+                {"id": "c", "type": "agent", "data": {"name": "c", "expertId": "agent:t:writer"}},
+                {"id": "a", "type": "agent", "data": {"name": "a"}},
+                {"id": "b", "type": "agent", "data": {"name": "b"}},
+                {"id": "h", "type": "human_confirm", "data": {
+                    "name": "h", "approverUserIds": ["u2", "u1", "u2"]}},
+            ],
+            "edges": [
+                {"source": "c", "target": "a", "label": "A", "dispatch": {"mode": "multiple"}},
+                {"source": "c", "target": "b", "label": "B", "dispatch": {"mode": "multiple"}},
+                {"source": "a", "target": "h"}, {"source": "b", "target": "h"},
+            ],
+        }
+        definition = compile_graph(graph)
+        nodes = {n["key"]: n for n in definition["nodes"]}
+        self.assertEqual(nodes["dispatch_c_1"]["selectionMode"], "multiple")
+        self.assertEqual(nodes["h_4"]["approverUserIds"], ["u2", "u1"])
 
 
 class ExecutionContextTests(SimpleTestCase):
@@ -152,6 +252,19 @@ class ExecutionContextTests(SimpleTestCase):
         self.assertIn("任务标题：上线报销系统", prompt)
         self.assertIn("任务描述：含审批流与 发票上传", prompt)
         self.assertIn("前置节点 b_0 输出：前置结论", prompt)
+
+    def test_structured_routing_facts_are_extracted_without_choosing(self):
+        from plane.orchestration.execution_context import extract_routing_facts
+        facts = extract_routing_facts(
+            '{"gross_weight":"480 KGM","country_code":"cn","amount":1200} 总金额 USD 1,200.50；国家代码：US',
+            ["加急", "普通"],
+        )
+        self.assertIn("gross_weight=480 KGM", facts)
+        self.assertIn("country_code=cn", facts)
+        self.assertIn("amount=1200", facts)
+        self.assertIn("金额=USD 1,200.50", facts)
+        self.assertIn("国家代码=US", facts)
+        self.assertFalse(any(fact.startswith("chosen") for fact in facts))
 
     def test_match_branch_label_exact_then_containment(self):
         from plane.orchestration.execution_context import match_branch_label

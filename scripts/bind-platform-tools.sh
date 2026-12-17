@@ -91,9 +91,13 @@ if status // 100 != 2:
 agents = json.loads(b).get("items", [])
 print(f"── 员工 {len(agents)} 个")
 
-bound = failed = 0
+bound = failed = skipped = 0
 for a in agents:
     aid = a["id"]
+    if aid.endswith(":workflow-router"):
+        print(f"  [SKIP] {aid}（平台分派器禁止绑定工作工具）")
+        skipped += 1
+        continue
     try:
         status, b = call2("GET", f"/agents/{aid}")
         if status // 100 != 2:

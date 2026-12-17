@@ -13,8 +13,6 @@ import useSWR, { useSWRConfig } from "swr";
 import { useTranslation } from "@plane/i18n";
 // plane imports
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
-// components
-import type { AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 // services
 import {
   orchestrationService,
@@ -64,6 +62,7 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     data: summary,
     mutate: mutateSummary,
     isLoading,
+    error: refreshError,
   } = useSWR(
     workspaceSlug && projectId && issueId
       ? (["orchestration", "work-item-runtime", projectId, issueId] as const)
@@ -86,19 +85,7 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     [summary]
   );
   const loading = isLoading && !summary;
-  const [answering, setAnswering] = useState("");
-  const [textAnswer, setTextAnswer] = useState("");
-  const [answerAttachments, setAnswerAttachments] = useState<AnswerAttachment[]>([]);
-  // C7：待答审批变化时从服务端挂载恢复附件列表（刷新不丢）；
-  // 同时清空上一轮作答残留的文字（新一轮问题不该带出旧输入）
-  // 仅按审批 id 变化重置；依赖 attachments 会让本地增删被轮询刷新覆盖
-  useEffect(() => {
-    setAnswerAttachments(
-      (summary?.pendingApproval?.attachments ?? []).map((a) => ({ id: a.id, name: a.name, status: "done" }))
-    );
-    setTextAnswer("");
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 报告锚点在依赖数组行
-  }, [summary?.pendingApproval?.id]);
+  const [answeringById, setAnsweringById] = useState<Record<string, string>>({});
   const [cancelling, setCancelling] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState<Set<string>>(new Set());
 
@@ -153,28 +140,45 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     return Array.from(byNode.values());
   }, [timeline]);
 
-  const currentStepKey = useMemo(() => {
-    if (summary?.pendingApproval) return summary.pendingApproval.nodeRef;
-    const active = steps.find((step) => STEP_ACTIVE.has(step.status));
-    return active?.key ?? null;
-  }, [steps, summary?.pendingApproval]);
+  const currentStepKeys = useMemo(() => {
+    const keys = [
+      ...(summary?.pendingApprovals ?? []).map((approval) => approval.nodeRef),
+      ...(summary?.activeSteps ?? []).map((step) => step.key),
+      ...steps.filter((step) => STEP_ACTIVE.has(step.status)).map((step) => step.key),
+    ];
+    return Array.from(new Set(keys));
+  }, [steps, summary?.pendingApprovals, summary?.activeSteps]);
+  const currentStepKey = currentStepKeys[0] ?? null;
 
   const refresh = useCallback(async () => {
     await mutateSummary();
   }, [mutateSummary]);
 
   const handleAnswer = useCallback(
-    async (decision: "approved" | "rejected", reason: string, attachmentIds: string[] = []) => {
-      const approval = summary?.pendingApproval;
+    async (
+      approvalId: string,
+      decision: "approved" | "rejected",
+      reason: string,
+      attachmentIds: string[] = [],
+      targetNodeRef?: string,
+      redoAction?: "redo_content" | "redispatch",
+      selectedBranches?: string[],
+      retryRouting?: boolean
+    ) => {
+      const approval = summary?.pendingApprovals?.find((item) => item.id === approvalId);
       if (!approval) return;
-      setAnswering(decision);
+      setAnsweringById((prev) => ({ ...prev, [approvalId]: decision }));
       try {
         const resp = await orchestrationService.answerApproval(
           workspaceSlug,
           approval.id,
           decision,
           reason || undefined,
-          attachmentIds.length ? attachmentIds : undefined
+          attachmentIds.length ? attachmentIds : undefined,
+          targetNodeRef,
+          redoAction,
+          selectedBranches,
+          retryRouting
         );
         // C4：附件解析结果汇总回告（提交了附件才提示，避免无附件时噪音）
         const results = resp?.attachmentResults;
@@ -198,10 +202,22 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
         await refresh();
         // C9：作答后失效收件箱缓存（两入口作答态互通——徽标/列表即时收敛）
         mutate((key) => Array.isArray(key) && key[0] === "agent-teams");
-      } catch {
-        // Errors surface via the notifications inbox; the stream keeps its state.
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code !== "redo_target_required") {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: code ? t(`agent_teams_error_${code}`) : String((error as Error)?.message ?? error),
+          });
+        }
+        throw error;
       } finally {
-        setAnswering("");
+        setAnsweringById((prev) => {
+          const next = { ...prev };
+          delete next[approvalId];
+          return next;
+        });
       }
     },
     [summary, refresh, workspaceSlug, t, mutate]
@@ -298,20 +314,18 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
     executions,
     steps,
     currentStepKey,
+    currentStepKeys,
     pendingStart,
     loading,
+    refreshError: !!refreshError,
     isActive,
     isTerminal,
     nowTick,
     // conclusion expand（结论行内联折叠状态）
     expandedSteps,
     toggleStepExpanded,
-    // approval answering
-    answering,
-    textAnswer,
-    setTextAnswer,
-    answerAttachments,
-    setAnswerAttachments,
+    // approval answering（草稿由各审批卡本地持有，提交动作在此收口）
+    answeringById,
     handleAnswer,
     // actions
     refresh,

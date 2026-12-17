@@ -10,7 +10,7 @@
  * 节点分隔线、流内审批卡（提升）、底部留言输入框。
  * 未绑定团队的卡回退渲染既有 IssueActivity（行为不变，不建第二套评论区）。
  */
-import { Fragment, useEffect, useMemo } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { createPortal } from "react-dom";
 // plane imports
@@ -28,6 +28,8 @@ import { CommentCreate } from "@/components/comments/comment-create";
 import { AgentRunSummaryCard, isRunSummaryComment } from "@/components/agent-teams/agent-run-summary-card";
 import { AgentRoundBubble } from "@/components/agent-teams/agent-round-bubble";
 import { ApprovalInlineCard } from "@/components/agent-teams/approval-inline-card";
+import { suggestRedoAction, type RedoAction } from "@/components/agent-teams/redo-action";
+import { ApprovalCandidateEditor } from "@/components/agent-teams/approval-candidate-editor";
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import { durationText } from "@/components/agent-teams/agent-turn-stream";
 import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
@@ -41,7 +43,13 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useUser } from "@/hooks/store/user";
 // services
-import type { OrchestrationTimelineEvent } from "@/services/agent-teams/orchestration.service";
+import type { AnswerAttachment } from "@/components/agent-teams/approval-attachments";
+import {
+  orchestrationService,
+  type OrchestrationApproval,
+  type OrchestrationTimelineEvent,
+  type RedoPreview,
+} from "@/services/agent-teams/orchestration.service";
 
 type Props = {
   workspaceSlug: string;
@@ -233,6 +241,198 @@ function ExecutionSegmentMarker({ index, status }: { index: number; status: stri
   );
 }
 
+function StreamApprovalCard(props: {
+  approval: OrchestrationApproval;
+  workspaceSlug: string;
+  answering: string;
+  canManage: boolean;
+  onSaved: () => Promise<void>;
+  onAnswer: (
+    approvalId: string,
+    decision: "approved" | "rejected",
+    reason: string,
+    attachmentIds?: string[],
+    targetNodeRef?: string,
+    redoAction?: RedoAction,
+    selectedBranches?: string[],
+    retryRouting?: boolean
+  ) => Promise<void>;
+}) {
+  const { approval, workspaceSlug, answering, canManage, onSaved, onAnswer } = props;
+  const { t } = useTranslation();
+  const [textAnswer, setTextAnswer] = useState("");
+  const [redoCandidates, setRedoCandidates] = useState<Array<{ key: string; name: string }>>([]);
+  const [redoPreview, setRedoPreview] = useState<RedoPreview | null>(null);
+  const [redoPreviewError, setRedoPreviewError] = useState("");
+  const [lastReject, setLastReject] = useState<{ reason: string; ids: string[] } | null>(null);
+  const [redoAction, setRedoAction] = useState<RedoAction>("redispatch");
+  const [redoActionTouched, setRedoActionTouched] = useState(false);
+  const [attachments, setAttachments] = useState<AnswerAttachment[]>(() =>
+    (approval.attachments ?? []).map((a) => ({ id: a.id, name: a.name, status: "done" }))
+  );
+  useEffect(() => {
+    setTextAnswer("");
+    setRedoCandidates([]);
+    setRedoPreview(null);
+    setRedoPreviewError("");
+    setLastReject(null);
+    setRedoAction("redispatch");
+    setRedoActionTouched(false);
+    setAttachments((approval.attachments ?? []).map((a) => ({ id: a.id, name: a.name, status: "done" })));
+    // 只在新单据时重置；轮询与其他卡片作答不覆盖本卡草稿。
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [approval.id]);
+  const submit = async (
+    decision: "approved" | "rejected",
+    reason: string,
+    ids: string[] = [],
+    targetNodeRef?: string,
+    selectedBranches?: string[],
+    confirmedRedo = false,
+    retryRouting = false
+  ) => {
+    let action = redoAction;
+    if (decision === "rejected") {
+      setLastReject({ reason, ids });
+      if (!redoActionTouched) {
+        action = suggestRedoAction(reason) ?? redoAction;
+        setRedoAction(action);
+      }
+    }
+    if (decision === "rejected" && !confirmedRedo && !retryRouting) {
+      setRedoPreviewError("");
+      try {
+        const preview = await orchestrationService.previewApprovalRedo(
+          workspaceSlug,
+          approval.id,
+          reason,
+          targetNodeRef,
+          action
+        );
+        setRedoPreview(preview);
+      } catch (error) {
+        const typed = error as { code?: string; candidates?: Array<{ key: string; name: string }> };
+        if (typed.code === "redo_target_required") setRedoCandidates(typed.candidates ?? []);
+        else setRedoPreviewError(t("agent_teams_redo_preview_failed"));
+      }
+      return;
+    }
+    try {
+      await onAnswer(approval.id, decision, reason, ids, targetNodeRef, action, selectedBranches, retryRouting);
+      setRedoCandidates([]);
+      setRedoPreview(null);
+      setLastReject(null);
+    } catch (error) {
+      const typed = error as { code?: string; candidates?: Array<{ key: string; name: string }> };
+      if (typed.code === "redo_target_required") setRedoCandidates(typed.candidates ?? []);
+    }
+  };
+  return (
+    <div>
+      {approval.humanNode ? (
+        <div
+          className="mb-2 flex flex-wrap items-center gap-2 text-12 text-tertiary"
+          role="radiogroup"
+          aria-label={t("agent_teams_redo_action_hint")}
+        >
+          <span>{t("agent_teams_redo_action_hint")}</span>
+          {(["redo_content", "redispatch"] as const).map((action) => (
+            <button
+              key={action}
+              type="button"
+              role="radio"
+              aria-checked={redoAction === action}
+              className={`rounded px-2 py-1 ${redoAction === action ? "bg-layer-2 text-primary" : "hover:bg-layer-1"}`}
+              onClick={() => {
+                setRedoPreview(null);
+                setRedoCandidates([]);
+                setRedoAction(action);
+                setRedoActionTouched(true);
+              }}
+            >
+              {t(action === "redo_content" ? "agent_teams_redo_content" : "agent_teams_redispatch")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <ApprovalInlineCard
+        approval={approval}
+        workspaceSlug={workspaceSlug}
+        answering={answering}
+        textAnswer={textAnswer}
+        onTextChange={setTextAnswer}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        onAnswer={(decision, reason, ids, selectedBranches, retryRouting) =>
+          void submit(decision, reason, ids, undefined, selectedBranches, retryRouting === true, retryRouting)
+        }
+      />
+      {redoPreviewError ? (
+        <p className="mt-2 text-12 text-danger-primary" role="alert">
+          {redoPreviewError}
+        </p>
+      ) : null}
+      {redoPreview && lastReject ? (
+        <div className="mt-2 grid gap-2 rounded-md border border-warning-subtle bg-warning-subtle p-3" role="alert">
+          <p className="text-12 font-medium text-primary">{t("agent_teams_redo_preview_title")}</p>
+          <p className="text-12 text-secondary">
+            {t("agent_teams_redo_preview_affected", {
+              steps: redoPreview.affectedSteps.map((step) => step.name).join("、"),
+            })}
+          </p>
+          <p className="text-12 text-secondary">
+            {redoPreview.preservedSteps.length
+              ? t("agent_teams_redo_preview_preserved", {
+                  steps: redoPreview.preservedSteps.map((step) => step.name).join("、"),
+                })
+              : t("agent_teams_redo_preview_preserved_empty")}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              stretch="auto"
+              variant="primary"
+              size="sm"
+              disabled={!!answering}
+              label={t("agent_teams_redo_preview_confirm")}
+              onClick={() =>
+                void submit("rejected", lastReject.reason, lastReject.ids, redoPreview.target.key, undefined, true)
+              }
+            />
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="sm"
+              label={t("agent_teams_cancel")}
+              onClick={() => setRedoPreview(null)}
+            />
+          </div>
+        </div>
+      ) : null}
+      {redoCandidates.length > 0 && lastReject ? (
+        <div className="mt-2 rounded-md border border-subtle bg-layer-1 p-3">
+          <p className="mb-2 text-12 text-secondary">{t("agent_teams_error_redo_target_required")}</p>
+          <div className="flex flex-wrap gap-2">
+            {redoCandidates.map((candidate) => (
+              <Button
+                key={candidate.key}
+                stretch="auto"
+                variant="secondary"
+                size="sm"
+                label={candidate.name}
+                disabled={!!answering}
+                onClick={() => void submit("rejected", lastReject.reason, lastReject.ids, candidate.key)}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {canManage && approval.humanNode ? (
+        <ApprovalCandidateEditor approval={approval} workspaceSlug={workspaceSlug} onSaved={onSaved} />
+      ) : null}
+    </div>
+  );
+}
+
 export const ExecutionMessageStream = observer(function ExecutionMessageStream(props: Props) {
   const { workspaceSlug, projectId, issueId, disabled = false } = props;
   const { t } = useTranslation();
@@ -246,14 +446,12 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     currentStepKey,
     pendingStart,
     loading,
+    refreshError,
     isTerminal,
     nowTick,
-    answering,
-    textAnswer,
-    setTextAnswer,
-    answerAttachments,
-    setAnswerAttachments,
+    answeringById,
     handleAnswer,
+    refresh,
     starting,
     handleStart,
     cancelling,
@@ -284,7 +482,11 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
 
   // Runtime 进度也落到原生 Plane 状态与活动流，两者不自行刷新——运行时视图推进时
   // 拉一次（唯一收口在消息流；进度导航只读 runtime 摘要，不触发此同步）
-  const runtimeSignature = [summary?.businessStatus ?? "", summary?.currentMemberName ?? "", timeline.length].join("|");
+  const runtimeSignature = [
+    summary?.businessStatus ?? "",
+    summary?.activeMembers?.map((member) => member.name).join(",") ?? "",
+    timeline.length,
+  ].join("|");
   useEffect(() => {
     if (!summary) return;
     void fetchIssue(workspaceSlug, projectId, issueId);
@@ -341,7 +543,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         }
         if (event.kind === "approval") {
           if (event.status === "pending") {
-            continue; // 待审批卡按 pendingApproval 单独提升渲染（见下）
+            continue; // 待审批卡按 pendingApprovals 单独提升渲染（见下）
           }
           // 已作答审批 = 协作流里人的消息（§4.2 三类区分）：
           // 求助答复「答复了 XX」/ 人工确认通过 / 驳回（红标）。
@@ -448,22 +650,22 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
       }
     }
 
-    // 待审批卡提升：位置=该审批建立时刻（在流里等人的那一刻）
-    const pendingEvent = timeline.find((e) => e.kind === "approval" && e.status === "pending");
-    if (summary.pendingApproval) {
+    // 每张待审批卡独立草稿；按各自创建时刻提升，互不清空输入。
+    for (const approval of summary.pendingApprovals ?? []) {
+      const pendingEvent = timeline.find(
+        (e) => e.kind === "approval" && e.status === "pending" && e.nodeKey === approval.nodeRef
+      );
       items.push({
-        key: `pending-approval:${summary.pendingApproval.id}`,
-        ts: new Date(pendingEvent?.createdAt ?? Date.now()).getTime(),
+        key: `pending-approval:${approval.id}`,
+        ts: new Date(pendingEvent?.createdAt ?? approval.createdAt ?? Date.now()).getTime(),
         prio: 1,
         node: (
-          <ApprovalInlineCard
-            approval={summary.pendingApproval}
+          <StreamApprovalCard
+            approval={approval}
             workspaceSlug={workspaceSlug}
-            answering={answering}
-            textAnswer={textAnswer}
-            onTextChange={setTextAnswer}
-            attachments={answerAttachments}
-            onAttachmentsChange={setAnswerAttachments}
+            answering={answeringById[approval.id] ?? ""}
+            canManage={!!summary.canManageApprovals}
+            onSaved={refresh}
             onAnswer={handleAnswer}
           />
         ),
@@ -534,19 +736,15 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     }
 
     return items.toSorted((a, b) => a.ts - b.ts || a.prio - b.prio);
-    // 依赖补全（12-10 修「中文只显最后字符」真根因）：textAnswer/answering/
-    // answerAttachments 是输入态，漏列导致受控 value 被闭包旧化、打字回写
-    // 要等下拍 nowTick 才重算。其余（projectId/workspaceSlug/t/…）多为每次
-    // 渲染稳定的引用，一并列出以满足 exhaustive-deps，语义不变。
+    // 各审批卡草稿在组件内部；这里只依赖提交态与动作。
   }, [
     summary,
     executions,
     activityAndComments,
     currentStepKey,
     nowTick,
-    textAnswer,
-    answering,
-    answerAttachments,
+    answeringById,
+    refresh,
     projectId,
     project?.anchor,
     workspaceSlug,
@@ -557,8 +755,6 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     getCommentById,
     activityOperations,
     handleAnswer,
-    setTextAnswer,
-    setAnswerAttachments,
     timeline,
   ]);
 
@@ -649,6 +845,19 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 {starting ? t("agent_teams_panel_retrying") : t("agent_teams_panel_retry")}
               </button>
             </div>
+          )}
+          {(summary?.activeSteps ?? []).some((step) => step.status === "running" && !step.startedAt) && (
+            <p className="mt-2 text-body-sm-regular text-placeholder">
+              {t("agent_teams_queue_waiting", {
+                count: (summary?.activeSteps ?? []).filter((step) => step.status === "running" && !step.startedAt)
+                  .length,
+              })}
+            </p>
+          )}
+          {refreshError && (
+            <p role="status" className="mt-2 text-body-sm-regular text-warning-primary">
+              {t("agent_teams_runtime_stale")}
+            </p>
           )}
         </div>
 

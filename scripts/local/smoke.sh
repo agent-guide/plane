@@ -88,7 +88,7 @@ while :; do
   case "$ST" in
     waiting_human)
       ok "到达 waiting_human"
-      AID=$(curl -s -b "$JAR" "$PBASE/work-items/$ISSUE/runtime/" | jq "(d.get('pendingApproval') or {}).get('id','')")
+      AID=$(curl -s -b "$JAR" "$PBASE/work-items/$ISSUE/runtime/" | jq "(d.get('pendingApprovals') or [{}])[0].get('id','')")
       call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved"}' >/dev/null && ok "已批准";;
     completed) ok "e2e 冒烟通过（completed）"; exit 0;;
     failed) fail "执行 failed —— 详情 $PBASE/work-items/$ISSUE/runtime/（/tmp/plane-worker.log）";;

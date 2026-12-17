@@ -160,6 +160,24 @@ class RealQueueIntegrationTests(TransactionTestCase):
             for a in ("same-a", "same-b") for b in ("par-a", "par-b"))
         self.assertTrue(parallel_seen, "不同 lock 未并行——并发度未生效")
 
+    def test_same_execution_different_nodes_parallel_same_node_serial(self):
+        from plane.orchestration.tasks import defer_command, node_lock
+        execution_id = "parallel-exec"
+        for key, node in [("node-a", "a"), ("node-b", "b"), ("node-a-next", "a")]:
+            defer_command(
+                idempotency_key=f"k:node-parallel:{key}", task_name="orchestration.test_probe",
+                payload={"key": key, "hold_seconds": 0.5},
+                lock=node_lock(execution_id, node))
+        _run_worker_once(concurrency=2)
+        runs = {r[0]: (r[1], r[2]) for r in _RUNS}
+
+        def overlaps(a, b):
+            return runs[a][0] < runs[b][1] and runs[b][0] < runs[a][1]
+
+        self.assertTrue(overlaps("node-a", "node-b") or overlaps("node-a-next", "node-b"),
+                        "同执行不同节点没有并行时间重叠")
+        self.assertFalse(overlaps("node-a", "node-a-next"), "同节点两个命令发生重叠")
+
     # ------------------------------------------------------------ 4. 崩溃恢复
     def test_stalled_doing_job_is_retried(self):
         """kill -9 残留：worker 心跳过期 + job 卡 doing → retry_stalled 拉回 todo。"""
