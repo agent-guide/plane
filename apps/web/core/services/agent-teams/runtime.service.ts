@@ -214,7 +214,14 @@ export type WorkItemRuntimeSummary = {
   durationSeconds?: number | null;
   costUsd?: number | null;
   artifacts?: RuntimeArtifact[];
-  activeSteps?: Array<{ key: string; name: string; status: string; startedAt: string | null }>;
+  activeSteps?: Array<{
+    key: string;
+    name: string;
+    status: string;
+    startedAt: string | null;
+    queueSeconds?: number | null;
+    queueWarning?: boolean;
+  }>;
   // Inline approval entries; each card owns its own answer draft.
   pendingApprovals?: HumanInboxItem[];
 };

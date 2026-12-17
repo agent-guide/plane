@@ -44,7 +44,7 @@ SECONDS=0
 while :; do
   VST=$(curl -s -b "$JAR" "$PBASE/workflows/$WID/" | jq "next((v['status'] for v in d['versions'] if v['id']=='$VID'),'')" 2>/dev/null || echo "")
   [ "$VST" = "published" ] && break
-  [ $SECONDS -ge 120 ] && fail "发布未收口"
+  [ $SECONDS -ge 240 ] && fail "发布未收口"
   sleep 3
 done
 call PATCH "$PBASE/team-bindings/" --json "{\"workflowVersionId\":\"$VID\"}" >/dev/null

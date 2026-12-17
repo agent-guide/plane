@@ -12,6 +12,22 @@ def ancestors(definition: dict, node_key: str) -> set[str]:
     return _traverse(definition, node_key, reverse=True)
 
 
+def upstream_distances(definition: dict, node_key: str) -> dict[str, int]:
+    """上游最短图距离：直接父节点为 1，供输入预算优先保留。"""
+    edges = definition.get("edges") or []
+    distances = {}
+    frontier = {node_key}
+    distance = 0
+    while frontier:
+        distance += 1
+        parents = {e.get("source") for e in edges if e.get("target") in frontier}
+        parents -= set(distances) | {node_key}
+        for parent in parents:
+            distances[parent] = distance
+        frontier = parents
+    return distances
+
+
 def descendants(definition: dict, node_key: str) -> set[str]:
     return _traverse(definition, node_key, reverse=False)
 

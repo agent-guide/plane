@@ -1,7 +1,7 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """并行分派与多等待点的领域回归。"""
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 
 from plane.orchestration.execution import on_human_handoff, on_human_resume
 from plane.orchestration.execution_context import match_branch_selection
@@ -59,6 +59,20 @@ class ParallelHumanWaitTests(ExecutionTestBase):
         on_human_handoff(execution_id=ex.id, event_id="h1", member=self.human_member, node_ref="lead_1")
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "running")
+    def test_approval_context_excludes_unrelated_parallel_branch(self):
+        from plane.orchestration.models import WorkItemArtifact
+        from plane.orchestration.views import _approval_json
+        ex = self._parallel_execution()
+        on_human_handoff(execution_id=ex.id, event_id="h-context", member=self.human_member, node_ref="lead_1")
+        for key, digest in (("source_0", "shared"), ("customs_2", "sibling")):
+            WorkItemArtifact.objects.create(
+                execution=ex, issue=ex.issue, content_hash=digest, version=1 if key == "source_0" else 2,
+                storage_ref=f"orchestration://{ex.id}/{key}",
+            )
+        approval = BusinessApproval.objects.get(execution=ex, node_ref="lead_1")
+        context = _approval_json(approval)["contextArtifacts"]
+        self.assertEqual([item["nodeKey"] for item in context], ["source_0"])
+
     def test_multiple_candidates_first_answer_wins_and_other_candidate_cannot_replay(self):
         from django.contrib.auth import get_user_model
         from django.test import Client
@@ -277,6 +291,114 @@ class ParallelHumanWaitTests(ExecutionTestBase):
         with self.assertRaises(TeamDomainError) as caught:
             _validate_version_roster(self.version, team)
         self.assertEqual(caught.exception.code, "workflow_approver_unavailable")
+
+
+class ConcurrentCandidateAnswerTests(TransactionTestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from plane.db.models.issue import Issue
+        from plane.db.models.project import Project
+        from plane.db.models.workspace import Workspace, WorkspaceMember
+        from plane.orchestration import services
+        from plane.orchestration.models import WorkflowDefinition, WorkflowVersion, WorkItemExecution
+        User = get_user_model()
+        self.owner = User.objects.create_user(email="cc-owner@test.io", username="cc-owner")
+        self.first = User.objects.create_user(email="cc-first@test.io", username="cc-first")
+        self.second = User.objects.create_user(email="cc-second@test.io", username="cc-second")
+        self.ws = Workspace.objects.create(name="ccws", slug="ccws-orch", owner=self.owner)
+        for user in (self.first, self.second):
+            WorkspaceMember.objects.create(workspace=self.ws, member=user, role=15)
+        self.project = Project.objects.create(name="ccp", identifier="CCORCH", workspace=self.ws, created_by=self.owner)
+        self.team = services.create_team(workspace_id=self.ws.id, user_id=self.owner.id, is_admin=True, name="并发团队")
+        for user in (self.first, self.second):
+            services.add_member(team=self.team, user_id=self.owner.id, is_admin=True, kind="human", role="approver", user_ref=user.id)
+        services.add_member(team=self.team, user_id=self.owner.id, is_admin=True,
+                            kind="agent", role="worker", agent_definition_id="agent:t1:analyst")
+        services.activate_team(team=self.team, user_id=self.owner.id, is_admin=True)
+        self.workflow = WorkflowDefinition.objects.create(project=self.project, name="并发流程", created_by=self.owner)
+        self.version = WorkflowVersion.objects.create(workflow=self.workflow, version=1, status="published", definition={
+            "nodes": [{"key": "analyze_0", "type": "ai", "name": "分析", "expertId": "agent:t1:analyst", "order": 0},
+                      {"key": "confirm_1", "type": "human_approval", "name": "确认", "order": 1}],
+            "edges": [{"source": "analyze_0", "target": "confirm_1"}],
+        })
+        self.issue = Issue.objects.create(project=self.project, name="并发工作项", created_by=self.owner)
+        self.binding = services.bind_project(project=self.project, team=self.team, user_id=self.owner.id,
+                                             is_admin=True, workflow_version=self.version)
+        self.ex = WorkItemExecution.objects.create(issue=self.issue, binding=self.binding, business_status="waiting_human")
+        NodeRuntimeRecord.objects.create(execution=self.ex, node_key="analyze_0", status="success")
+        NodeRuntimeRecord.objects.create(execution=self.ex, node_key="confirm_1", status="waiting_human")
+        self.approval = BusinessApproval.objects.create(execution=self.ex, node_ref="confirm_1", question="确认？")
+        from plane.orchestration.models import BusinessApprovalCandidate
+        BusinessApprovalCandidate.objects.bulk_create([
+            BusinessApprovalCandidate(approval=self.approval, user=self.first),
+            BusinessApprovalCandidate(approval=self.approval, user=self.second),
+        ])
+
+    def _race(self, decisions):
+        import threading
+        from django.db import close_old_connections
+        from django.test import Client
+        barrier = threading.Barrier(2)
+        results = []
+        lock = threading.Lock()
+        def answer(user, decision):
+            close_old_connections()
+            client = Client(); client.force_login(user)
+            barrier.wait(timeout=10)
+            try:
+                response = client.post(
+                    f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{self.approval.id}/",
+                    {"decision": decision, "reason": user.username, "redoAction": "redo_content"},
+                    content_type="application/json",
+                )
+                with lock: results.append(response.status_code)
+            finally:
+                close_old_connections()
+        threads = [threading.Thread(target=answer, args=(user, decision))
+                   for user, decision in zip((self.first, self.second), decisions)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(timeout=30)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(sorted(results), [200, 409])
+        self.approval.refresh_from_db()
+        self.assertIn(self.approval.answered_by_id, (self.first.id, self.second.id))
+
+    def test_two_simultaneous_answers_have_exactly_one_winner(self):
+        self._race(("approved", "approved"))
+        self.assertEqual(NodeRuntimeRecord.objects.get(execution=self.ex, node_key="confirm_1").status, "success")
+
+    def test_approve_and_reject_cannot_overwrite_each_other(self):
+        self._race(("approved", "rejected"))
+        self.assertIn(self.approval.result, ("approved", "rejected"))
+        if self.approval.result == "approved":
+            self.assertEqual(NodeRuntimeRecord.objects.get(execution=self.ex, node_key="confirm_1").status, "success")
+            self.assertFalse(self.ex.reruns.exists())
+        else:
+            self.assertTrue(self.ex.reruns.exists())
+    def test_custom_terminal_option_cannot_overwrite_approval(self):
+        options = [{"label": "Stop", "value": "reject", "terminal": True}]
+        self.version.definition["nodes"][1]["options"] = options
+        self.version.save(update_fields=["definition"])
+        self.approval.options = options
+        self.approval.save(update_fields=["options"])
+        self._race(("approved", "rejected"))
+        self.assertIn(self.approval.result, ("approved", "rejected"))
+
+
+class QueueTimingTests(SimpleTestCase):
+    def test_only_dispatched_executor_wait_is_timed(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from django.utils import timezone
+        from plane.orchestration.views import _executor_queue_seconds
+        now = timezone.now()
+        for status in ("pending", "waiting_human"):
+            record = SimpleNamespace(status=status, round_started_at=None, updated_at=now - timedelta(seconds=120))
+            self.assertIsNone(_executor_queue_seconds(record, now))
+        running = SimpleNamespace(status="running", round_started_at=None, updated_at=now - timedelta(seconds=120))
+        self.assertEqual(_executor_queue_seconds(running, now), 120)
+        started = SimpleNamespace(status="running", round_started_at=now, updated_at=now - timedelta(seconds=120))
+        self.assertIsNone(_executor_queue_seconds(started, now))
 
 
 class BranchSelectionTests(SimpleTestCase):

@@ -846,12 +846,16 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
               </button>
             </div>
           )}
-          {(summary?.activeSteps ?? []).some((step) => step.status === "running" && !step.startedAt) && (
+          {(summary?.activeSteps ?? []).some((step) => step.queueSeconds != null) && (
             <p className="mt-2 text-body-sm-regular text-placeholder">
               {t("agent_teams_queue_waiting", {
-                count: (summary?.activeSteps ?? []).filter((step) => step.status === "running" && !step.startedAt)
-                  .length,
+                count: (summary?.activeSteps ?? []).filter((step) => step.queueSeconds != null).length,
               })}
+            </p>
+          )}
+          {(summary?.activeSteps ?? []).some((step) => step.queueWarning) && (
+            <p role="status" className="mt-2 text-body-sm-regular text-warning-primary">
+              {t("agent_teams_queue_busy")}
             </p>
           )}
           {refreshError && (

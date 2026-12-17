@@ -698,5 +698,8 @@
   "agent_teams_canvas_dispatch_missing_task_description": "Task description (provided at runtime)",
   "agent_teams_canvas_dispatch_missing_upstream_output": "Upstream conclusion or sample",
   "agent_teams_canvas_dispatch_assembled": "View assembled inputs",
-  "agent_teams_redo_preview_failed": "Unable to calculate the redo impact. Try again."
+  "agent_teams_redo_preview_failed": "Unable to calculate the redo impact. Try again.",
+  "agent_teams_canvas_parallel_out": "Run {count} following steps together",
+  "agent_teams_canvas_join_in": "Wait for all preceding steps",
+  "agent_teams_queue_busy": "Execution capacity is busy. Your steps are queued and will continue; queuing alone will not fail the run."
 }

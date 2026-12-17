@@ -1079,7 +1079,8 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     from .execution_context import (
         build_node_prompt, build_condition_prompt, condition_branch_labels,
         match_branch_selection, pruned_node_keys, _card_comment_history)
-    from .graph_utils import ancestors
+    from .graph_utils import ancestors, upstream_distances
+    distances = upstream_distances(definition, node_key)
     from .node_runtime import NodeRuntimeRecord
     ancestor_keys = ancestors(definition, node_key)
     order_by_key = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
@@ -1094,7 +1095,8 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         {"node_key": r.node_key,
          "output": (r.result or {}).get("output", ""),
          "conclusion": (r.result or {}).get("conclusion", ""),
-         "artifacts": (r.result or {}).get("artifacts", [])}
+         "artifacts": (r.result or {}).get("artifacts", []),
+         "upstream_distance": distances.get(r.node_key)}
         for r in prior_records
     ]
     labels = condition_branch_labels(definition, node_key) if node.get("type") == "condition" else []

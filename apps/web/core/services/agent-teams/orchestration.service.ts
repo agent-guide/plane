@@ -716,7 +716,14 @@ export interface OrchestrationWorkItemRuntime {
   teamName: string;
   activeMembers: Array<{ id: string; name: string; kind: string }>;
   workflowStep: string | null;
-  activeSteps: Array<{ key: string; name: string; status: string; startedAt: string | null }>;
+  activeSteps: Array<{
+    key: string;
+    name: string;
+    status: string;
+    startedAt: string | null;
+    queueSeconds?: number | null;
+    queueWarning?: boolean;
+  }>;
   durationSeconds: number | null;
   engineRunRef: string;
   retryable: boolean;

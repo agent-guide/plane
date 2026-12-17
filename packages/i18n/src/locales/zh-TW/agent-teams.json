@@ -698,5 +698,8 @@
   "agent_teams_canvas_dispatch_missing_task_description": "任务描述（运行时提供）",
   "agent_teams_canvas_dispatch_missing_upstream_output": "上游结论或样例",
   "agent_teams_canvas_dispatch_assembled": "查看组装依据",
-  "agent_teams_redo_preview_failed": "暂时无法计算重做范围，请重试。"
+  "agent_teams_redo_preview_failed": "暂时无法计算重做范围，请重试。",
+  "agent_teams_canvas_parallel_out": "同时执行 {count} 个后续步骤",
+  "agent_teams_canvas_join_in": "等待全部前置步骤",
+  "agent_teams_queue_busy": "执行资源繁忙，已排队等待；流程会继续，不会因排队自动失败。"
 }

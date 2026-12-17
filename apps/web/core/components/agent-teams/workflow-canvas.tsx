@@ -158,6 +158,8 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
   const { t } = useTranslation();
   const edges = useEdges();
   const routed = edges.some((e) => e.source === id && e.data?.dispatch);
+  const outgoingCount = edges.filter((edge) => edge.source === id).length;
+  const incomingCount = edges.filter((edge) => edge.target === id).length;
   const accent = TYPE_ACCENTS[type] ?? "#64748b";
   const label = nodeTypeLabel(t, type);
   return (
@@ -189,6 +191,10 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
       <p className="mt-1.5 line-clamp-2 text-12 leading-relaxed text-secondary">
         {nodeSummary(data, t("agent_teams_canvas_bound_member")) || "—"}
       </p>
+      {!routed && outgoingCount > 1 ? (
+        <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_parallel_out", { count: outgoingCount })}</p>
+      ) : null}
+      {incomingCount > 1 ? <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_join_in")}</p> : null}
       {routed ? <ConditionBranchLine nodeId={id} /> : null}
       <Handle
         type="source"

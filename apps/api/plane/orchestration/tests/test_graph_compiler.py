@@ -199,6 +199,19 @@ class CompileErrorTests(SimpleTestCase):
             ],
         }, "workflow_graph_invalid")
 
+    def test_duplicate_edges_dedupe_or_reject_conflicts(self):
+        graph = {"nodes": [{"id": "a", "type": "agent", "data": {}},
+                           {"id": "b", "type": "agent", "data": {}}],
+                 "edges": [{"id": "one", "source": "a", "target": "b"},
+                           {"id": "two", "source": "a", "target": "b"}]}
+        self.assertEqual(len(compile_graph(graph)["edges"]), 1)
+        graph["edges"][1]["label"] = None
+        self.assertEqual(len(compile_graph(graph)["edges"]), 1)
+        graph["edges"][1]["label"] = ""
+        self.assertEqual(len(compile_graph(graph)["edges"]), 1)
+        graph["edges"][1]["label"] = "conflict"
+        self._expect(graph, "workflow_graph_invalid")
+
     def test_disconnected_nodes_are_rejected(self):
         self._expect({
             "nodes": [{"id": "a", "type": "agent", "data": {}},

@@ -12,8 +12,41 @@
 from . import ask_protocol
 
 
+PRIOR_OUTPUT_BUDGET = 24000
+
+
+def _bounded_prior_outputs(prior_outputs: list[dict] | None) -> tuple[list[dict], int, bool]:
+    """保最近上游，最早祖先优先省略；引用与文件清单不占正文预算。"""
+    remaining = PRIOR_OUTPUT_BUDGET
+    kept = {}
+    dropped = 0
+    truncated = False
+    indexed = list(enumerate(prior_outputs or []))
+    if any(prior.get("upstream_distance") is not None for prior in prior_outputs or []):
+        indexed.sort(key=lambda item: (item[1].get("upstream_distance") or 10**9, -item[0]))
+    else:
+        indexed.reverse()
+    for index, original in indexed:
+        body = (original.get("conclusion") or "").strip() or (original.get("output") or "")
+        if len(body) > remaining:
+            if remaining <= 0:
+                dropped += 1
+                continue
+            prior = dict(original)
+            prior["conclusion"] = ""
+            prior["output"] = body[:remaining] + "\n[该上游内联正文已按预算截断，完整数据见产物文件]"
+            kept[index] = prior
+            truncated = True
+            remaining = 0
+        else:
+            kept[index] = original
+            remaining -= len(body)
+    return [kept[index] for index in sorted(kept)], dropped, truncated
+
+
 def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
     """AI/工具节点的执行指令（等价旧 _prompt 的非分支形态）。"""
+    prior_outputs, dropped, truncated = _bounded_prior_outputs(prior_outputs)
     lines = [
         "你是项目工作流中的一个执行节点，请直接输出本节点结果。",
         f"节点：{node.get('name') or node.get('key')}",
@@ -75,6 +108,8 @@ def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
             "（参数 file_id）取原文，不要从上游叙述中抄数字：\n" + "\n".join(artifact_lines))
     # 前置节点产出注入（node-output-passing §三）：conclusion 为结论段
     # （收口时由 trace 配对拆出），无则回退全文——叙述不再灌给下游。
+    if dropped or truncated:
+        lines.append(f"[上游内联正文预算为 {PRIOR_OUTPUT_BUDGET} 字符：省略最早祖先 {dropped} 个，截断={truncated}]")
     for prior in prior_outputs:
         body = (prior.get("conclusion") or "").strip() or (prior.get("output") or "")
         lines.append(f"前置节点 {prior.get('node_key')} 输出：{body}")
@@ -356,6 +391,7 @@ def build_condition_prompt(*, node: dict, issue, labels: list[str],
                            prior_outputs: list[dict] | None = None,
                            branches: list[dict] | None = None) -> str:
     """条件节点判定指令；多选使用严格 JSON 数组，避免散文多匹配歧义。"""
+    prior_outputs, dropped, truncated = _bounded_prior_outputs(prior_outputs)
     multiple = node.get("selectionMode") == "multiple"
     descriptions = {b.get("label"): str(b.get("description") or "").strip() for b in (branches or [])}
     branch_lines = [f"- {label}" + (f"：{descriptions[label]}" if descriptions.get(label) else "")
@@ -372,6 +408,8 @@ def build_condition_prompt(*, node: dict, issue, labels: list[str],
          "不要输出任何其他内容，不要调用工具。" if multiple else
          "只输出所选分支的名称本身，不要输出任何其他内容，不要调用工具。"),
     ]
+    if dropped or truncated:
+        lines.append(f"[上游内联正文预算为 {PRIOR_OUTPUT_BUDGET} 字符：省略最早祖先 {dropped} 个，截断={truncated}]")
     for prior in prior_outputs or []:
         body = (prior.get("conclusion") or "").strip() or (prior.get("output") or "")
         lines.append(f"前置节点 {prior.get('node_key')} 输出：{body}")

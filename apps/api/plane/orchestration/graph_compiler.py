@@ -47,6 +47,27 @@ def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict
     node_ids = {n.get("id") for n in nodes}
     # 悬挂边（指向已删节点）直接丢弃——画布删除可能留尾巴，后端不信任客户端形状
     edges = [e for e in edges if e.get("source") in node_ids and e.get("target") in node_ids]
+    # 同一对节点只允许一种语义；完全重复的 UI 边规范化为一条执行依赖。
+    by_pair = {}
+    for edge in edges:
+        pair = (edge.get("source"), edge.get("target"))
+        semantics = {k: v for k, v in edge.items()
+                     if k not in ("id", "source", "target")
+                     and v is not None and not (k in ("label", "description") and not str(v).strip())}
+        if pair in by_pair and by_pair[pair] != semantics:
+            raise TeamDomainError(
+                "workflow_graph_invalid",
+                f"Duplicate edge '{pair[0]}'->'{pair[1]}' has conflicting configuration",
+            )
+        by_pair[pair] = semantics
+    deduplicated = []
+    seen_pairs = set()
+    for edge in edges:
+        pair = (edge.get("source"), edge.get("target"))
+        if pair not in seen_pairs:
+            deduplicated.append(edge)
+            seen_pairs.add(pair)
+    edges = deduplicated
 
     if not nodes:
         raise TeamDomainError("workflow_empty", "A workflow needs at least one node")

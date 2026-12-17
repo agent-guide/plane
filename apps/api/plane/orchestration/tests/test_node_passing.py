@@ -65,6 +65,32 @@ class NodePassingTests(AgentAskTestBase):
         self.assertIn("read_attachment", prompt)
         self.assertIn("不要从上游叙述中抄数字", prompt)
 
+    def test_prior_output_budget_keeps_nearest_and_marks_omissions(self):
+        from plane.orchestration.execution_context import build_node_prompt
+        prompt = build_node_prompt(
+            node={"key": "join", "name": "join"}, issue=self.ex.issue,
+            prior_outputs=[{"node_key": "old", "output": "O" * 20000},
+                           {"node_key": "middle", "output": "M" * 15000},
+                           {"node_key": "near", "output": "N" * 10000}],
+        )
+        self.assertNotIn("O" * 100, prompt)
+        self.assertIn("N" * 10000, prompt)
+        self.assertIn("该上游内联正文已按预算截断", prompt)
+        self.assertIn("省略最早祖先 1 个", prompt)
+        self.assertIn("上游内联正文预算为 24000 字符", prompt)
+
+    def test_budget_prioritizes_direct_parent_over_distant_ancestors(self):
+        from plane.orchestration.execution_context import build_node_prompt
+        prompt = build_node_prompt(
+            node={"key": "join", "name": "join"}, issue=self.ex.issue,
+            prior_outputs=[{"node_key": "a", "output": "A" * 100, "upstream_distance": 3},
+                           {"node_key": "b", "output": "DIRECT_PARENT", "upstream_distance": 1},
+                           {"node_key": "c", "output": "C" * 12000, "upstream_distance": 2},
+                           {"node_key": "d", "output": "D" * 12000, "upstream_distance": 3}],
+        )
+        self.assertIn("DIRECT_PARENT", prompt)
+        self.assertIn("前置节点 b 输出", prompt)
+
     def test_condition_prompt_lists_only_supplied_upstream_artifacts(self):
         from plane.orchestration.execution_context import build_condition_prompt
         prompt = build_condition_prompt(

@@ -36,9 +36,13 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
             raise TeamDomainError("rerun_conflict", "Another rerun is already active")
         definition = frozen_definition(ex)
         if approval_id is not None:
-            BusinessApproval.objects.filter(id=approval_id, execution=ex).update(
-                result=BusinessApproval.Result.REJECTED, answered_at=timezone.now(),
-                answered_by=requested_by)
+            approval = BusinessApproval.objects.select_for_update().get(id=approval_id, execution=ex)
+            if approval.result != BusinessApproval.Result.PENDING:
+                raise TeamDomainError("approval_already_settled", "Approval was already answered")
+            approval.result = BusinessApproval.Result.REJECTED
+            approval.answered_at = timezone.now()
+            approval.answered_by = requested_by
+            approval.save(update_fields=["result", "answered_at", "answered_by", "updated_at"])
         target = target_def["key"]
         affected = {target} | descendants(definition, target)
         # source 必须在目标下游；非法显式 target 不得制造无关重置。

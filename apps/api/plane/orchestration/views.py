@@ -38,6 +38,11 @@ logger = logging.getLogger("plane.orchestration.views")
 User = get_user_model()
 
 
+def _executor_queue_seconds(record, now) -> int | None:
+    queued = record.status in ("running", "retrying") and not record.round_started_at
+    return max(0, int((now - record.updated_at).total_seconds())) if queued else None
+
+
 def _is_workspace_admin(user, slug) -> bool:
     try:
         member = WorkspaceMember.objects.select_related("workspace").get(workspace__slug=slug, member=user)
@@ -139,7 +144,7 @@ def _binding_json(b: ProjectTeamBinding):
     }
 
 
-def _artifacts_json(execution):
+def _artifacts_json(execution, node_ref: str | None = None):
     """执行已产出工件列表（预览内容=节点输出正文）。
 
     侧板工件引用、审批卡「依据」两处共用——审批问句只保留画布配置文案，
@@ -155,6 +160,11 @@ def _artifacts_json(execution):
         definition = execution.binding.workflow_version.definition or {}
     node_names = {n.get("key"): (n.get("name") or n.get("key"))
                   for n in ((definition or {}).get("nodes") or [])}
+    artifacts = execution.artifacts.order_by("version")
+    if node_ref is not None:
+        from .graph_utils import ancestors
+        allowed_nodes = ancestors(definition or {}, node_ref)
+        artifacts = [a for a in artifacts if a.storage_ref.rsplit("/", 1)[-1] in allowed_nodes]
     return [{
         "id": a.id,
         "nodeKey": a.storage_ref.rsplit("/", 1)[-1],
@@ -165,7 +175,7 @@ def _artifacts_json(execution):
         # 正文即节点输出（orchestration:// 是逻辑引用非下载 URL——页内直接可看）
         "content": ((execution.node_records.filter(
             node_key=a.storage_ref.rsplit("/", 1)[-1]).first().result or {}).get("output") or "")[:50000],
-    } for a in execution.artifacts.order_by("version")]
+    } for a in artifacts]
 
 
 def _approval_visible_q(user):
@@ -218,7 +228,7 @@ def _approval_json(a: BusinessApproval):
         "teamId": e.binding.team_id, "teamName": e.binding.team.name,
         "projectId": str(e.issue.project_id), "issueId": e.issue_id, "taskTitle": e.issue.name,
         # 审批依据：执行已产出工件（引用式上下文，问句保持简明）
-        "contextArtifacts": _artifacts_json(e),
+        "contextArtifacts": _artifacts_json(e, a.node_ref),
     }
 
 
@@ -1373,18 +1383,32 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                                    for n in nodes if n.get("key") in successful and n.get("key") not in affected],
             })
         if decision == "approved":
-            approval.result = decision
-            approval.reason = request.data.get("reason", "")
-            approval.answered_at = timezone.now()
-            approval.answered_by = request.user
-            approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+            from django.db import transaction
+            with transaction.atomic():
+                approval = BusinessApproval.objects.select_for_update().get(id=approval.id)
+                if approval.result != BusinessApproval.Result.PENDING:
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
+                approval.result = decision
+                approval.reason = request.data.get("reason", "")
+                approval.answered_at = timezone.now()
+                approval.answered_by = request.user
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
         else:
             approval.reason = request.data.get("reason", "")
         def _mark_rejected():
+            from django.db import transaction
+            with transaction.atomic():
+                locked = BusinessApproval.objects.select_for_update().get(id=approval.id)
+                if locked.result != BusinessApproval.Result.PENDING:
+                    return False
+                locked.result = BusinessApproval.Result.REJECTED
+                locked.answered_at = timezone.now()
+                locked.answered_by = request.user
+                locked.save(update_fields=["result", "answered_at", "answered_by"])
             approval.result = BusinessApproval.Result.REJECTED
-            approval.answered_at = timezone.now()
+            approval.answered_at = locked.answered_at
             approval.answered_by = request.user
-            approval.save(update_fields=["result", "answered_at", "answered_by"])
+            return True
         from . import execution as execution_svc
         # agent 求助单（AI 节点发起，能力化人工介入）：答复 = 补充资料 →
         # 同节点重跑（attempt+1，prompt 注入答复）；拒绝 = 终止执行。
@@ -1415,7 +1439,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             return Response(_approval_json(approval))
         if _node_type in ("ai", "condition"):
             if decision == BusinessApproval.Result.REJECTED:
-                _mark_rejected()
+                if not _mark_rejected():
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1483,7 +1508,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                               if n.get("key") == approval.node_ref), {})
             if _node_def.get("options"):
                 # 画布自定义选项：维持「终止」语义（v2 定案——自定义流程不被动改）
-                _mark_rejected()
+                if not _mark_rejected():
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1540,7 +1566,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 approval.save(update_fields=["result", "answered_at", "answered_by"])
                 return Response(error_payload("redo_no_upstream", "No upstream content node to redo"), status=409)
             if _return_target is None:
-                _mark_rejected()
+                if not _mark_rejected():
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1590,6 +1617,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 except Exception:
                     pass
             except TeamDomainError as exc:
+                if exc.code == "approval_already_settled":
+                    return _error_response(exc)
+                approval.refresh_from_db()
+                if approval.result != BusinessApproval.Result.PENDING:
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
                 approval.result = BusinessApproval.Result.PENDING
                 approval.reason = ""
                 approval.answered_at = None
@@ -1597,6 +1629,9 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
                 return _error_response(exc)
             except Exception:
+                approval.refresh_from_db()
+                if approval.result != BusinessApproval.Result.PENDING:
+                    return Response(error_payload("approval_already_settled", "already answered"), status=409)
                 approval.result = BusinessApproval.Result.PENDING
                 approval.reason = ""
                 approval.answered_at = None
@@ -1924,13 +1959,28 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
                           else ApprovalsEndpoint._user_in_execution_team(request.user.id, approval))
             if can_manage_approvals or can_answer:
                 pending.append((approval, can_answer))
-        active_steps = [{
-            "key": rec.node_key,
-            "name": node_names.get(rec.node_key, rec.node_key),
-            "status": "running" if rec.status == "retrying" else rec.status,
-            "startedAt": rec.round_started_at.isoformat() if rec.round_started_at else None,
-        } for rec in execution.node_records.exclude(
-            status__in=["success", "failed", "skipped", "cancelled"]).order_by("updated_at")]
+        import os
+        now = dj_tz.now()
+        try:
+            queue_warning_seconds = max(1, int(os.environ.get("ORCHESTRATION_QUEUE_WARNING_SECONDS", "60")))
+        except (TypeError, ValueError):
+            queue_warning_seconds = 60
+        active_steps = []
+        for rec in execution.node_records.exclude(
+            status__in=["success", "failed", "skipped", "cancelled"]).order_by("updated_at"):
+            queue_seconds = _executor_queue_seconds(rec, now)
+            queue_warning = queue_seconds is not None and queue_seconds >= queue_warning_seconds
+            if queue_warning:
+                from django.core.cache import cache
+                if cache.add(f"orchestration:queue-warning:{rec.id}:{rec.attempt}", True, timeout=3600):
+                    logger.warning("orchestration node queue threshold exceeded execution=%s node=%s attempt=%s seconds=%s",
+                                   execution.id, rec.node_key, rec.attempt, queue_seconds)
+            active_steps.append({
+                "key": rec.node_key, "name": node_names.get(rec.node_key, rec.node_key),
+                "status": "running" if rec.status == "retrying" else rec.status,
+                "startedAt": rec.round_started_at.isoformat() if rec.round_started_at else None,
+                "queueSeconds": queue_seconds, "queueWarning": queue_warning,
+            })
 
         # 全历史执行段（12-08 执行历史）：每条执行独立重建时间线，按时间升序。
         # 段内事件复用 _execution_timeline_events（节点名/执行者名按该执行自己的
