@@ -701,5 +701,13 @@
   "agent_teams_redo_preview_failed": "暂时无法计算重做范围，请重试。",
   "agent_teams_canvas_parallel_out": "同时执行 {count} 个后续步骤",
   "agent_teams_canvas_join_in": "等待全部前置步骤",
-  "agent_teams_queue_busy": "执行资源繁忙，已排队等待；流程会继续，不会因排队自动失败。"
+  "agent_teams_queue_busy": "执行资源繁忙，已排队等待；流程会继续，不会因排队自动失败。",
+  "agent_teams_context_files": "相关文件",
+  "agent_teams_complete_output": "完整产出",
+  "agent_teams_file_complete": "完整原文已保存",
+  "agent_teams_file_view": "查看",
+  "agent_teams_file_download": "下载",
+  "agent_teams_canvas_branch_order_hint": "未配置分派的多条出边，以及多选分派选中的分支，会并行执行；若某步骤必须等另一步骤完成，请从先执行的步骤单独连线到后执行的步骤。",
+  "agent_teams_canvas_branch_settings": "分支设置（可选）",
+  "agent_teams_canvas_branch_settings_hint": "配置当前节点完成后如何继续；未配置分派时，多条普通出边会同时执行。"
 }

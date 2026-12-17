@@ -17,6 +17,8 @@ import Link from "next/link";
 // components
 import { roundConclusionBody } from "@/components/agent-teams/agent-turn-trace";
 import { AgentTurnStream } from "@/components/agent-teams/agent-turn-stream";
+import { ContextFileList } from "@/components/agent-teams/context-file-list";
+
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
@@ -203,6 +205,16 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
         ) : (
           body && <InlineClampText content={body} className="mt-1 min-w-0" />
         )}
+        <ContextFileList
+          title={(round.artifacts?.length ?? 0) > 0 ? t("agent_teams_complete_output") : undefined}
+          files={(round.artifacts ?? []).map((artifact) => ({
+            id: artifact.file_id,
+            name: artifact.name,
+            size: artifact.size,
+            url: artifact.url,
+            complete: artifact.complete,
+          }))}
+        />
       </ChatBubble>
     </div>
   );

@@ -140,7 +140,7 @@ class S3Storage(S3Boto3Storage):
         params = {"Bucket": self.aws_storage_bucket_name, "Key": str(object_name)}
         content_type = content_type.split(";")[0].strip().lower() if isinstance(content_type, str) else ""
         if disposition == "inline" and content_type in settings.INLINE_SAFE_MIME_TYPES:
-            params["ResponseContentType"] = content_type
+            params["ResponseContentType"] = "text/plain; charset=utf-8" if content_type == "text/plain" else content_type
         else:
             disposition = "attachment"
         params["ResponseContentDisposition"] = self._get_content_disposition(disposition, filename)

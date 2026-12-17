@@ -20,6 +20,8 @@ from plane.db.models import DeployBoard, FileAsset, Project
     "claimed_type, expected_disposition, expected_type",
     [
         ("image/png", "inline", "image/png"),
+        ("text/plain", "inline", "text/plain; charset=utf-8"),
+        ("application/pdf", "inline", "application/pdf"),
         ("image/svg+xml", "attachment", None),
         ("text/html", "attachment", None),
         (None, "attachment", None),

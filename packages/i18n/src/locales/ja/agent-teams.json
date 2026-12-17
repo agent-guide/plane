@@ -701,5 +701,13 @@
   "agent_teams_redo_preview_failed": "Unable to calculate the redo impact. Try again.",
   "agent_teams_canvas_parallel_out": "Run {count} following steps together",
   "agent_teams_canvas_join_in": "Wait for all preceding steps",
-  "agent_teams_queue_busy": "Execution capacity is busy. Your steps are queued and will continue; queuing alone will not fail the run."
+  "agent_teams_queue_busy": "Execution capacity is busy. Your steps are queued and will continue; queuing alone will not fail the run.",
+  "agent_teams_context_files": "Related files",
+  "agent_teams_complete_output": "Complete output",
+  "agent_teams_file_complete": "Complete original saved",
+  "agent_teams_file_view": "View",
+  "agent_teams_file_download": "Download",
+  "agent_teams_canvas_branch_order_hint": "Multiple outgoing edges without dispatch, and branches selected in a multiple selection, run in parallel. If a step must wait for another, draw a separate connection from the earlier step to the later step.",
+  "agent_teams_canvas_branch_settings": "Branch settings (optional)",
+  "agent_teams_canvas_branch_settings_hint": "Choose how work continues after this node. Without dispatch, multiple outgoing edges run together."
 }

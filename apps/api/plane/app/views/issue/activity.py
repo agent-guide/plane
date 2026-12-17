@@ -19,7 +19,7 @@ from .. import BaseAPIView
 from .relation import issue_in_project
 from plane.app.serializers import IssueActivitySerializer, IssueCommentSerializer
 from plane.app.permissions import ProjectEntityPermission, allow_permission, issue_hidden_from_guest, ROLE
-from plane.db.models import IssueActivity, IssueComment, CommentReaction, IntakeIssue
+from plane.db.models import IssueActivity, IssueComment, CommentReaction, IntakeIssue, FileAsset
 
 
 class IssueActivityEndpoint(BaseAPIView):
@@ -74,6 +74,10 @@ class IssueActivityEndpoint(BaseAPIView):
                 Prefetch(
                     "comment_reactions",
                     queryset=CommentReaction.objects.select_related("actor"),
+                ),
+                Prefetch(
+                    "assets", queryset=FileAsset.objects.filter(is_uploaded=True, is_deleted=False),
+                    to_attr="visible_assets",
                 )
             )
         )

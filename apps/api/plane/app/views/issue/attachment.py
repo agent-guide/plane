@@ -108,7 +108,8 @@ class IssueAttachmentEndpoint(BaseAPIView):
             entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
             workspace__slug=slug,
             project_id=project_id,
-        )
+            comment__isnull=True,
+        ).exclude(attributes__contains={"agent_generated": True})
         serializer = IssueAttachmentSerializer(issue_attachments, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -225,10 +226,12 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
                 )
 
             storage = S3Storage(request=request)
+            inline = request.query_params.get("disposition") == "inline"
             presigned_url = storage.generate_presigned_url(
                 object_name=asset.asset.name,
-                disposition="attachment",
+                disposition="inline" if inline else "attachment",
                 filename=asset.attributes.get("name"),
+                content_type=asset.attributes.get("type") or asset.attributes.get("mime_type"),
             )
             return HttpResponseRedirect(presigned_url)
 
@@ -239,7 +242,8 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             workspace__slug=slug,
             project_id=project_id,
             is_uploaded=True,
-        )
+            comment__isnull=True,
+        ).exclude(attributes__contains={"agent_generated": True})
         # Serialize the attachments
         serializer = IssueAttachmentSerializer(issue_attachments, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)

@@ -25,6 +25,7 @@ import { CommentCardEditForm } from "./edit-form";
 import { EmojiReactionButton, EmojiReactionPicker } from "@plane/blocks/emoji-reaction";
 import { useMember } from "@/hooks/store/use-member";
 import { ChatBubble } from "@/core/components/agent-teams/chat/chat-bubble";
+import { ContextFileList } from "@/core/components/agent-teams/context-file-list";
 
 export type TCommentCardDisplayProps = {
   activityOperations: TCommentsOperations;
@@ -152,6 +153,16 @@ export const CommentCardDisplay = observer(function CommentCardDisplay(props: TC
           parentClassName="border-none"
         />
       )}
+      {!isEditing ? (
+        <ContextFileList
+          files={(comment.attachment_details ?? []).map((attachment) => ({
+            id: attachment.id,
+            name: attachment.attributes.name,
+            size: attachment.attributes.size,
+            url: attachment.asset_url,
+          }))}
+        />
+      ) : null}
     </div>
   );
 

@@ -690,7 +690,12 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         const comment = getCommentById(item.id);
         if (!comment) continue;
         // 空评论（无正文、无附件）是作答回写留下的空壳，与决策气泡重复——跳过
-        if (!comment.comment_stripped?.trim() && !(comment.attachments?.length ?? 0)) continue;
+        if (
+          !comment.comment_stripped?.trim() &&
+          !(comment.attachments?.length ?? 0) &&
+          !(comment.attachment_details?.length ?? 0)
+        )
+          continue;
         // 作答投影评论（正文 == 审批 reason）与「答复了/已确认」决策气泡重复——跳过
         if (answerOutputs.has((comment.comment_stripped || "").trim())) continue;
         items.push({

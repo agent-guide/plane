@@ -52,6 +52,20 @@ class SnapshotAttemptTests(TestCase):
         self.assertEqual(snaps[0]["trigger"], "驳回意见")
         self.assertIn("finished_at", snaps[0])
 
+    def test_snapshot_preserves_round_artifacts(self):
+        artifact = {"file_id": "old-file", "name": "旧稿.txt", "complete": True}
+        rec = self._record(result={"output": "旧产出", "artifacts": [artifact]})
+        snapshot_attempt(rec, reason=AttemptReason.REDO_REJECT)
+        self.assertEqual(rec.attempts[0]["artifacts"], [artifact])
+        self.assertEqual(rounds_json(rec)[0]["artifacts"], [artifact])
+        self.assertEqual(rounds_json(rec)[1]["artifacts"], [])
+
+    def test_artifact_ids_ignore_legacy_malformed_values(self):
+        import uuid
+        from plane.orchestration.views import _asset_uuid_values
+        valid = uuid.uuid4()
+        self.assertEqual(_asset_uuid_values(["old-file", None, str(valid), "not-a-uuid"]), {str(valid)})
+
     def test_trigger_truncated_to_2000(self):
         rec = self._record()
         snapshot_attempt(rec, reason=AttemptReason.ASK_ANSWER, trigger="x" * 3000)

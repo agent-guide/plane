@@ -21,9 +21,7 @@ import {
   orchestrationService,
   type OrchestrationWorkflow,
   type OrchestrationWorkflowVersion,
-  type ToolCatalogEntry,
 } from "@/services/agent-teams/orchestration.service";
-import { connectionsService } from "@/services/agent-teams/connections.service";
 // components
 import { WorkflowCanvasEditor } from "@/components/agent-teams/workflow-canvas";
 // 画布 graph 形状（编辑态契约）仍在 workflow.service 导出——纯类型引用，不触发旧数据链
@@ -93,9 +91,6 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   // 越界引用由挂载/发布时后端名册校验兜底。
   const [experts, setExperts] = useState<Array<{ id: string; name: string }>>([]);
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
-  // 工作区连接（AI 节点连接选择，连接管理设计 §5.2）
-  const [connections, setConnections] = useState<Array<{ name: string; type: string; status?: string }>>([]);
-  const [toolCatalog, setToolCatalog] = useState<ToolCatalogEntry[]>([]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -178,22 +173,6 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
             .filter((m) => m.kind === "human" && m.userId)
             .map((m) => ({ id: m.userId as string, name: m.displayName || (m.userId as string) }))
         );
-        return null;
-      })
-      .catch(() => undefined);
-    connectionsService
-      .listConnections(workspaceSlug)
-      .then((items) => {
-        if (!ignore) {
-          setConnections(items.map((c) => ({ name: c.name, type: c.type as string, status: c.status })));
-        }
-        return null;
-      })
-      .catch(() => undefined);
-    orchestrationService
-      .listToolCatalog(workspaceSlug)
-      .then((items) => {
-        if (!ignore) setToolCatalog(items);
         return null;
       })
       .catch(() => undefined);
@@ -328,8 +307,6 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
                 />
               </>
             }
-            toolCatalog={toolCatalog}
-            connections={connections}
             employees={experts}
             users={users}
             onSave={saveGraph}

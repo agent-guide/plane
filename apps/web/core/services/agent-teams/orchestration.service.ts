@@ -677,6 +677,15 @@ export interface OrchestrationRound {
   errorCode?: AgentErrorCode | null;
   /** 执行者显示名（§11.2 I 名字冻结：历史回放用当时名）。 */
   memberName?: string | null;
+  artifacts?: Array<{
+    file_id: string;
+    name: string;
+    size?: number | null;
+    url: string;
+    complete?: boolean;
+    attempt?: number;
+    created_at?: string | null;
+  }>;
 }
 
 /** 一次执行（12-08 执行历史：取消→重跑产生多条执行，每条一段时间线）。 */

@@ -1100,10 +1100,12 @@ class WorkspaceAssetDownloadEndpoint(BaseAPIView):
             )
 
         storage = S3Storage(request=request)
+        inline = request.query_params.get("disposition") == "inline"
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,
-            disposition="attachment",
+            disposition="inline" if inline else "attachment",
             filename=asset.attributes.get("name", uuid.uuid4().hex),
+            content_type=asset.attributes.get("type") or asset.attributes.get("mime_type"),
         )
 
         return HttpResponseRedirect(signed_url)
@@ -1135,10 +1137,12 @@ class ProjectAssetDownloadEndpoint(BaseAPIView):
             )
 
         storage = S3Storage(request=request)
+        inline = request.query_params.get("disposition") == "inline"
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,
-            disposition="attachment",
+            disposition="inline" if inline else "attachment",
             filename=asset.attributes.get("name", uuid.uuid4().hex),
+            content_type=asset.attributes.get("type") or asset.attributes.get("mime_type"),
         )
 
         return HttpResponseRedirect(signed_url)

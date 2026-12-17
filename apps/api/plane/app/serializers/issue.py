@@ -714,6 +714,7 @@ class IssueCommentSerializer(BaseSerializer):
     project_detail = ProjectLiteSerializer(read_only=True, source="project")
     workspace_detail = WorkspaceLiteSerializer(read_only=True, source="workspace")
     comment_reactions = CommentReactionSerializer(read_only=True, many=True)
+    attachment_details = serializers.SerializerMethodField()
     is_member = serializers.BooleanField(read_only=True)
 
     class Meta:
@@ -728,6 +729,12 @@ class IssueCommentSerializer(BaseSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_attachment_details(self, obj):
+        assets = getattr(obj, "visible_assets", None)
+        if assets is None:
+            assets = obj.assets.filter(is_uploaded=True, is_deleted=False)
+        return IssueAttachmentSerializer(assets, many=True).data
 
     def validate(self, attrs):
         if "comment_html" in attrs and attrs["comment_html"]:

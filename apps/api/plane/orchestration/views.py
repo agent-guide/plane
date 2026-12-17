@@ -43,6 +43,17 @@ def _executor_queue_seconds(record, now) -> int | None:
     return max(0, int((now - record.updated_at).total_seconds())) if queued else None
 
 
+def _asset_uuid_values(values) -> set[str]:
+    import uuid
+    valid = set()
+    for value in values:
+        try:
+            valid.add(str(uuid.UUID(str(value))))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return valid
+
+
 def _is_workspace_admin(user, slug) -> bool:
     try:
         member = WorkspaceMember.objects.select_related("workspace").get(workspace__slug=slug, member=user)
@@ -332,7 +343,25 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
         "status": "queued", "memberName": None, "nodeKey": None, "nodeName": None,
         "createdAt": execution.created_at.isoformat(),
     }]
-    for n in execution.node_records.order_by("updated_at"):
+    records = list(execution.node_records.order_by("updated_at"))
+    artifact_ids = {str(a.get("file_id")) for record in records
+                    for artifact in ([*(record.attempts or []), record.result or {}])
+                    for a in (artifact.get("artifacts") or []) if a.get("file_id")}
+    from plane.db.models import FileAsset
+    artifact_assets = {str(asset.id): asset for asset in FileAsset.objects.filter(id__in=_asset_uuid_values(artifact_ids))}
+
+    def with_urls(artifacts):
+        result = []
+        for artifact in artifacts or []:
+            asset = artifact_assets.get(str(artifact.get("file_id")))
+            if asset is None:
+                continue
+            result.append({**artifact, "name": (asset.attributes or {}).get("name") or artifact.get("name"),
+                           "size": (asset.attributes or {}).get("size") or asset.size,
+                           "url": asset.asset_url})
+        return result
+
+    for n in records:
         is_retrying = n.status == "retrying"
         raw_result = n.result or {}
         normalized_error = raw_result.get("error_normalized") or {}
@@ -340,6 +369,9 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
         error_detail = normalized_error.get("detail") if isinstance(normalized_error, dict) else None
         node_output = raw_result.get("output") or ("" if error_code else raw_result.get("error")) or ""
         member_name = _node_member_name(n.node_key)
+        rounds = rounds_json(n, member_name=member_name)
+        for round_data in rounds:
+            round_data["artifacts"] = with_urls(round_data.get("artifacts"))
         events.append({
             "id": f"node:{n.id}:{n.status}", "kind": "node",
             "status": "running" if is_retrying else n.status, "nodeKey": n.node_key,
@@ -351,7 +383,7 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "errorDetail": None if is_retrying else ((error_detail or "")[:4000] or None),
             "trace": n.trace or None,
             "attempt": n.attempt,
-            "rounds": rounds_json(n, member_name=member_name),
+            "rounds": rounds,
             "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
         })
     for a in execution.approvals.order_by("created_at"):

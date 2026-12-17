@@ -5,6 +5,8 @@
  */
 
 import type { JSONContent } from "../../editor";
+import type { TIssueAttachment } from "../issue_attachment";
+
 import type { EIssueCommentAccessSpecifier } from "../../enums";
 import type { TFileSignedURLResponse } from "../../file";
 import type { IUserLite } from "../../users";
@@ -38,6 +40,7 @@ export type TIssueComment = {
   created_by: string | undefined;
   updated_by: string | undefined;
   attachments: any[];
+  attachment_details?: TIssueAttachment[];
   comment_reactions: any[];
   comment_stripped: string;
   comment_html: string;
