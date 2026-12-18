@@ -31,19 +31,53 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 fail() { echo "  ✘ $1"; exit 1; }
 step() { echo ""; echo "== [${1:-?}] ${2:-} =="; }
 
+MAINTENANCE_ACTIVE=0
+SCHEMA_MIGRATED=0
+TARGET_UNITS_READY=0
+resume_after_failed_deploy() {
+  status=$?
+  recovery_failed=0
+  if [ "$MAINTENANCE_ACTIVE" = "1" ]; then
+    [ ! -f "${STAGE_FILE:-/nonexistent}" ] || cat "$STAGE_FILE"
+    echo "  上一部署版本: ${PREVIOUS_DEPLOYED:-unknown}；目标版本: ${COMMIT:-unknown}"
+    if [ "$SCHEMA_MIGRATED" = "1" ] && [ "$TARGET_UNITS_READY" = "0" ]; then
+      echo "  ✘ 数据库已迁移但目标单元尚未就位：禁止启动旧代码，服务保持暂停，需用目标版本继续部署或按备份回滚"
+      status=90
+    else
+      echo "  ↻ 恢复当前目标/旧单元，并逐项检查启动结果"
+      for unit in airflow-scheduler plane-worker plane-celery-worker plane-api; do
+        if ! systemctl --user start "$unit"; then
+          echo "  ✘ 恢复失败: $unit"
+          recovery_failed=1
+        fi
+      done
+      [ "$recovery_failed" = "0" ] || status=90
+    fi
+  fi
+  trap - EXIT
+  exit "$status"
+}
+trap resume_after_failed_deploy EXIT
+
 cd "$REPO_DIR"
+exec 9>"$REPO_DIR/.deploy.lock"
+flock -n 9 || fail "已有部署正在进行（.deploy.lock）"
+PREVIOUS_DEPLOYED="$(cat "$REPO_DIR/DEPLOYED" 2>/dev/null || git rev-parse --short HEAD)"
+STAGE_FILE="$REPO_DIR/.deploy-stage"
+mark_stage() { printf '%s commit=%s previous=%s\n' "$1" "${COMMIT:-pending}" "$PREVIOUS_DEPLOYED" > "$STAGE_FILE"; }
 
 # ── [1] 代码：拉取 + 钉版本 ─────────────────────────────────────────
 step 1 "代码同步"
 git fetch --all --prune 2>&1 | tail -1 || fail "git fetch 失败（网络）"
 git checkout -q "${TARGET:-origin/$BRANCH}" || fail "checkout ${TARGET:-$BRANCH} 失败"
 COMMIT="$(git rev-parse --short HEAD)"
-echo "$COMMIT" > "$REPO_DIR/DEPLOYED"
 if [ "${REEXEC:-}" != "done" ] && [ "$(sha256sum "$REPO_DIR/scripts/deploy-aliyun.sh" | cut -d' ' -f1)" != "$SELF_HASH_START" ]; then
-  echo "  ↻ 脚本已更新（本仓库部署自身），换新版重跑"
+  echo "  ↻ 脚本已更新（本仓库部署自身），释放锁后换新版重跑"
+  flock -u 9
+  exec 9>&-
   REEXEC=done exec bash "$REPO_DIR/scripts/deploy-aliyun.sh" "$@"
 fi
-ok "部署版本 $COMMIT（DEPLOYED 已留档）"
+ok "部署版本 $COMMIT（探活成功后写 DEPLOYED）"
 
 # ── [2] 前置初始化与校验（fail-closed：缺什么立刻停，不带病部署）────
 step 2 "前置初始化与校验"
@@ -106,15 +140,27 @@ podman pull --quiet docker.io/apache/airflow:3.3.2-python3.11 >/dev/null 2>&1 ||
 podman pull --quiet docker.io/library/redis:7-alpine >/dev/null 2>&1 || true
 ok "五自建镜像 + 两官方镜像就绪"
 
-# ── [3.5] 数据安全：迁移前快照 + 两个幂等迁移（失败即止）────────────
-step "3.5" "数据迁移（先备份）"
+# ── [3.5] 数据安全：维护窗口 + 快照 + 数据/结构迁移 ──────────────────
+step "3.5" "维护窗口与数据迁移"
+# 不要求业务单据结束：暂停新写入/调度，迁移后由队列、sensor 与 stalled 恢复续跑。
+# 先停 API 防新请求，随后停调度与 worker；失败 EXIT trap 会恢复当前单元。
+MAINTENANCE_ACTIVE=1
+mark_stage "maintenance_pausing"
+systemctl --user stop plane-api airflow-scheduler plane-worker plane-celery-worker \
+  || fail "维护窗口暂停失败"
+ok "API / worker / scheduler 已暂停，活动执行等待迁移后续跑"
 BACKUP_DIR="/opt/plane/backups"
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)-$COMMIT"
-# plane 库快照（保留最近 10 份；迁移失败可由此回滚）
-podman exec pg pg_dump -U plane plane > "$BACKUP_DIR/plane-$STAMP.sql"   || fail "pg_dump 失败——不带备份不做迁移"
-ls -t "$BACKUP_DIR"/plane-*.sql | tail -n +11 | xargs -r rm -f
-ok "plane 库已快照（plane-$STAMP.sql，保留最近 10 份）"
+# custom dump：非空 + pg_restore 目录可读 + SHA256，避免“有文件但不可恢复”。
+BACKUP_FILE="$BACKUP_DIR/plane-$STAMP.dump"
+mark_stage "backup_started"
+podman exec pg pg_dump -U plane -Fc plane > "$BACKUP_FILE" || fail "pg_dump 失败——不带备份不做迁移"
+[ -s "$BACKUP_FILE" ] || fail "数据库备份为空"
+podman exec -i pg pg_restore --list < "$BACKUP_FILE" >/dev/null || fail "数据库备份目录不可读"
+sha256sum "$BACKUP_FILE" > "$BACKUP_FILE.sha256"
+ls -t "$BACKUP_DIR"/plane-*.dump 2>/dev/null | tail -n +11 | xargs -r rm -f
+ok "plane 库已快照并校验（$(basename "$BACKUP_FILE")，保留最近 10 份）"
 # Django 结构迁移（幂等：无变更 no-op；失败即止）
 podman run --rm --network agw-net \
   --env-file "$ENV_DIR/api.env" \
@@ -123,7 +169,15 @@ podman run --rm --network agw-net \
   --secret plane-internal-token,type=env,target=ORCHESTRATION_INTERNAL_TOKEN \
   "localhost/plane-api:$COMMIT" python manage.py migrate \
   || fail "Django migrate 失败（可从 $BACKUP_DIR 快照回滚）"
-ok "Django migrate 完成"
+podman run --rm --network agw-net \
+  --env-file "$ENV_DIR/api.env" \
+  --secret plane-pg-pass,type=env,target=POSTGRES_PASSWORD \
+  --secret plane-secret-key,type=env,target=SECRET_KEY \
+  "localhost/plane-api:$COMMIT" python manage.py migrate --check \
+  || fail "迁移后仍有未应用 migration"
+SCHEMA_MIGRATED=1
+mark_stage "schema_migrated"
+ok "Django migrate 完成并确认无未应用 migration"
 # 实例注册（幂等）：首个 Instance 行由此创建——官方镜像启动流程自带此步，
 # 自建镜像缺它则 god-mode 白屏（is_activated:false 水合崩，11-28 实证）。
 # 末尾 metrics 投递在无 celery 时可能报错，行已建即算成功，以 API 复核为准。
@@ -141,9 +195,8 @@ done
 # 校验判据=响应含 config 对象（3.3.2 实证：注册成功响应为 {"config":{...}}，
 # 无 is_activated 字段——未注册才是 {"is_activated":false} 简化形；此前 grep
 # 不存在的字段致校验恒假）
-curl -s "http://127.0.0.1:18101/api/instances/?bust=1" | grep -q '"config"' \
-  || fail "实例未注册成功（响应无 config 对象）"
-ok "实例已注册（响应含 config，判据修正版复核通过）"
+# 实例响应检查延后到新 API 启动后；维护窗口内旧 API 处于暂停状态。
+ok "实例注册命令完成（新 API 启动后复核响应）"
 # Airflow 前置：pg 建 airflow 库+账号（幂等；密码=secret plane-airflow-db-pass）
 # 读 secret 的可靠姿势：借一次性容器 cat 文件（inspect --format SecretData
 # 在部分 podman 版本返回空——2026-11-28 实证建出过空密码账号）
@@ -197,6 +250,8 @@ for u in redis plane-api plane-worker plane-celery-worker plane-web \
          url-mcp doc-mcp platform-tools-mcp; do
   start_unit "$u"; echo "  ✔ $u 已启动"
 done
+TARGET_UNITS_READY=1
+mark_stage "containers_started"
 
 # ── [5] 逐项探活（fail-fast）────────────────────────────────────────
 step 5 "探活"
@@ -208,6 +263,9 @@ probe() { # $1=描述 $2=命令
 }
 probe "redis PONG"       "podman exec plane-redis redis-cli ping | grep -q PONG"
 probe "plane api 18101"  "curl -sf -o /dev/null http://127.0.0.1:18101/api/instances/"
+curl -s "http://127.0.0.1:18101/api/instances/?bust=1" | grep -q '"config"' \
+  || fail "实例未注册成功（响应无 config 对象）"
+ok "实例已注册（新 API 响应含 config）"
 # celery 两段式（verify 脚本同款定案）：进程在=部署成功；ping 是注册确认，
 # 冷启动常超窗口——降级警告不中止部署（12-02 体检误报同源，勿再单点 ping 卡部署）
 if podman exec plane-celery-worker sh -c 'for d in /proc/[0-9]*/cmdline; do tr "\0" " " < "$d" 2>/dev/null | grep -q "celery.*worker" && exit 0; done; exit 1' 2>/dev/null; then
@@ -223,10 +281,27 @@ probe "plane-web 19100"  "curl -sf -o /dev/null http://127.0.0.1:19100/"
 probe "airflow 18090"    "curl -sf -o /dev/null http://127.0.0.1:18090/api/v2/monitor/health"
 probe "url-mcp 8624"     "curl -sf http://127.0.0.1:8624/health | grep -q url_reader"
 probe "doc-mcp 8625"     "curl -sf http://127.0.0.1:8625/health | grep -q read_url"
-ok "探活全过"
+podman exec plane-api python manage.py republish_orchestration_dags \
+  || fail "published DAG 重发布失败"
+IMPORT_ERRORS="pending"
+for _ in $(seq 1 60); do
+  if ! RAW_ERRORS="$(podman exec airflow-api airflow dags list-import-errors --output json 2>/dev/null)"; then
+    fail "Airflow list-import-errors 命令失败"
+  fi
+  IMPORT_ERRORS="$(printf '%s' "$RAW_ERRORS" | tr -d '[:space:]')"
+  [ "$IMPORT_ERRORS" = "[]" ] && break
+  sleep 2
+done
+[ "$IMPORT_ERRORS" = "[]" ] || { echo "$RAW_ERRORS"; fail "Airflow DAG import errors 未清空"; }
+[ "$(podman ps --format '{{.Names}}' | grep -xc 'plane-worker')" = "1" ] || fail "plane-worker 不是单实例"
+mark_stage "dag_republished"
+ok "探活全过，published DAG 已重发布且 Airflow 无 import errors"
 
 # ── [6] 汇总 ────────────────────────────────────────────────────────
 step 6 "部署完成"
+printf '%s\n' "$COMMIT" > "$REPO_DIR/DEPLOYED"
+mark_stage "completed"
+MAINTENANCE_ACTIVE=0
 echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 'plane|airflow|redis|url-mcp|doc-mcp|platform-tools')"
 echo "  下一步（runbook §七 8-14）: 平台链注册 → 发布流程验证 → 端到端验收"
 # 镜像卫生：清旧 tag（每部署一新 tag，不清则 615MB×N 吃盘——11-29 实证 16 个历史 tag）

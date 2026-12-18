@@ -29,6 +29,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: plane
+          POSTGRES_PASSWORD: plane
+          POSTGRES_DB: plane
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U plane"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       DJANGO_SETTINGS_MODULE: plane.settings.production
       # No database or redis is contacted: `check` and `makemigrations --check`
@@ -96,6 +109,15 @@ jobs:
             echo "environment has applied the old file, label the PR 'migration-history-override'."
             exit 1
           fi
+
+      - name: Production-like data migration test
+        working-directory: apps/api
+        env:
+          DJANGO_SETTINGS_MODULE: plane.settings.test
+          DATABASE_URL: postgresql://plane:plane@127.0.0.1:5432/plane
+        run: |
+          uv sync --locked --no-default-groups --group production --group dev
+          uv run --no-sync pytest plane/orchestration/tests/test_migration_backfill.py -q
 
   # Adds the migrations label. Its own job so the token that can edit PRs never
   # sits next to the PR code the job above runs: this one has no checkout and
