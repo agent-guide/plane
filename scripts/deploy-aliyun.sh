@@ -36,6 +36,10 @@ SCHEMA_MIGRATED=0
 TARGET_UNITS_READY=0
 resume_after_failed_deploy() {
   status=$?
+  if [ "$status" -eq 0 ]; then
+    trap - EXIT
+    return
+  fi
   recovery_failed=0
   if [ "$MAINTENANCE_ACTIVE" = "1" ]; then
     [ ! -f "${STAGE_FILE:-/nonexistent}" ] || cat "$STAGE_FILE"
@@ -55,6 +59,10 @@ resume_after_failed_deploy() {
     fi
   fi
   trap - EXIT
+  printf 'stage=%s commit=%s previous=%s recovery_failed=%s\n' \
+    "$(cat "${STAGE_FILE:-/dev/null}" 2>/dev/null)" "${COMMIT:-unknown}" \
+    "${PREVIOUS_DEPLOYED:-unknown}" "$recovery_failed" > "${STAGE_FILE:-/tmp/plane-deploy-failure}.failure"
+  logger -t plane-deploy -- "deployment failed status=$status commit=${COMMIT:-unknown} previous=${PREVIOUS_DEPLOYED:-unknown} recovery_failed=$recovery_failed" 2>/dev/null || true
   exit "$status"
 }
 trap resume_after_failed_deploy EXIT
@@ -306,6 +314,6 @@ echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 
 echo "  下一步（runbook §七 8-14）: 平台链注册 → 发布流程验证 → 端到端验收"
 # 镜像卫生：清旧 tag（每部署一新 tag，不清则 615MB×N 吃盘——11-29 实证 16 个历史 tag）
 podman images --format "{{.Repository}}:{{.Tag}}" | grep -E "^localhost/plane-" | grep -v ":$COMMIT$" \
-  | xargs -r podman rmi >/dev/null 2>&1 || true
+  | grep -v ":$PREVIOUS_DEPLOYED$" | xargs -r podman rmi >/dev/null 2>&1 || true
 podman image prune -f >/dev/null 2>&1 || true
-ok "旧镜像已清（保留 $COMMIT）"
+ok "旧镜像已清（保留当前 $COMMIT 与上一成功版本 $PREVIOUS_DEPLOYED）"
