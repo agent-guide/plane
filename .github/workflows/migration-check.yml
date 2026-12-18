@@ -2,6 +2,13 @@ name: Migration check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "feature/orchestration-plane"
+    paths:
+      - "apps/api/**"
+      - "scripts/deploy-aliyun.sh"
+      - ".github/workflows/migration-check.yml"
   pull_request:
     branches:
       - "preview"
@@ -28,7 +35,7 @@ jobs:
     name: check + makemigrations --check
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.draft == false
     services:
       postgres:
         image: postgres:16
