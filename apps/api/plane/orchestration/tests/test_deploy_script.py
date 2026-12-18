@@ -27,5 +27,7 @@ class AliyunDeploymentSafetyTests(SimpleTestCase):
         assert 'list-import-errors --output json' in script
         assert '禁止启动旧代码' in script
         assert '恢复失败:' in script
-        assert 'grep -v ":$PREVIOUS_DEPLOYED$"' in script
+        assert 'grep -v ":$ROLLBACK_TAG$"' in script
+        assert 'DEPLOYED.previous' in script
+        assert '保留全部现存版本镜像，不自动清理' in script
         assert 'logger -t plane-deploy' in script

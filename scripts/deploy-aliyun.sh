@@ -71,6 +71,9 @@ cd "$REPO_DIR"
 exec 9>"$REPO_DIR/.deploy.lock"
 flock -n 9 || fail "已有部署正在进行（.deploy.lock）"
 PREVIOUS_DEPLOYED="$(cat "$REPO_DIR/DEPLOYED" 2>/dev/null || git rev-parse --short HEAD)"
+# DEPLOYED 只表示当前版本，重复部署同一 commit 时不能把它误记成自己的上一版。
+# 独立记录真正的上一成功版本；只有成功切换到不同 commit 时才更新。
+PREVIOUS_SUCCESSFUL="$(cat "$REPO_DIR/DEPLOYED.previous" 2>/dev/null || true)"
 STAGE_FILE="$REPO_DIR/.deploy-stage"
 mark_stage() { printf '%s commit=%s previous=%s\n' "$1" "${COMMIT:-pending}" "$PREVIOUS_DEPLOYED" > "$STAGE_FILE"; }
 
@@ -318,13 +321,23 @@ ok "探活全过，published DAG 已重发布且 Airflow 无 import errors"
 
 # ── [6] 汇总 ────────────────────────────────────────────────────────
 step 6 "部署完成"
+ROLLBACK_TAG="$PREVIOUS_SUCCESSFUL"
+if [ "$PREVIOUS_DEPLOYED" != "$COMMIT" ]; then
+  ROLLBACK_TAG="$PREVIOUS_DEPLOYED"
+  [ -z "$ROLLBACK_TAG" ] || printf '%s\n' "$ROLLBACK_TAG" > "$REPO_DIR/DEPLOYED.previous"
+fi
 printf '%s\n' "$COMMIT" > "$REPO_DIR/DEPLOYED"
 mark_stage "completed"
 MAINTENANCE_ACTIVE=0
 echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 'plane|airflow|redis|url-mcp|doc-mcp|platform-tools')"
 echo "  下一步（runbook §七 8-14）: 平台链注册 → 发布流程验证 → 端到端验收"
-# 镜像卫生：清旧 tag（每部署一新 tag，不清则 615MB×N 吃盘——11-29 实证 16 个历史 tag）
-podman images --format "{{.Repository}}:{{.Tag}}" | grep -E "^localhost/plane-" | grep -v ":$COMMIT$" \
-  | grep -v ":$PREVIOUS_DEPLOYED$" | xargs -r podman rmi >/dev/null 2>&1 || true
+# 镜像卫生：当前 + 独立记录的上一成功版本。重复部署且历史缺失时无法确定
+# 哪个旧 tag 真正成功过，此时保留全部版本，绝不靠猜测清理回滚资产。
+if [ -n "$ROLLBACK_TAG" ] && [ "$ROLLBACK_TAG" != "$COMMIT" ]; then
+  podman images --format "{{.Repository}}:{{.Tag}}" | grep -E "^localhost/plane-" | grep -v ":$COMMIT$" \
+    | grep -v ":$ROLLBACK_TAG$" | xargs -r podman rmi >/dev/null 2>&1 || true
+  ok "旧镜像已清（保留当前 $COMMIT 与上一成功版本 $ROLLBACK_TAG）"
+else
+  echo "  ⚠ 无独立的上一成功版本记录：保留全部现存版本镜像，不自动清理"
+fi
 podman image prune -f >/dev/null 2>&1 || true
-ok "旧镜像已清（保留当前 $COMMIT 与上一成功版本 $PREVIOUS_DEPLOYED）"
