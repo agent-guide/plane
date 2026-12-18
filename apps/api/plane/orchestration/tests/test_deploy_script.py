@@ -12,8 +12,9 @@ class AliyunDeploymentSafetyTests(SimpleTestCase):
         backup = script.index("pg_dump -U plane -Fc plane")
         migrate = script.index("python manage.py migrate")
         republish = script.index("python manage.py republish_orchestration_dags")
+        router = script.index("python manage.py provision_workflow_router --all-bound")
         deployed = script.index('printf \'%s\\n\' "$COMMIT" > "$REPO_DIR/DEPLOYED"')
-        assert pause < backup < migrate < republish < deployed
+        assert pause < backup < migrate < router < republish < deployed
         assert "trap resume_after_failed_deploy EXIT" in script
         assert script.index("MAINTENANCE_ACTIVE=1") < pause
         assert 'MAINTENANCE_ACTIVE=0' in script

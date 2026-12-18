@@ -186,6 +186,17 @@ podman run --rm --network agw-net \
 SCHEMA_MIGRATED=1
 mark_stage "schema_migrated"
 ok "Django migrate 完成并确认无未应用 migration"
+# 平台分派器按工作区绑定解析租户与应用凭据；同租户多工作区只发布/部署一次。
+# 人员只负责首次创建定义，应用账号在授权范围内发布当前 draft 并确保 active/stable。
+# 必须在 worker 恢复消费前完成，避免活动执行迁移后调用尚未就位的 release。
+podman run --rm --network agw-net \
+  --env-file "$ENV_DIR/api.env" \
+  --secret plane-pg-pass,type=env,target=POSTGRES_PASSWORD \
+  --secret plane-secret-key,type=env,target=SECRET_KEY \
+  --secret plane-internal-token,type=env,target=ORCHESTRATION_INTERNAL_TOKEN \
+  "localhost/plane-api:$COMMIT" python manage.py provision_workflow_router --all-bound \
+  || fail "workflow-router 发布/部署未就绪"
+ok "已绑定租户的 workflow-router 均已发布并处于 active/stable"
 # 实例注册（幂等）：首个 Instance 行由此创建——官方镜像启动流程自带此步，
 # 自建镜像缺它则 god-mode 白屏（is_activated:false 水合崩，11-28 实证）。
 # 末尾 metrics 投递在无 celery 时可能报错，行已建即算成功，以 API 复核为准。
