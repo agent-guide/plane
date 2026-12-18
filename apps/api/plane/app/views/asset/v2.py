@@ -606,13 +606,13 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Get the presigned URL
         storage = S3Storage(request=request)
-        # Generate a presigned URL to share an S3 object
+        inline = request.query_params.get("disposition") == "inline"
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,
-            disposition="attachment",
-            filename=asset.attributes.get("name"),
+            disposition="inline" if inline else "attachment",
+            filename=asset.attributes.get("name", uuid.uuid4().hex),
+            content_type=asset.attributes.get("type") or asset.attributes.get("mime_type"),
         )
         # Redirect to the signed URL
         return HttpResponseRedirect(signed_url)
@@ -830,13 +830,13 @@ class ProjectAssetEndpoint(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Get the presigned URL
         storage = S3Storage(request=request)
-        # Generate a presigned URL to share an S3 object
+        inline = request.query_params.get("disposition") == "inline"
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,
-            disposition="attachment",
-            filename=asset.attributes.get("name"),
+            disposition="inline" if inline else "attachment",
+            filename=asset.attributes.get("name", uuid.uuid4().hex),
+            content_type=asset.attributes.get("type") or asset.attributes.get("mime_type"),
         )
         # Redirect to the signed URL
         return HttpResponseRedirect(signed_url)

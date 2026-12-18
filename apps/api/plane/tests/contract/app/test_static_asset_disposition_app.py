@@ -12,6 +12,7 @@ import pytest
 from rest_framework.test import APIClient
 
 from plane.db.models import DeployBoard, FileAsset, Project
+from plane.tests.factories import ProjectFactory, ProjectMemberFactory
 
 
 @pytest.mark.contract
@@ -126,3 +127,46 @@ def test_static_asset_with_non_string_attributes_still_redirects(
     assert response.status_code == 302
     params = s3_client.generate_presigned_url.call_args.kwargs["Params"]
     assert params["ResponseContentDisposition"].startswith(f"{expected_disposition}; filename*=UTF-8''")
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "route_kind, query, claimed_type, expected_disposition, expected_type",
+    [
+        ("project", "?disposition=inline", "text/plain", "inline", "text/plain; charset=utf-8"),
+        ("workspace", "?disposition=inline", "text/plain", "inline", "text/plain; charset=utf-8"),
+        ("project", "?disposition=inline", "image/svg+xml", "attachment", None),
+        ("project", "", "text/plain", "attachment", None),
+    ],
+)
+def test_entity_asset_urls_follow_inline_allow_list(
+    workspace, create_user, route_kind, query, claimed_type, expected_disposition, expected_type
+):
+    """The actual FileAsset.asset_url routes, not only the /download/ aliases."""
+    project = ProjectFactory(workspace=workspace, identifier="FA")
+    ProjectMemberFactory(project=project, member=create_user, role=20)
+    asset = FileAsset.objects.create(
+        attributes={"name": "comment.txt", "type": claimed_type, "size": 10},
+        asset=f"{workspace.id}/comment",
+        size=10,
+        workspace=workspace,
+        project=project,
+        created_by=create_user,
+        entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
+        is_uploaded=True,
+    )
+    client = APIClient()
+    client.force_authenticate(create_user)
+    base = f"/api/assets/v2/workspaces/{workspace.slug}"
+    url = (f"{base}/projects/{project.id}/{asset.id}/" if route_kind == "project" else f"{base}/{asset.id}/") + query
+
+    with mock.patch("plane.settings.storage.boto3") as mock_boto3:
+        s3_client = mock_boto3.client.return_value
+        s3_client.generate_presigned_url.return_value = "https://signed.example/comment"
+        response = client.get(url)
+
+    assert response.status_code == 302
+    params = s3_client.generate_presigned_url.call_args.kwargs["Params"]
+    assert params["ResponseContentDisposition"].split(";")[0] == expected_disposition
+    assert params.get("ResponseContentType") == expected_type
