@@ -60,6 +60,10 @@ class ProductionDataMigrationTests(TransactionTestCase):
         for migration in executor.loader.graph.nodes:
             if migration not in applied:
                 recorder.record_applied(*migration)
+        # Rebuild the loader after recording the current-schema baseline. The
+        # original loader caches the initially empty applied-migration set on a
+        # fresh CI database and would otherwise try to recreate existing tables.
+        executor = MigrationExecutor(connection)
         executor.migrate([OLD])
         old_apps = executor.loader.project_state([OLD]).apps
         old_approval = old_apps.get_model("orchestration", "BusinessApproval")
