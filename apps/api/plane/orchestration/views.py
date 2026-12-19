@@ -9,6 +9,7 @@
 """
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 
 from plane.app.views.base import BaseAPIView
@@ -2230,6 +2231,7 @@ class DagNodeView(DagNodeRuntimeBase):
 
 
 class DagNodeStartView(DagNodeRuntimeBase):
+    @transaction.atomic
     def post(self, request, run_ref, node_key):
         from .node_runtime import AttemptReason, NodeRuntimeRecord, snapshot_attempt
         if not self._auth(request):
@@ -2237,6 +2239,9 @@ class DagNodeStartView(DagNodeRuntimeBase):
         execution = self._execution(run_ref)
         if not execution:
             return Response({"error": "run not found"}, status=404)
+        # 节点状态、审批/命令和状态投影必须原子提交；执行行锁同时防止
+        # 并行 start 基于过期节点集合推进状态。
+        execution = WorkItemExecution.objects.select_for_update().get(id=execution.id)
         record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
         from .reruns import rerun_blocks_node
         if rerun_blocks_node(execution, node_key):

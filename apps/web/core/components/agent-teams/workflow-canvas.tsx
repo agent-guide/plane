@@ -289,6 +289,10 @@ function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
           }));
       }
     }
+    for (const field of ["issueStateId", "waitingIssueStateId", "failureIssueStateId"] as const) {
+      const value = String(n.data[field] ?? "").trim();
+      if (value) data[field] = value;
+    }
     return {
       id: n.id,
       type: n.type,
@@ -346,6 +350,7 @@ export type EmployeeEntry = { id: string; name: string; categoryName?: string };
 
 // Tenant users offered as human_confirm approvers.
 export type UserEntry = { id: string; name: string };
+export type WorkflowStateEntry = { id: string; name: string };
 
 export function WorkflowCanvasEditor({
   initialGraph,
@@ -354,6 +359,7 @@ export function WorkflowCanvasEditor({
   connections = [],
   employees = [],
   users = [],
+  states = [],
   onPreviewDispatch,
   headerLeft,
   headerRight,
@@ -364,6 +370,7 @@ export function WorkflowCanvasEditor({
   connections?: ConnectionEntry[];
   employees?: EmployeeEntry[];
   users?: UserEntry[];
+  states?: WorkflowStateEntry[];
   /** 单行头部左区（返回/标题等）；缺省渲染添加节点菜单。 */
   onPreviewDispatch?: (nodeId: string, sample: string) => Promise<DispatchPreviewResult>;
   headerLeft?: React.ReactNode;
@@ -838,6 +845,35 @@ export function WorkflowCanvasEditor({
                   </div>
                 </>
               ) : null}
+              <section
+                className="grid gap-3 border-t border-subtle pt-3"
+                aria-label={t("agent_teams_canvas_issue_status")}
+              >
+                <div className="grid gap-0.5">
+                  <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_issue_status")}</p>
+                  <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_issue_status_hint")}</p>
+                </div>
+                {(
+                  [
+                    ["issueStateId", "agent_teams_canvas_enter_state"],
+                    ["waitingIssueStateId", "agent_teams_canvas_waiting_state"],
+                    ["failureIssueStateId", "agent_teams_canvas_failure_state"],
+                  ] as const
+                ).map(([field, labelKey]) => (
+                  <div className="grid gap-1.5" key={field}>
+                    <span className={FIELD_LABEL_CLASS}>{t(labelKey)}</span>
+                    <FormSelect
+                      value={String(selectedNode.data[field] ?? "")}
+                      placeholder={t(labelKey)}
+                      options={[
+                        { id: "", name: t("agent_teams_canvas_issue_status_inherit") },
+                        ...states.map((state) => ({ id: state.id, name: state.name })),
+                      ]}
+                      onChange={(value) => patchSelected({ [field]: value || undefined })}
+                    />
+                  </div>
+                ))}
+              </section>
               <section className="grid gap-3 border-t border-subtle pt-3" aria-labelledby="branch-settings-title">
                 <div className="grid gap-0.5">
                   <p id="branch-settings-title" className="text-12 font-medium text-secondary">

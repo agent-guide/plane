@@ -68,6 +68,15 @@ class VersionTests(WorkflowTestBase):
         self.assertEqual(selected.id, v1.id)
         v2.refresh_from_db()
         self.assertEqual(v2.status, WorkflowVersion.Status.DRAFT)
+    def test_publish_rejects_unavailable_issue_state_reference(self):
+        wf = create_workflow(project=self.project, user_id=self.owner.id, name="状态引用校验")
+        graph = dict(CANVAS_SINGLE)
+        graph["nodes"] = [dict(n, data=dict(n["data"], issueStateId="not-a-state")) for n in graph["nodes"]]
+        update_draft(workflow=wf, user_id=self.owner.id, draft=graph)
+        save_draft_version(workflow=wf, user_id=self.owner.id)
+        with self.assertRaises(TeamDomainError) as c:
+            start_publish(workflow=wf, user_id=self.owner.id)
+        self.assertEqual(c.exception.code, "workflow_definition_invalid")
 
 
 class PublishChainTests(WorkflowTestBase):

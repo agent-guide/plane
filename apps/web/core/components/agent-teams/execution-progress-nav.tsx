@@ -66,11 +66,12 @@ function StepIcon({
 export const ExecutionProgressNav = observer(function ExecutionProgressNav(props: Props) {
   const { workspaceSlug, projectId, issueId, disabled = false } = props;
   const { t } = useTranslation();
-  const { summary, steps, currentStepKey, pendingStart, isActive, nowTick } = useWorkItemRuntime(
+  const { summary, steps, currentStepKeys, pendingStart, isActive, nowTick } = useWorkItemRuntime(
     workspaceSlug,
     projectId,
     issueId
   );
+  const currentStepKeySet = new Set(currentStepKeys);
 
   // 未绑定（无执行也无绑定信号）：不渲染——主内容区已回退既有活动区
   if (!summary && !pendingStart) return null;
@@ -78,7 +79,7 @@ export const ExecutionProgressNav = observer(function ExecutionProgressNav(props
   const stepDuration = (firstAt: string, lastAt: string, key: string): string | null => {
     const start = new Date(firstAt).getTime();
     if (Number.isNaN(start)) return null;
-    const end = key === currentStepKey && isActive ? nowTick : new Date(lastAt).getTime();
+    const end = currentStepKeySet.has(key) && isActive ? nowTick : new Date(lastAt).getTime();
     if (Number.isNaN(end) || end <= start) return null;
     return durationText((end - start) / 1000);
   };
@@ -92,7 +93,7 @@ export const ExecutionProgressNav = observer(function ExecutionProgressNav(props
         ) : (
           <>
             {steps.map((step) => {
-              const isCurrent = step.key === currentStepKey;
+              const isCurrent = currentStepKeySet.has(step.key);
               const duration = stepDuration(step.firstAt, step.lastAt, step.key);
               const statusKey = `agent_teams_status_${step.status}`;
               const statusText = t(statusKey);

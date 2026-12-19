@@ -86,6 +86,7 @@ def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict
     ]
     _validate_condition_branches(compiled, compiled_edges)
     _validate_edge_labels(compiled, compiled_edges)
+    _validate_status_writers(compiled, compiled_edges)
     return {"nodes": compiled, "edges": compiled_edges}
 
 
@@ -239,6 +240,13 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             compiled["options"] = _options(data.get("options"))
             compiled["message"] = _text(data.get("message"))
             compiled["freeText"] = _optional_boolean(data.get("freeText"))
+        if node_type != "condition":
+            # 可选的工作卡状态映射。未配置时不改变定义哈希和默认状态行为；
+            # 内部 condition 永远只记录过程，不能移动工作卡栏目。
+            for field in ("issueStateId", "waitingIssueStateId", "failureIssueStateId"):
+                value = _text(data.get(field))
+                if value:
+                    compiled[field] = value
     except ValueError as exc:
         raise TeamDomainError("workflow_node_invalid", str(exc))
 
@@ -274,6 +282,61 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
     for node in nodes:
         if node["type"] == NODE_TYPE_CONDITION and not node.get("expertId") and not node.get("internalRouter"):
             raise TeamDomainError("workflow_node_invalid", f"Condition node '{node['key']}' requires an agent")
+
+
+def _validate_status_writers(nodes: list, edges: list) -> None:
+    """Only statically exclusive/ordered nodes may write the root Issue State."""
+    fields = ("issueStateId", "waitingIssueStateId", "failureIssueStateId")
+    writers = [n for n in nodes if any(n.get(field) for field in fields)]
+    if len(writers) < 2:
+        return
+    outgoing = {n["key"]: [] for n in nodes}
+    ancestors = {n["key"]: set() for n in nodes}
+    by_key = {n["key"]: n for n in nodes}
+    for edge in edges:
+        outgoing[edge["source"]].append(edge["target"])
+    for node in sorted(nodes, key=lambda n: n["order"]):
+        for target in outgoing[node["key"]]:
+            ancestors[target].update(ancestors[node["key"]] | {node["key"]})
+
+    # Each path remembers single-choice condition branches. A conflict on any
+    # shared choice proves exclusivity, including nested XOR branches.
+    paths = {n["key"]: [{}] for n in nodes}
+    for node in sorted(nodes, key=lambda n: n["order"]):
+        source = node["key"]
+        for edge in (e for e in edges if e["source"] == source):
+            branch_paths = []
+            for path in paths[source]:
+                branch = dict(path)
+                if node["type"] == "condition" and node.get("selectionMode") != "multiple":
+                    branch[source] = edge["target"]
+                branch_paths.append(branch)
+            target = edge["target"]
+            for path in branch_paths:
+                if path not in paths[target]:
+                    paths[target].append(path)
+            if len(paths[target]) > 128:
+                raise TeamDomainError(
+                    "workflow_graph_invalid",
+                    "Too many status routing paths; simplify exclusive branches before publishing",
+                )
+
+    for index, left in enumerate(writers):
+        for right in writers[index + 1:]:
+            a, b = left["key"], right["key"]
+            if a in ancestors[b] or b in ancestors[a]:
+                continue
+            exclusive = any(
+                pa.get(key) != pb.get(key)
+                for pa in paths[a] for pb in paths[b]
+                for key in pa.keys() & pb.keys()
+            )
+            if not exclusive:
+                raise TeamDomainError(
+                    "workflow_graph_invalid",
+                    f"Nodes '{left.get('name') or a}' and '{right.get('name') or b}' may run in parallel; "
+                    "only one parallel step may change the work item status",
+                )
 
 
 def _validate_edge_labels(nodes: list, edges: list) -> None:

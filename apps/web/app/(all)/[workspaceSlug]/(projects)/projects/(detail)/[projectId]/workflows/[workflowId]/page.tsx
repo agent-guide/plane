@@ -28,6 +28,7 @@ import { WorkflowCanvasEditor } from "@/components/agent-teams/workflow-canvas";
 import type { WorkflowGraph } from "@/services/agent-teams/workflow.service";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
+import { useProjectState } from "@/hooks/store/use-project-state";
 
 /** 发布终态轮询：publish 接口是"启动发布"语义——引擎就绪在请求外完成，
  * 窗口内未就绪时返回 `publishing`（进行中），由 worker 对账收尾。
@@ -71,6 +72,8 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   const workspaceSlug = routeParams.workspaceSlug ?? "";
   const { projectId, workflowId } = params;
   const { currentProjectDetails: project } = useProject();
+  const { getProjectStates, fetchProjectStates } = useProjectState();
+  const projectStates = getProjectStates(projectId) ?? [];
 
   const [workflow, setWorkflow] = useState<OrchestrationWorkflow | null>(null);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -96,7 +99,10 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
     setLoading(true);
     setLoadError("");
     try {
-      const loaded = await orchestrationService.getWorkflow(workspaceSlug, projectId, workflowId);
+      const [loaded] = await Promise.all([
+        orchestrationService.getWorkflow(workspaceSlug, projectId, workflowId),
+        fetchProjectStates(workspaceSlug, projectId),
+      ]);
       setWorkflow(loaded);
       setForm({ name: loaded.name, description: loaded.description ?? "" });
     } catch {
@@ -104,7 +110,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
     } finally {
       setLoading(false);
     }
-  }, [workspaceSlug, projectId, workflowId, t]);
+  }, [workspaceSlug, projectId, workflowId, t, fetchProjectStates]);
 
   useEffect(() => {
     if (!projectId || !workflowId) return;
@@ -260,6 +266,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
           <div className="text-sm text-red-500 grid h-full place-items-center">{loadError}</div>
         ) : workflow ? (
           <WorkflowCanvasEditor
+            states={projectStates.map((state) => ({ id: state.id, name: state.name }))}
             onPreviewDispatch={(nodeId, sample) =>
               orchestrationService.previewWorkflowDispatch(workspaceSlug, projectId, workflowId, { nodeId, sample })
             }

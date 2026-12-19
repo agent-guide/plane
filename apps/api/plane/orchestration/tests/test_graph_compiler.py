@@ -247,6 +247,49 @@ class CompileErrorTests(SimpleTestCase):
         self.assertEqual(nodes["h_4"]["approverUserIds"], ["u2", "u1"])
 
 
+class IssueStatePolicyCompileTests(SimpleTestCase):
+    def _graph(self, mode=None):
+        dispatch = {"mode": mode} if mode else None
+        edges = [{"source": "start", "target": "a"}, {"source": "start", "target": "b"}]
+        if mode:
+            edges = [{**edge, "label": edge["target"].upper(), "dispatch": dispatch} for edge in edges]
+        return {
+            "nodes": [
+                {"id": "start", "type": "agent", "data": {"name": "start"}},
+                {"id": "a", "type": "human_confirm", "data": {"name": "A", "issueStateId": "state-a"}},
+                {"id": "b", "type": "agent", "data": {"name": "B", "waitingIssueStateId": "state-b"}},
+            ],
+            "edges": edges,
+        }
+
+    def test_status_fields_are_frozen_in_definition(self):
+        definition = compile_graph({"nodes": [
+            {"id": "a", "type": "agent", "data": {
+                "issueStateId": "state-running", "waitingIssueStateId": "state-waiting",
+                "failureIssueStateId": "state-failed"}},
+        ], "edges": []})
+        self.assertEqual(definition["nodes"][0]["issueStateId"], "state-running")
+        self.assertEqual(definition["nodes"][0]["waitingIssueStateId"], "state-waiting")
+        self.assertEqual(definition["nodes"][0]["failureIssueStateId"], "state-failed")
+
+    def test_parallel_status_writers_are_rejected(self):
+        with self.assertRaisesRegex(TeamDomainError, "may run in parallel"):
+            compile_graph(self._graph())
+
+    def test_single_choice_status_writers_are_exclusive(self):
+        definition = compile_graph(self._graph("single"))
+        self.assertEqual(len([n for n in definition["nodes"] if n.get("issueStateId") or n.get("waitingIssueStateId")]), 2)
+
+    def test_multiple_choice_status_writers_are_rejected(self):
+        with self.assertRaisesRegex(TeamDomainError, "may run in parallel"):
+            compile_graph(self._graph("multiple"))
+
+    def test_ordered_status_writers_are_allowed(self):
+        graph = self._graph()
+        graph["edges"] = [{"source": "start", "target": "a"}, {"source": "a", "target": "b"}]
+        self.assertEqual(len(compile_graph(graph)["nodes"]), 3)
+
+
 class ExecutionContextTests(SimpleTestCase):
     """执行上下文组装与分支判定（等价旧 _prompt / workflow_branching）。"""
 

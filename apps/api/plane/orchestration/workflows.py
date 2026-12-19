@@ -83,6 +83,22 @@ def start_publish(*, workflow: WorkflowDefinition, user_id, version_id=None,
                      else candidates.order_by("-version").first())
     if draft_version is None:
         raise TeamDomainError("workflow_draft_not_found", "A draft version is required before publication")
+    # 状态引用在发布时 fail-closed：不能跨项目，也不能把失效 ID 留到执行期。
+    from plane.db.models import State
+    status_fields = ("issueStateId", "waitingIssueStateId", "failureIssueStateId")
+    state_ids = {
+        str(node[field]) for node in (draft_version.definition or {}).get("nodes") or []
+        for field in status_fields if node.get(field)
+    }
+    from django.core.exceptions import ValidationError
+    try:
+        valid_state_references = not state_ids or State.objects.filter(
+            project=workflow.project, id__in=state_ids).count() == len(state_ids)
+    except (ValueError, TypeError, ValidationError):
+        valid_state_references = False
+    if not valid_state_references:
+        raise TeamDomainError(
+            "workflow_definition_invalid", "Work item status references must belong to the current project")
     # 成员收敛 §3.1（通用 Agent 取缔）：AI/条件节点的执行者必选——
     # 现状 worker 对空 expertId 直接报 no agent reference，发布期拦截属修复校验洞
     for node in ((draft_version.definition or {}).get("nodes") or []):

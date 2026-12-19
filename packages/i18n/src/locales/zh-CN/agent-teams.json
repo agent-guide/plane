@@ -709,5 +709,11 @@
   "agent_teams_file_download": "下载",
   "agent_teams_canvas_branch_order_hint": "未配置分派的多条出边，以及多选分派选中的分支，会并行执行；若某步骤必须等另一步骤完成，请从先执行的步骤单独连线到后执行的步骤。",
   "agent_teams_canvas_branch_settings": "分支设置（可选）",
-  "agent_teams_canvas_branch_settings_hint": "配置当前节点完成后如何继续；未配置分派时，多条普通出边会同时执行。"
+  "agent_teams_canvas_branch_settings_hint": "配置当前节点完成后如何继续；未配置分派时，多条普通出边会同时执行。",
+  "agent_teams_canvas_issue_status": "工作卡状态",
+  "agent_teams_canvas_issue_status_hint": "只为用户关心的业务阶段设置状态，其他步骤保持默认看板行为。",
+  "agent_teams_canvas_enter_state": "进入此步骤时",
+  "agent_teams_canvas_waiting_state": "等待人工时（可选）",
+  "agent_teams_canvas_failure_state": "执行失败时（可选）",
+  "agent_teams_canvas_issue_status_inherit": "保持默认行为"
 }

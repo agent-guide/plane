@@ -709,5 +709,11 @@
   "agent_teams_file_download": "Download",
   "agent_teams_canvas_branch_order_hint": "Multiple outgoing edges without dispatch, and branches selected in a multiple selection, run in parallel. If a step must wait for another, draw a separate connection from the earlier step to the later step.",
   "agent_teams_canvas_branch_settings": "Branch settings (optional)",
-  "agent_teams_canvas_branch_settings_hint": "Choose how work continues after this node. Without dispatch, multiple outgoing edges run together."
+  "agent_teams_canvas_branch_settings_hint": "Choose how work continues after this node. Without dispatch, multiple outgoing edges run together.",
+  "agent_teams_canvas_issue_status": "Work item status",
+  "agent_teams_canvas_issue_status_hint": "Only steps that represent meaningful stages need a custom status. Other steps keep the default board behavior.",
+  "agent_teams_canvas_enter_state": "When this step starts",
+  "agent_teams_canvas_waiting_state": "When waiting for people (optional)",
+  "agent_teams_canvas_failure_state": "When this step fails (optional)",
+  "agent_teams_canvas_issue_status_inherit": "Keep default behavior"
 }

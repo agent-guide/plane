@@ -444,6 +444,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     executions,
     steps: navSteps,
     currentStepKey,
+    currentStepKeys,
     pendingStart,
     loading,
     refreshError,
@@ -466,6 +467,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     retryNodeName,
     retryCanResume,
   } = runtime;
+  const currentStepKeySet = useMemo(() => new Set(currentStepKeys), [currentStepKeys]);
 
   // 评论/活动：与 IssueActivity 同源同 store（复用渲染组件，不建第二套评论区）
   const {
@@ -606,7 +608,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         // node 事件 → 逐轮气泡。节点上下文由气泡头部统一承载（成员名·节点名），
         // 不再另插「节点开始」分隔线（同信息两遍、且细线印记不可见——12-08 定案去掉）
         const rounds = roundsOf(event);
-        const isCurrentNode = isCurrentExec && event.nodeKey === currentStepKey;
+        const isCurrentNode = isCurrentExec && currentStepKeySet.has(event.nodeKey ?? "");
         const folded = foldRounds(rounds);
         folded.forEach(({ round, autoRetries, humanIndex }, index) => {
           const isLatest = index === folded.length - 1;
@@ -746,7 +748,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     summary,
     executions,
     activityAndComments,
-    currentStepKey,
+    currentStepKeySet,
     nowTick,
     answeringById,
     refresh,
@@ -803,7 +805,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
           {(navSteps.length > 0 || (summary?.upcomingSteps ?? []).length > 0) && (
             <div className="mt-2 flex flex-wrap items-center gap-1 text-caption-sm-regular">
               {navSteps.map((step, index) => {
-                const isCurrent = step.key === currentStepKey;
+                const isCurrent = currentStepKeySet.has(step.key);
                 const done = step.status === "success";
                 return (
                   <span key={step.key} className="flex items-center gap-1">

@@ -20,6 +20,9 @@ export type WorkflowGraphNodeData = {
   params?: Record<string, unknown>;
   message?: string;
   approverUserIds?: string[];
+  issueStateId?: string;
+  waitingIssueStateId?: string;
+  failureIssueStateId?: string;
   [key: string]: unknown;
 };
 export type WorkflowGraphNode = {

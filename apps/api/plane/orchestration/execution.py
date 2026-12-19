@@ -50,7 +50,7 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
     try:
         from .issue_state_sync import sync_issue_state
         issue = execution.issue
-        sync_issue_state(issue=issue, business_status=target)
+        sync_issue_state(issue=issue, business_status=target, execution=execution)
         from .execution_members import sync_execution_assignees
         sync_execution_assignees(execution, terminal=terminal)
     except Exception as exc:
@@ -384,7 +384,7 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     # 状态投影（2026-11-05 修）：取消也要打标——漏掉会让卡停在取消前的状态
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
     from .issue_state_sync import sync_issue_state
-    sync_issue_state(issue=execution.issue, business_status="cancelled")
+    sync_issue_state(issue=execution.issue, business_status="cancelled", execution=execution)
     # 收口所有仍在活动态的节点：人工等待同样不是终态，漏掉会让已取消执行
     # 的侧边栏继续显示“某节点·等待确认”。
     from .node_runtime import NodeRuntimeRecord
