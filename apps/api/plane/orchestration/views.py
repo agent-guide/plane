@@ -1172,7 +1172,7 @@ class WorkflowPublishEndpoint(OrchestrationBaseView):
         if not wf:
             return Response({"error": "not found"}, status=404)
         try:
-            version = workflows.start_publish(workflow=wf, user_id=request.user.id)
+            version = workflows.start_publish(workflow=wf, user_id=request.user.id, version_id=version_id)
             # 引擎已配置（ORCHESTRATION_AIRFLOW_*）→ 真实发布链：渲染落盘→轮询就绪→激活
             # 未配置（本地无引擎）→ 过渡直接 finish（engine_deploy_ref 占位）
             import os
@@ -1434,10 +1434,12 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 if locked.result != BusinessApproval.Result.PENDING:
                     return False
                 locked.result = BusinessApproval.Result.REJECTED
+                locked.reason = request.data.get("reason", "")
                 locked.answered_at = timezone.now()
                 locked.answered_by = request.user
-                locked.save(update_fields=["result", "answered_at", "answered_by"])
+                locked.save(update_fields=["result", "reason", "answered_at", "answered_by"])
             approval.result = BusinessApproval.Result.REJECTED
+            approval.reason = locked.reason
             approval.answered_at = locked.answered_at
             approval.answered_by = request.user
             return True

@@ -479,8 +479,14 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
             return Response(error_payload("confirm_settled", f"already {state}"), status=409)
         action = request.data.get("action")
         if action == "cancel":
-            m.content = {**m.content, "confirm": {**m.content["confirm"], "state": "cancelled"}}
-            m.save(update_fields=["content", "updated_at"])
+            from django.db import transaction
+            with transaction.atomic():
+                m = conv.messages.select_for_update().get(id=m.id)
+                state = (m.content.get("confirm") or {}).get("state")
+                if state in ("confirmed", "cancelled"):
+                    return Response(error_payload("confirm_settled", f"already {state}"), status=409)
+                m.content = {**m.content, "confirm": {**m.content["confirm"], "state": "cancelled"}}
+                m.save(update_fields=["content", "updated_at"])
             # 协议 v2 §五：操作响应定点返回更新后的单条消息，前端定点更新不回拉
             return Response({"confirmedCard": _message_json(m, workspace_slug=slug), "state": "cancelled"})
 
@@ -540,60 +546,65 @@ class ConversationConfirmEndpoint(OrchestrationBaseView):
                         project.team_bindings.filter(
                             status=ProjectTeamBinding.Status.ACTIVE).first().workflow_version_id):
                     wf_override = str(matched_v.id)
-        # 单卡流程覆盖：抑制 signal 默认启动，覆盖版本由本端点显式启动并
-        # 与建卡同事务——覆盖校验失败（跨项目/未发布）整体回滚不留半成品卡，
-        # 也不静默回退到绑定默认（用户确认的是覆盖版本，回退即违背授权）
+        # 建卡、启动执行、确认卡终态和流程卡在同一事务；消息行锁把并发确认
+        # 串行化，第二请求必须在任何业务写入前看到已决状态。
         from django.db import transaction
         from .signals import suppress_auto_start
-        if wf_override:
-            binding = ProjectTeamBinding.objects.filter(
-                project=project, status=ProjectTeamBinding.Status.ACTIVE,
-                workflow_version__isnull=False).first()
-            if binding is None:
-                return Response(error_payload("project_not_bound", "项目无活跃绑定"), status=409)
-            from . import execution as execution_svc
-            try:
-                with suppress_auto_start(), transaction.atomic():
-                    issue = Issue.objects.create(
-                        project=project,
-                        name=card["title"][:255],
-                        description_html=f"<p>{card['description']}</p>"[:20000],
-                        created_by=request.user,
-                    )
-                    execution_svc.start_execution(
-                        issue=issue, binding=binding, user_id=request.user.id,
-                        workflow_version_id=wf_override)
-            except Exception as exc:
-                from .worker import _normalize_agent_error
-                normalized = getattr(exc, "detail", None) or getattr(exc, "default_detail", None) \
-                    or _normalize_agent_error(exc)
-                if isinstance(normalized, dict):
-                    code, detail = normalized.get("code"), normalized.get("detail")
-                else:
-                    code, detail = getattr(exc, "code", None), str(normalized)
-                # 动态码也必须落在注册表内（错误面契约）；未知码回退 workflow_version_invalid
-                from plane.errors import REGISTRY
-                if code not in REGISTRY:
-                    code = "workflow_version_invalid"
-                return Response(error_payload(code, f"按指定流程启动失败：{detail or exc}"),
-                                status=getattr(exc, "status_code", None) or 400)
-        else:
-            issue = Issue.objects.create(
-                project=project,
-                name=card["title"][:255],
-                description_html=f"<p>{card['description']}</p>"[:20000],
-                created_by=request.user,
-            )
-        m.content = {**m.content, "confirm": {**card, "state": "confirmed",
-                                              "issueId": str(issue.id)}}
-        m.save(update_fields=["content", "updated_at"])
-        flow_msg = AgentMessage.objects.create(
-            conversation=conv, role=AgentMessage.Role.AGENT,
-            kind=AgentMessage.Kind.FLOW_CARD,
-            content={"text": "", "card": {"issueId": str(issue.id), "projectId": str(project.id),
-                                          "title": issue.name, "status": "已自动开始执行"}})
-        conv.last_message_at = dj_tz.now()
-        conv.save(update_fields=["last_message_at", "updated_at"])
+        with transaction.atomic():
+            m = conv.messages.select_for_update().get(id=m.id)
+            card = m.content["confirm"]
+            state = card.get("state")
+            if state in ("confirmed", "cancelled"):
+                return Response(error_payload("confirm_settled", f"already {state}"), status=409)
+            if wf_override:
+                binding = ProjectTeamBinding.objects.filter(
+                    project=project, status=ProjectTeamBinding.Status.ACTIVE,
+                    workflow_version__isnull=False).first()
+                if binding is None:
+                    return Response(error_payload("project_not_bound", "项目无活跃绑定"), status=409)
+                from . import execution as execution_svc
+                try:
+                    with suppress_auto_start(), transaction.atomic():
+                        issue = Issue.objects.create(
+                            project=project,
+                            name=card["title"][:255],
+                            description_html=f"<p>{card['description']}</p>"[:20000],
+                            created_by=request.user,
+                        )
+                        execution_svc.start_execution(
+                            issue=issue, binding=binding, user_id=request.user.id,
+                            workflow_version_id=wf_override)
+                except Exception as exc:
+                    from .worker import _normalize_agent_error
+                    normalized = getattr(exc, "detail", None) or getattr(exc, "default_detail", None) \
+                        or _normalize_agent_error(exc)
+                    if isinstance(normalized, dict):
+                        code, detail = normalized.get("code"), normalized.get("detail")
+                    else:
+                        code, detail = getattr(exc, "code", None), str(normalized)
+                    # 动态码也必须落在注册表内（错误面契约）；未知码回退 workflow_version_invalid
+                    from plane.errors import REGISTRY
+                    if code not in REGISTRY:
+                        code = "workflow_version_invalid"
+                    return Response(error_payload(code, f"按指定流程启动失败：{detail or exc}"),
+                                    status=getattr(exc, "status_code", None) or 400)
+            else:
+                issue = Issue.objects.create(
+                    project=project,
+                    name=card["title"][:255],
+                    description_html=f"<p>{card['description']}</p>"[:20000],
+                    created_by=request.user,
+                )
+            m.content = {**m.content, "confirm": {**card, "state": "confirmed",
+                                                  "issueId": str(issue.id)}}
+            m.save(update_fields=["content", "updated_at"])
+            flow_msg = AgentMessage.objects.create(
+                conversation=conv, role=AgentMessage.Role.AGENT,
+                kind=AgentMessage.Kind.FLOW_CARD,
+                content={"text": "", "card": {"issueId": str(issue.id), "projectId": str(project.id),
+                                              "title": issue.name, "status": "已自动开始执行"}})
+            conv.last_message_at = dj_tz.now()
+            conv.save(update_fields=["last_message_at", "updated_at"])
         # 协议 v2 §五：操作响应定点返回受影响消息快照（确认卡 + 新流程卡），
         # 前端定点更新不回拉
         return Response({

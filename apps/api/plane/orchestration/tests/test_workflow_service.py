@@ -56,6 +56,18 @@ class VersionTests(WorkflowTestBase):
         with self.assertRaises(TeamDomainError) as c:
             save_draft_version(workflow=wf, user_id=self.owner.id)
         self.assertEqual(c.exception.code, "workflow_draft_empty")
+    def test_explicit_version_id_never_publishes_a_newer_draft(self):
+        wf = create_workflow(project=self.project, user_id=self.owner.id, name="指定版本发布")
+        update_draft(workflow=wf, user_id=self.owner.id, draft=CANVAS_SINGLE)
+        v1 = save_draft_version(workflow=wf, user_id=self.owner.id)
+        graph = dict(v1.workflow.draft)
+        graph["nodes"] = [dict(n, data=dict(n["data"], name="newer")) for n in graph["nodes"]]
+        update_draft(workflow=v1.workflow, user_id=self.owner.id, draft=graph)
+        v2 = save_draft_version(workflow=v1.workflow, user_id=self.owner.id)
+        selected = start_publish(workflow=v1.workflow, user_id=self.owner.id, version_id=v1.id)
+        self.assertEqual(selected.id, v1.id)
+        v2.refresh_from_db()
+        self.assertEqual(v2.status, WorkflowVersion.Status.DRAFT)
 
 
 class PublishChainTests(WorkflowTestBase):

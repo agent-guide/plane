@@ -386,6 +386,26 @@ class HistoryCompactionTests(ChatTestBase):
         # 摘要有界
         self.assertLessEqual(len(conv.summary), 4000)
 
+    def test_repeated_compaction_does_not_duplicate_summarized_messages(self):
+        from plane.orchestration.chat import maybe_compact_history
+        conv = AgentConversation.objects.get(id=self._create_conversation())
+        for i in range(10):
+            AgentMessage.objects.create(
+                conversation=conv, role="user" if i % 2 else "agent",
+                content={"text": f"唯一旧消息{i}：" + "长内容" * 400})
+        maybe_compact_history(conv)
+        conv.refresh_from_db()
+        first_summary = conv.summary
+        for i in range(8):
+            AgentMessage.objects.create(
+                conversation=conv, role="user",
+                content={"text": f"第二批新增{i}：" + "新内容" * 400})
+        maybe_compact_history(conv)
+        conv.refresh_from_db()
+        self.assertEqual(conv.summary.count("唯一旧消息0"), 1)
+        self.assertIn("第二批新增0", conv.summary)
+        self.assertNotEqual(conv.summary, first_summary)
+
 
 class ConfirmCardTests(ChatTestBase):
     """L1 确认卡执行（§2.2.1）：confirm 建卡走闸门 / cancel / 幂等 / 流程卡回贴。"""

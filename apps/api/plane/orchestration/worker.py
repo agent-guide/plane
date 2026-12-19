@@ -1333,10 +1333,14 @@ def handle_human_resume(*, execution_id: str, approval_id: str | None = None) ->
 def handle_engine_cancel(*, execution_id: str) -> None:
     """engine.cancel：Airflow 侧同步终止 run，执行终态已在端点置位
     （引擎 sensor 后续 poke 由终态判定收敛）。"""
-    from .models import WorkItemExecution as _EX
+    from .models import WorkItemExecution as _EX, WorkflowVersion as _WV
     ex = _EX.objects.select_related("binding", "binding__workflow_version").get(id=execution_id)
     from .dag_publication import dag_id as _dag_id
-    _v = ex.binding.workflow_version
+    frozen_version_id = (ex.frozen_context or {}).get("workflowVersionId")
+    # 单卡覆盖/失败续跑可冻结在不同于当前绑定的版本；取消必须命中实际运行的
+    # DAG。只有没有冻结版本的旧执行才回退绑定版本，冻结引用失效时宁可报错，
+    # 也不能误取消另一版本。
+    _v = (_WV.objects.get(id=frozen_version_id) if frozen_version_id else ex.binding.workflow_version)
     # 旧 process_outbox_once 隐患顺带修复：client 原依赖同批先出现过
     # engine.start 才有定义（单独一批 cancel 命令 NameError→FAILED）
     client = airflow_client_from_env()

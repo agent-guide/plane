@@ -3,6 +3,8 @@
 """AgentTurnClient 的传输与生命周期边界测试（纯 mock，不访问 ORM）。"""
 
 import json
+import threading
+import time
 import urllib.error
 from unittest import mock
 
@@ -32,6 +34,20 @@ class _Response:
 
     def __exit__(self, *args):
         return False
+
+
+class _SilentResponse(_Response):
+    def __init__(self):
+        super().__init__()
+        self.closed = threading.Event()
+
+    def __iter__(self):
+        self.closed.wait(5)
+        return iter(())
+
+    def close(self):
+        super().close()
+        self.closed.set()
 
 
 def _sse(*events):
@@ -145,6 +161,17 @@ class AgentTurnClientTests(SimpleTestCase):
             with self.assertRaises(AgentTurnError) as ctx:
                 list(client.events("hi", "s1", idle_timeout=1))
         self.assertEqual(ctx.exception.code, "timeout")
+        self.assertEqual(response.close_count, 1)
+
+    def test_idle_deadline_fires_while_transport_read_is_silent(self):
+        response = _SilentResponse()
+        client, _ = self._client(response)
+        started = time.monotonic()
+        with self.assertRaises(AgentTurnError) as ctx:
+            list(client.events("hi", "s1", idle_timeout=0.05, total_timeout=10))
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(ctx.exception.code, "timeout")
+        self.assertIn("idle timeout", str(ctx.exception))
         self.assertEqual(response.close_count, 1)
 
     def test_401_reclaim_reuses_resolved_connection_and_refreshes_bearer(self):

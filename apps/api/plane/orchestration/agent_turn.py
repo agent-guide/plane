@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -281,7 +283,22 @@ class AgentTurnClient:
                 waiting_since: float | None = None
                 waited = 0.0
                 event_type = ""
-                for raw in response:
+                # A blocking HTTP read cannot enforce application deadlines while the
+                # peer is silent. One bounded reader thread supplies wakeable lines;
+                # cancel()/response.close() remains the single teardown path.
+                lines = queue.Queue(maxsize=100)
+
+                def read_lines():
+                    try:
+                        for item in response:
+                            lines.put(("line", item))
+                    except BaseException as exc:  # delivered to the consumer thread
+                        lines.put(("error", exc))
+                    finally:
+                        lines.put(("eof", None))
+
+                threading.Thread(target=read_lines, name="agent-turn-sse-reader", daemon=True).start()
+                while True:
                     now = time.monotonic()
                     waiting_now = waiting()
                     if waiting_now:
@@ -302,6 +319,20 @@ class AgentTurnClient:
                     if now - started - waited > total_timeout and not waiting_now:
                         raise AgentTurnError(
                             "timeout", f"agent turn total timeout: exceeded {total_timeout:.0f}s budget")
+                    if waiting_now:
+                        wake_after = 1.0
+                    else:
+                        wake_after = max(0.001, min(
+                            1.0, idle_timeout - (now - last_event),
+                            total_timeout - (now - started - waited)))
+                    try:
+                        item_kind, raw = lines.get(timeout=wake_after)
+                    except queue.Empty:
+                        continue
+                    if item_kind == "error":
+                        raise raw
+                    if item_kind == "eof":
+                        break
                     line = raw.decode("utf-8", "replace").strip()
                     if not line or line.startswith(":"):
                         continue  # keepalive 不算真实事件，不重置空闲时钟

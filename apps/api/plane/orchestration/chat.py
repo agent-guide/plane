@@ -419,22 +419,34 @@ def maybe_compact_history(conversation) -> None:
     接口不变（summary 字段就是缓存）。
     """
     qs = conversation.messages.exclude(role="system").order_by("-created_at")
+    cursor_id = conversation.summary_through
+    if cursor_id and not qs.filter(id=cursor_id).exists():
+        # 游标消息被删除时无法可靠划分新旧摘要；停止压缩并留下可诊断日志，
+        # 不能把整段历史再次追加到已有 summary。
+        import logging
+        logging.getLogger("plane.orchestration.chat").warning(
+            "skip history compaction: summary cursor missing conversation=%s cursor=%s",
+            conversation.id, cursor_id)
+        return
     total_chars = 0
     window_ids: list[str] = []
     overflow: list[tuple[str, str, str]] = []  # (message_id, speaker, text)
     for m in qs.iterator():
         text = ((m.content or {}).get("text") or "").strip()
-        if not text:
-            continue
-        total_chars += len(text)
-        if total_chars <= CONTEXT_RECENT_CHARS or len(window_ids) < 5:
-            # 近期窗口（保真原文）——保底最近 5 条无论多长
-            if total_chars > CONTEXT_RECENT_CHARS and len(window_ids) >= 5:
+        if text:
+            total_chars += len(text)
+            if total_chars <= CONTEXT_RECENT_CHARS or len(window_ids) < 5:
+                # 近期窗口（保真原文）——保底最近 5 条无论多长
+                if not (total_chars > CONTEXT_RECENT_CHARS and len(window_ids) >= 5):
+                    window_ids.append(m.id)
+                else:
+                    overflow.append((m.id, "用户" if m.role == "user" else "员工", text))
+            else:
                 overflow.append((m.id, "用户" if m.role == "user" else "员工", text))
-                continue
-            window_ids.append(m.id)
-            continue
-        overflow.append((m.id, "用户" if m.role == "user" else "员工", text))
+        # summary_through 是已保留近期窗口的最老一条，尚未被摘要覆盖；
+        # 处理到该条即可停止，之后的历史已经在旧 summary 中。
+        if cursor_id and m.id == cursor_id:
+            break
     if not overflow:
         return
     # 摘要合成：旧摘要 + 新溢出段要点（每条取首行 120 字符）

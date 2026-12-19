@@ -8,6 +8,7 @@
 
 import json
 import threading
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from django.contrib.auth import get_user_model
@@ -24,7 +25,7 @@ from plane.orchestration.models import (
 from plane.orchestration.execution import start_execution, on_engine_started
 from plane.orchestration.worker import (
     AgentTurnError, AirflowClient, AirflowError,
-    handle_agent_invoke, handle_engine_start,
+    handle_agent_invoke, handle_engine_start, handle_engine_cancel,
     _normalize_agent_error,
 )
 
@@ -143,6 +144,26 @@ class OutboxConsumerTests(TestCase):
         os.environ.pop("ORCHESTRATION_AIRFLOW_BASE_URL", None)
         with self.assertRaises(RuntimeError):
             handle_engine_start(execution_id=ex.id, workflow_version_id=str(self.version.id))
+    def test_cancel_uses_frozen_workflow_version_after_binding_upgrade(self):
+        ex = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
+        # Create and switch the binding to v2 while the execution remains frozen on v1.
+        graph = dict(self.wf.draft)
+        graph["nodes"] = [dict(n, data=dict(n["data"], name="analyze-v2")) for n in graph["nodes"]]
+        workflows.update_draft(workflow=self.wf, user_id=self.owner.id, draft=graph)
+        workflows.save_draft_version(workflow=self.wf, user_id=self.owner.id)
+        v2 = workflows.finish_publish(
+            version=workflows.start_publish(workflow=self.wf, user_id=self.owner.id),
+            engine_deploy_ref={})
+        self.binding.workflow_version = v2
+        self.binding.save(update_fields=["workflow_version"])
+        client = mock.Mock()
+        with mock.patch("plane.orchestration.worker.airflow_client_from_env", return_value=client):
+            handle_engine_cancel(execution_id=ex.id)
+        path = client._request.call_args.args[1]
+        from plane.orchestration.dag_publication import dag_id
+        expected_path = f"dags/{dag_id(self.wf.id, self.version.version)}/dagRuns/exec-{ex.id[:12]}"
+        self.assertEqual(path, expected_path)
+        self.assertNotIn(f"_v{v2.version}/", path)
 
 
 class NormalizeAgentErrorTests(TestCase):

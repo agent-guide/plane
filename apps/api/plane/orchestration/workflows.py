@@ -67,16 +67,20 @@ def save_draft_version(*, workflow: WorkflowDefinition, user_id) -> WorkflowVers
     )
 
 
-def start_publish(*, workflow: WorkflowDefinition, user_id,
+def start_publish(*, workflow: WorkflowDefinition, user_id, version_id=None,
                   capability_validator=None) -> WorkflowVersion:
     """校验 + 标记 publishing（引擎不在此触碰；生成/上传/轮询在 worker）。
 
     capability_validator: 引擎能力校验器（worker 发布适配注入；None 时跳过——
     本地无引擎场景；终局由 worker 侧注入 fail-closed 校验器）。
     """
-    draft_version = workflow.versions.filter(
+    candidates = workflow.versions.filter(
         status__in=[WorkflowVersion.Status.DRAFT, WorkflowVersion.Status.PUBLISHING, WorkflowVersion.Status.FAILED]
-    ).order_by("-version").first()
+    )
+    # 路由显式指定版本时只发布该版本；否则保留现有“最新可发布版本”调用契约。
+    # 防止旧版本请求因草稿更新而误发另一份内容。
+    draft_version = (candidates.filter(id=version_id).first() if version_id is not None
+                     else candidates.order_by("-version").first())
     if draft_version is None:
         raise TeamDomainError("workflow_draft_not_found", "A draft version is required before publication")
     # 成员收敛 §3.1（通用 Agent 取缔）：AI/条件节点的执行者必选——
