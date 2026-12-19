@@ -385,11 +385,12 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
     from .issue_state_sync import sync_issue_state
     sync_issue_state(issue=execution.issue, business_status="cancelled")
-    # 收口在跑节点记录（running→cancelled）：否则叙事流把残留 running
-    # 当「当前步」显示呼吸灯（WB-4003 终止后主管批准仍在"执行中"实证）
+    # 收口所有仍在活动态的节点：人工等待同样不是终态，漏掉会让已取消执行
+    # 的侧边栏继续显示“某节点·等待确认”。
     from .node_runtime import NodeRuntimeRecord
     execution.node_records.filter(
-        status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING],
+        status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING,
+                    NodeRuntimeRecord.Status.WAITING_HUMAN],
     ).update(status=NodeRuntimeRecord.Status.CANCELLED)
     # 作废待审批（收件箱不残留已取消执行的待办）+ 回收未认领挂载附件（C7）
     for stale in execution.approvals.filter(result=BusinessApproval.Result.PENDING):
@@ -424,11 +425,12 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
         # clear 会重新激活 run；ready 前的旧成功/失败不得提前结算业务执行。
         return ex
     settled = transition_execution(execution=ex, target=target, event_id=event_id)
-    # 终局统一收口在跑节点记录（running→cancelled）：Airflow sensor 不会立即
-    # 感知执行已终局，残留 running 会让叙事流显示"执行中"呼吸灯
+    # 终局统一收口活动节点（含 waiting_human）：Airflow sensor 不会立即
+    # 感知执行已终局，残留活动态会让叙事流和侧边栏继续显示执行/等待中。
     from .node_runtime import NodeRuntimeRecord
     settled.node_records.filter(
-        status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING],
+        status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING,
+                    NodeRuntimeRecord.Status.WAITING_HUMAN],
     ).update(status=NodeRuntimeRecord.Status.CANCELLED)
     # C5 补口（2026-11-17）：agent 失败耗尽后由对账收终态的路径不经过
     # DagNodeFailView——失败原因上卡片改在终态收口统一触发（按最近

@@ -83,6 +83,14 @@ class CoreTransitionTests(ExecutionTestBase):
             transition_execution(execution=ex, target="waiting_human", event_id="e")  # queued 无此出边
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "queued")  # 未落库
+    def test_engine_terminal_closes_waiting_human_node(self):
+        ex = self._execution()
+        on_engine_started(execution_id=ex.id, event_id="start", engine_run_ref="r")
+        on_human_handoff(execution_id=ex.id, event_id="handoff", member=self.human_member)
+        on_engine_terminal(execution_id=ex.id, event_id="terminal", engine_status="cancelled")
+        from plane.orchestration.models import NodeRuntimeRecord
+        node = NodeRuntimeRecord.objects.get(execution=ex, node_key="human")
+        self.assertEqual(node.status, NodeRuntimeRecord.Status.CANCELLED)
 
 
 class HumanInteractionTests(ExecutionTestBase):

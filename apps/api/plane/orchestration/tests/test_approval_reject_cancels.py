@@ -60,11 +60,16 @@ class CancelExecutionTests(ApprovalRejectCancelsTestBase):
     def test_cancel_execution_voids_pending_and_enqueues_engine_cancel(self):
         from plane.orchestration.execution import cancel_execution
         ex, approval = self._waiting_human_with_approval()
+        from plane.orchestration.models import NodeRuntimeRecord
+        node = NodeRuntimeRecord.objects.create(
+            execution=ex, node_key="wait_0", status=NodeRuntimeRecord.Status.WAITING_HUMAN)
         ex2 = BusinessApproval.objects.get(pk=approval.pk).execution
         cancelled = cancel_execution(execution=ex2)
         self.assertEqual(cancelled.business_status, "cancelled")
         approval.refresh_from_db()
+        node.refresh_from_db()
         self.assertEqual(approval.result, BusinessApproval.Result.CANCELLED)
+        self.assertEqual(node.status, NodeRuntimeRecord.Status.CANCELLED)
         from .conftest import DEFERRED
         task, _payload, _lock = DEFERRED[f"cancel:{ex.id}"]
         self.assertEqual(task, "orchestration.engine_cancel")

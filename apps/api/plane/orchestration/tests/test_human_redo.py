@@ -222,6 +222,8 @@ class HumanRedoTests(HumanRedoTestBase):
         approval.refresh_from_db()
         self.assertEqual(ex.business_status, "cancelled")
         self.assertEqual(approval.reason, "stop it")
+        node = NodeRuntimeRecord.objects.get(execution=ex, node_key="confirm_1")
+        self.assertEqual(node.status, NodeRuntimeRecord.Status.CANCELLED)
         """纯人工流程驳回（无上游 AI 可重做）：终止为 cancelled，不卡在
         waiting_human（12-06 回归实测：redo_no_upstream 被静默吞掉）。"""
         from plane.orchestration import workflows as _wf

@@ -1,6 +1,6 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""0026→0032 带数据迁移：旧审批可答人和运行时负责人不得丢失。"""
+"""0026→0033 带数据迁移：旧审批可答人、运行时负责人及终态节点收口。"""
 
 import hashlib
 
@@ -16,7 +16,7 @@ from plane.orchestration.models import (
     WorkflowDefinition, WorkflowVersion,
 )
 
-LATEST = ("orchestration", "0032_branch_selection_approval")
+LATEST = ("orchestration", "0033_close_terminal_active_nodes")
 OLD = ("orchestration", "0026_directcallcredential_shared_per_application")
 TARGET = LATEST
 
@@ -69,8 +69,12 @@ class ProductionDataMigrationTests(TransactionTestCase):
         old_approval = old_apps.get_model("orchestration", "BusinessApproval")
         old_execution = old_apps.get_model("orchestration", "WorkItemExecution")
         old_approval.objects.filter(id=self.assigned.id).update(assignee_id=self.human.id)
-        old_execution.objects.filter(id=self.human_execution.id).update(current_member_id=self.human_member.id)
+        old_execution.objects.filter(id=self.human_execution.id).update(
+            current_member_id=self.human_member.id, business_status="cancelled")
         old_execution.objects.filter(id=self.agent_execution.id).update(current_member_id=self.agent_member.id)
+        old_node = old_apps.get_model("orchestration", "NodeRuntimeRecord")
+        stale_node = old_node.objects.create(
+            execution_id=self.human_execution.id, node_key="legacy_wait", status="waiting_human", attempt=1)
 
         executor = MigrationExecutor(connection)
         executor.migrate([TARGET])
@@ -81,3 +85,5 @@ class ProductionDataMigrationTests(TransactionTestCase):
         self.agent_execution.refresh_from_db()
         assert self.human_execution.projected_assignee_ids == [str(self.human.id)]
         assert self.agent_execution.projected_assignee_ids == [str(self.bot.id)]
+        from plane.orchestration.models import NodeRuntimeRecord
+        assert NodeRuntimeRecord.objects.get(id=stale_node.id).status == NodeRuntimeRecord.Status.CANCELLED
