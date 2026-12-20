@@ -267,7 +267,7 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
         handoff={handoff}
         submitting={handoffSubmitting}
         onClose={closeHandoff}
-        onConfirm={() => void confirmHandoff()}
+        onConfirm={(actionId) => void confirmHandoff(actionId)}
       />
       <KanbanDeleteDropZone onRequestDelete={handleRequestDelete} />
       <IssueLayoutHOC layout={EIssueLayoutTypes.KANBAN}>

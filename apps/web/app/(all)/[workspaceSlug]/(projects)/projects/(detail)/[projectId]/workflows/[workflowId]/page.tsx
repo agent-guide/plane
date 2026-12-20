@@ -9,6 +9,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
+import { setToast } from "@plane/blocks/toast";
+import type { IState } from "@plane/types";
 import { useParams } from "react-router";
 import { Breadcrumbs } from "@/core/ui-compat";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
@@ -72,8 +74,15 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   const workspaceSlug = routeParams.workspaceSlug ?? "";
   const { projectId, workflowId } = params;
   const { currentProjectDetails: project } = useProject();
-  const { getProjectStates, fetchProjectStates } = useProjectState();
+  const { getProjectStates, fetchProjectStates, createState } = useProjectState();
   const projectStates = getProjectStates(projectId) ?? [];
+  // 画布里刚新建、还没被列表读取覆盖到的状态。
+  const [createdStates, setCreatedStates] = useState<IState[]>([]);
+  const knownStateIds = new Set(projectStates.map((state) => state.id));
+  const canvasStates = [
+    ...projectStates,
+    ...createdStates.filter((state) => !knownStateIds.has(state.id)),
+  ];
 
   const [workflow, setWorkflow] = useState<OrchestrationWorkflow | null>(null);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -266,12 +275,36 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
           <div className="text-sm text-red-500 grid h-full place-items-center">{loadError}</div>
         ) : workflow ? (
           <WorkflowCanvasEditor
-            states={projectStates
+            states={canvasStates
               .filter((state) => !state.is_archived)
               .map((state) => ({ id: state.id, name: state.name }))}
             onPreviewDispatch={(nodeId, sample) =>
               orchestrationService.previewWorkflowDispatch(workspaceSlug, projectId, workflowId, { nodeId, sample })
             }
+            onCreateState={async (name) => {
+              try {
+                const created = await createState(workspaceSlug, projectId, {
+                  name,
+                  color: "#3D7E8E",
+                  group: "started",
+                });
+                fetchProjectStates(workspaceSlug, projectId).catch(() => undefined);
+                if (created?.id) {
+                  // 让新状态立刻出现在下拉框里，不必等列表重新读取。
+                  setCreatedStates((previous) => [...previous, created]);
+                  return { id: created.id, name: created.name };
+                }
+                return null;
+              } catch {
+                // 建不出来必须让用户看见（常见原因：名称已被使用），不能静默关掉输入框。
+                setToast({
+                  type: "error",
+                  title: t("agent_teams_canvas_state_create"),
+                  message: t("agent_teams_canvas_state_create_failed"),
+                });
+                return null;
+              }
+            }}
             initialGraph={(workflow.draft as unknown as WorkflowGraph | null) ?? null}
             headerLeft={
               <>

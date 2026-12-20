@@ -770,6 +770,8 @@ export type OrchestrationIssueStatusAction = {
   agentName?: string;
   /** 启动会沿用上次失败执行已完成的步骤（断点续跑）。 */
   resumesIncompleteRun?: boolean;
+  /** 只有项目管理员可以启动这个动作。 */
+  requiresAdmin?: boolean;
   approvalId?: string;
 };
 
@@ -789,13 +791,29 @@ export async function executeWorkItemStatusAction(
   projectId: string,
   issueId: string,
   actionId: string,
-  requestKey: string
+  /** 幂等键：同一次确认重复提交只启动一次。 */
+  requestKey: string,
+  /** 预期版本：用户确认时卡片所在的状态；卡片已被别人移动则拒绝。 */
+  expectedVersion?: string
 ) {
   return request<{ executionId: string }>(`${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`, {
     method: "POST",
     headers: csrfHeaders(),
-    body: JSON.stringify({ actionId, requestKey }),
+    body: JSON.stringify({ actionId, requestKey, expectedVersion }),
   });
+}
+
+/** 状态修复（项目管理员）：按冻结流程和节点事实重算卡片状态。 */
+export async function repairWorkItemStatus(
+  workspace: string,
+  projectId: string,
+  issueId: string,
+  expectedStateId?: string
+) {
+  return request<{ stateId: string; changed: boolean }>(
+    `${PJ(workspace, projectId)}/work-items/${issueId}/status-repair/`,
+    { method: "POST", headers: csrfHeaders(), body: JSON.stringify({ expectedStateId }) }
+  );
 }
 
 /** 取消当前执行（非终态；终态 409）。 */
@@ -1033,6 +1051,7 @@ export const orchestrationService = {
   getWorkItemRuntime,
   getWorkItemStatusActions,
   executeWorkItemStatusAction,
+  repairWorkItemStatus,
   cancelWorkItemExecution,
   listMyApprovals,
   previewWorkflowDispatch,

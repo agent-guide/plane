@@ -19,8 +19,11 @@ import { orchestrationService } from "@/services/agent-teams/orchestration.servi
 import {
   isExecutionStateLockedError,
   isHandoffConfirmationRequiredError,
+  isTransitionTargetRequiredError,
+  isWorkItemStatusConflictError,
   notifyExecutionStateLocked,
   notifyHandoffConfirmationRequired,
+  notifyTransitionTargetRequired,
 } from "@/services/agent-teams/not-bound-guard";
 import type { WorkItemHandoffRequest } from "@/core/components/agent-teams/work-item-handoff-modal";
 
@@ -99,9 +102,10 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
         return { kind: "blocked" };
       }
 
-      const action = result.actions.find(
+      const actions = result.actions.filter(
         (item) => item.kind === "start_execution" && item.targetStateId === targetStateId
       );
+      const [action] = actions;
       if (!action) return { kind: "native" };
 
       setHandoff({
@@ -113,13 +117,23 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
         targetStateName: targetStateName ?? null,
         resumesIncompleteRun: action.resumesIncompleteRun === true,
         previousStateId: issue.state_id ?? undefined,
+        // 同一个状态对应多个步骤：弹层里让用户选，不按状态去猜。
+        choices:
+          actions.length > 1
+            ? actions.map((item) => ({
+                actionId: item.id,
+                stepName: item.stepName ?? "",
+                agentName: item.agentName,
+              }))
+            : undefined,
       });
       return { kind: "confirm" };
     },
     [notify, workspaceSlug]
   );
 
-  const confirmHandoff = useCallback(async () => {
+  const confirmHandoff = useCallback(
+    async (actionId?: string) => {
     if (!handoff || !workspaceSlug) return;
     setSubmitting(true);
     try {
@@ -128,8 +142,10 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
         workspaceSlug,
         handoff.projectId,
         handoff.issueId,
-        handoff.actionId,
-        requestKey
+        actionId ?? handoff.actionId,
+        requestKey,
+        // 预期版本：用户是在卡片还处于原状态时确认的；期间被别人移动则什么都不发生。
+        handoff.previousStateId
       );
       setHandoff(null);
       // 详情页的执行面板按运行时数据轮询：交接启动了新的一轮，先让它立刻读到，再交给它自己的轮询。
@@ -177,11 +193,15 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
     } catch (error) {
       if (isExecutionStateLockedError(error)) notifyExecutionStateLocked();
       else if (isHandoffConfirmationRequiredError(error)) notifyHandoffConfirmationRequired();
-      else notify(TOAST_TYPE.ERROR, "agent_teams_handoff_failed_message");
+      else if (isTransitionTargetRequiredError(error)) notifyTransitionTargetRequired();
+      else if (isWorkItemStatusConflictError(error)) {
+        setToast({ type: TOAST_TYPE.WARNING, title: t("agent_teams_handoff_title"), message: t("agent_teams_error_work_item_status_conflict") });
+        refreshIssue(workspaceSlug, handoff.projectId, handoff.issueId).catch(() => undefined);
+      } else notify(TOAST_TYPE.ERROR, "agent_teams_handoff_failed_message");
     } finally {
       setSubmitting(false);
     }
-  }, [getIssueById, handoff, mutate, notify, reflectStateChange, refreshIssue, workspaceSlug]);
+  }, [getIssueById, handoff, mutate, notify, reflectStateChange, refreshIssue, t, workspaceSlug]);
 
   const closeHandoff = useCallback(() => {
     if (!submitting) setHandoff(null);

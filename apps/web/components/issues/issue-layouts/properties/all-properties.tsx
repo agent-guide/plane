@@ -733,7 +733,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         handoff={handoff}
         submitting={handoffSubmitting}
         onClose={closeHandoff}
-        onConfirm={() => void confirmHandoff()}
+        onConfirm={(actionId) => void confirmHandoff(actionId)}
       />
       <WorkItemPropertiesList className={className} entries={entries} />
     </>

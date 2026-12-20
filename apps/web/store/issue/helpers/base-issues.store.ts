@@ -41,6 +41,8 @@ import {
   notifyExecutionStateLocked,
   isHandoffConfirmationRequiredError,
   notifyHandoffConfirmationRequired,
+  isTransitionTargetRequiredError,
+  notifyTransitionTargetRequired,
 } from "@/services/agent-teams/not-bound-guard";
 // agent teams extension (§12.6.1 new-item catch-up)
 //
@@ -627,6 +629,11 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       // 流程入口状态（状态专项设计 §10）：未确认交接不得直接落入，同样回滚后解释。
       if (isHandoffConfirmationRequiredError(error)) {
         notifyHandoffConfirmationRequired();
+        return;
+      }
+      // 同一状态对应多个可启动步骤（状态专项设计 §10）：不替用户猜，提示到工作项里选。
+      if (isTransitionTargetRequiredError(error)) {
+        notifyTransitionTargetRequired();
         return;
       }
       throw error;

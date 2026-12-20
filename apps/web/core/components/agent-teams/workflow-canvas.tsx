@@ -47,6 +47,15 @@ import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/i
 import { MousePointerClick, Plus } from "lucide-react";
 // 面板小节标签/提示样式（其余控件均为 @plane/ui 组件）。
 const FIELD_LABEL_CLASS = "block text-12 font-normal text-secondary";
+/** 节点的三个状态字段：进入 / 等待人工 / 失败。 */
+const STATUS_FIELDS = [
+  ["issueStateId", "agent_teams_canvas_enter_state"],
+  ["waitingIssueStateId", "agent_teams_canvas_waiting_state"],
+  ["failureIssueStateId", "agent_teams_canvas_failure_state"],
+] as const;
+/** 状态下拉框里「新建状态」这一项的值；不会与任何真实状态 ID 相同。 */
+const NEW_STATE = "__new_state__";
+type StatusField = (typeof STATUS_FIELDS)[number][0];
 const FIELD_HINT_CLASS = "block text-11 font-normal leading-relaxed text-tertiary";
 
 export const NODE_TYPES = ["agent", "tool", "human_confirm"] as const;
@@ -298,6 +307,9 @@ function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
     }
     // 由用户显式开启；工具节点的开关不展示，也不会带上。
     if (n.type !== "tool" && n.data.childIssue === true) data.childIssue = true;
+    const actionName = String(n.data.actionName || "").trim();
+    if (actionName) data.actionName = actionName;
+    if (Array.isArray(n.data.actionRoles) && n.data.actionRoles.includes("admin")) data.actionRoles = ["admin"];
     return {
       id: n.id,
       type: n.type,
@@ -366,6 +378,7 @@ export function WorkflowCanvasEditor({
   users = [],
   states = [],
   onPreviewDispatch,
+  onCreateState,
   headerLeft,
   headerRight,
 }: {
@@ -376,6 +389,8 @@ export function WorkflowCanvasEditor({
   employees?: EmployeeEntry[];
   users?: UserEntry[];
   states?: WorkflowStateEntry[];
+  /** 状态下拉框里的「新建状态」：建好返回新状态，取消返回 null。 */
+  onCreateState?: (name: string) => Promise<{ id: string; name: string } | null>;
   /** 单行头部左区（返回/标题等）；缺省渲染添加节点菜单。 */
   onPreviewDispatch?: (nodeId: string, sample: string) => Promise<DispatchPreviewResult>;
   headerLeft?: React.ReactNode;
@@ -396,6 +411,10 @@ export function WorkflowCanvasEditor({
   const [error, setError] = useState("");
   const [routingSamples, setRoutingSamples] = useState<Record<string, string>>({});
   const [dispatchPreviews, setDispatchPreviews] = useState<Record<string, DispatchPreviewResult>>({});
+  // 「新建状态」：正在为哪个状态字段建新状态，以及输入中的名称。
+  const [newStateFor, setNewStateFor] = useState<StatusField | null>(null);
+  const [newStateName, setNewStateName] = useState("");
+  const [newStateBusy, setNewStateBusy] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   useEffect(() => setDispatchPreviews({}), [nodes, edges]);
@@ -496,6 +515,22 @@ export function WorkflowCanvasEditor({
     },
     [nodes, setNodes, toolCatalog]
   );
+
+  // 流程的第一步（没有任何连线指向它）才能由人从卡片上启动。
+  const isEntry = selectedNode ? !edges.some((edge) => edge.target === selectedNode.id) : false;
+  const createNewState = async () => {
+    const field = newStateFor;
+    const name = newStateName.trim();
+    if (!field || !name || !onCreateState) return;
+    setNewStateBusy(true);
+    try {
+      const created = await onCreateState(name);
+      if (created) patchSelected({ [field]: created.id });
+      setNewStateFor(null);
+    } finally {
+      setNewStateBusy(false);
+    }
+  };
 
   const patchSelected = (patch: Partial<NodeData>) => {
     if (!selectedId) return;
@@ -872,13 +907,7 @@ export function WorkflowCanvasEditor({
                     ) : null}
                   </div>
                 ) : null}
-                {(
-                  [
-                    ["issueStateId", "agent_teams_canvas_enter_state"],
-                    ["waitingIssueStateId", "agent_teams_canvas_waiting_state"],
-                    ["failureIssueStateId", "agent_teams_canvas_failure_state"],
-                  ] as const
-                ).map(([field, labelKey]) => (
+                {STATUS_FIELDS.map(([field, labelKey]) => (
                   <div className="grid gap-1.5" key={field}>
                     <span className={FIELD_LABEL_CLASS}>{t(labelKey)}</span>
                     <FormSelect
@@ -886,13 +915,94 @@ export function WorkflowCanvasEditor({
                       placeholder={t(labelKey)}
                       options={[
                         { id: "", name: t("agent_teams_canvas_issue_status_inherit") },
+                        // 放在状态列表前面：下拉是虚拟滚动的，放在末尾时条目多就根本不渲染出来。
+                        ...(onCreateState ? [{ id: NEW_STATE, name: t("agent_teams_canvas_state_create") }] : []),
                         ...states.map((state) => ({ id: state.id, name: state.name })),
                       ]}
-                      onChange={(value) => patchSelected({ [field]: value || undefined })}
+                      onChange={(value) => {
+                        if (value === NEW_STATE) {
+                          setNewStateName("");
+                          setNewStateFor(field);
+                          return;
+                        }
+                        setNewStateFor(null);
+                        patchSelected({ [field]: value || undefined });
+                      }}
                     />
+                    {newStateFor === field && onCreateState ? (
+                      <div className="grid gap-1.5">
+                        <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_state_create_hint")}</p>
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1 [&_input]:text-body-sm-regular">
+                            <InputGroup size="2xl">
+                              <PropelInput
+                                size="2xl"
+                                autoFocus
+                                value={newStateName}
+                                placeholder={t("agent_teams_canvas_state_create")}
+                                onChange={(e) => setNewStateName(e.target.value)}
+                                onKeyDown={async (e) => {
+                                  if (e.key === "Enter") await createNewState();
+                                  if (e.key === "Escape") setNewStateFor(null);
+                                }}
+                              />
+                            </InputGroup>
+                          </div>
+                          <Button
+                            size="lg"
+                            stretch="auto"
+                            variant="primary"
+                            label={t("add")}
+                            onClick={() => void createNewState()}
+                            disabled={newStateBusy}
+                          />
+                          <Button
+                            size="lg"
+                            stretch="auto"
+                            variant="secondary"
+                            label={t("cancel")}
+                            onClick={() => setNewStateFor(null)}
+                            disabled={newStateBusy}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </section>
+              {/* 手动启动（状态专项设计 §10）：流程的第一步可以由人从卡片上启动，
+                  这里给这个动作起名、限定谁可以启动。 */}
+              {selectedNode.type !== "tool" ? (
+                <section className="grid gap-3 border-t border-subtle pt-3" aria-label={t("agent_teams_canvas_action_section")}>
+                  <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_action_section")}</p>
+                  {!isEntry ? <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_action_skip_hint")}</p> : null}
+                  <div className="grid gap-1.5">
+                    <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_action_name")}</span>
+                    <div className="[&_input]:text-body-sm-regular">
+                      <InputGroup size="2xl">
+                        <PropelInput
+                          size="2xl"
+                          value={String(selectedNode.data.actionName ?? "")}
+                          placeholder={t("agent_teams_canvas_action_name_hint")}
+                          onChange={(e) => patchSelected({ actionName: e.target.value } as Partial<NodeData>)}
+                        />
+                      </InputGroup>
+                    </div>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_action_roles")}</span>
+                    <FormSelect
+                      value={(selectedNode.data.actionRoles as string[] | undefined)?.includes("admin") ? "admin" : "member"}
+                      placeholder={t("agent_teams_canvas_action_roles")}
+                      options={[
+                        { id: "member", name: t("agent_teams_canvas_action_roles_member") },
+                        { id: "admin", name: t("agent_teams_canvas_action_roles_admin") },
+                      ]}
+                      onChange={(value) => patchSelected({ actionRoles: value === "admin" ? ["admin"] : undefined })}
+                    />
+                  </div>
+                </section>
+              ) : null}
               <section className="grid gap-3 border-t border-subtle pt-3" aria-labelledby="branch-settings-title">
                 <div className="grid gap-0.5">
                   <p id="branch-settings-title" className="text-12 font-medium text-secondary">

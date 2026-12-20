@@ -25,6 +25,9 @@ export type WorkflowGraphNodeData = {
   failureIssueStateId?: string;
   /** 执行绑定子卡：此步骤为自己创建一张子工作项（状态字段作用于子卡）。 */
   childIssue?: boolean;
+  /** 手工启动动作：给用户看的名称，以及谁可以启动（admin / member）。 */
+  actionName?: string;
+  actionRoles?: ("admin" | "member")[];
   [key: string]: unknown;
 };
 export type WorkflowGraphNode = {

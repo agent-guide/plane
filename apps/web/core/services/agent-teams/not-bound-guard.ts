@@ -32,6 +32,15 @@ export function isHandoffConfirmationRequiredError(error: unknown): boolean {
   return hasErrorCode(error, "handoff_confirmation_required");
 }
 
+/** 目标不唯一提示：同一个状态对应多个可启动的步骤，请到工作项里选择。 */
+export function notifyTransitionTargetRequired(): void {
+  setToast({
+    type: TOAST_TYPE.INFO,
+    title: translate("agent_teams_handoff_title"),
+    message: translate("agent_teams_error_transition_target_required"),
+  });
+}
+
 /** 状态锁提示（看板拖拽回弹/列表改状态被拒时的统一解释）。 */
 export function notifyExecutionStateLocked(): void {
   setToast({
@@ -39,6 +48,14 @@ export function notifyExecutionStateLocked(): void {
     title: translate("agent_teams_state_locked_title"),
     message: translate("agent_teams_state_locked_message"),
   });
+}
+
+export function isTransitionTargetRequiredError(error: unknown): boolean {
+  return hasErrorCode(error, "transition_target_required");
+}
+
+export function isWorkItemStatusConflictError(error: unknown): boolean {
+  return hasErrorCode(error, "work_item_status_conflict");
 }
 
 export function notifyHandoffConfirmationRequired(): void {
