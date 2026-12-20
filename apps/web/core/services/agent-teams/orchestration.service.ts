@@ -794,12 +794,14 @@ export async function executeWorkItemStatusAction(
   /** 幂等键：同一次确认重复提交只启动一次。 */
   requestKey: string,
   /** 预期版本：用户确认时卡片所在的状态；卡片已被别人移动则拒绝。 */
-  expectedVersion?: string
+  expectedVersion?: string,
+  /** 跳过前面步骤的原因：记在每个被跳过的步骤上。 */
+  reason?: string
 ) {
   return request<{ executionId: string }>(`${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`, {
     method: "POST",
     headers: csrfHeaders(),
-    body: JSON.stringify({ actionId, requestKey, expectedVersion }),
+    body: JSON.stringify({ actionId, requestKey, expectedVersion, reason }),
   });
 }
 

@@ -148,8 +148,8 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
   );
 
   const confirmHandoff = useCallback(
-    async (actionId?: string) => {
-    if (!handoff || !workspaceSlug) return;
+    async (actionId?: string, reason?: string) => {
+      if (!handoff || !workspaceSlug) return;
     setSubmitting(true);
     try {
       const requestKey = `handoff-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -160,7 +160,8 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
         actionId ?? handoff.actionId,
         requestKey,
         // 预期版本：用户是在卡片还处于原状态时确认的；期间被别人移动则什么都不发生。
-        handoff.previousStateId
+        handoff.previousStateId,
+        reason
       );
       setHandoff(null);
       // 详情页的执行面板按运行时数据轮询：交接启动了新的一轮，先让它立刻读到，再交给它自己的轮询。

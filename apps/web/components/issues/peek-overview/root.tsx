@@ -283,7 +283,7 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
         handoff={handoff}
         submitting={handoffSubmitting}
         onClose={closeHandoff}
-        onConfirm={(actionId) => void confirmHandoff(actionId)}
+        onConfirm={(actionId, reason) => void confirmHandoff(actionId, reason)}
       />
       <IssueView
         workspaceSlug={peekIssue.workspaceSlug}

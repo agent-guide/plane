@@ -255,7 +255,7 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
         handoff={handoff}
         submitting={handoffSubmitting}
         onClose={closeHandoff}
-        onConfirm={(actionId) => void confirmHandoff(actionId)}
+        onConfirm={(actionId, reason) => void confirmHandoff(actionId, reason)}
       />
       {!issue ? (
         <EmptyState

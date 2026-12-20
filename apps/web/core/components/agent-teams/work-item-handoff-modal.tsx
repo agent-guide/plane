@@ -30,14 +30,20 @@ type Props = {
   handoff: WorkItemHandoffRequest | null;
   submitting: boolean;
   onClose: () => void;
-  onConfirm: (actionId?: string) => void;
+  onConfirm: (actionId?: string, reason?: string) => void;
 };
 
 export function WorkItemHandoffModal({ handoff, submitting, onClose, onConfirm }: Props) {
   const { t } = useTranslation();
+  const [skipReason, setSkipReason] = useState("");
+  const [reasonMissing, setReasonMissing] = useState(false);
   const [chosenActionId, setChosenActionId] = useState<string | undefined>(undefined);
   // 每次弹出新请求都回到默认选项，不沿用上一次的选择。
-  useEffect(() => setChosenActionId(undefined), [handoff?.issueId, handoff?.targetStateName]);
+  useEffect(() => {
+    setChosenActionId(undefined);
+    setSkipReason("");
+    setReasonMissing(false);
+  }, [handoff?.issueId, handoff?.targetStateName]);
   const choices = handoff?.choices ?? [];
   const selectedActionId = chosenActionId ?? choices[0]?.actionId;
   // 选了哪个步骤，下面的说明就说哪个步骤。
@@ -46,7 +52,14 @@ export function WorkItemHandoffModal({ handoff, submitting, onClose, onConfirm }
   return (
     <AlertModalCore
       handleClose={onClose}
-      handleSubmit={() => onConfirm(selectedActionId)}
+      handleSubmit={() => {
+        // 跳过前面的步骤必须写原因，空着不提交。
+        if (handoff?.active && !skipReason.trim()) {
+          setReasonMissing(true);
+          return;
+        }
+        onConfirm(selectedActionId, skipReason.trim());
+      }}
       isSubmitting={submitting}
       isOpen={handoff !== null}
       variant="primary"
@@ -83,6 +96,22 @@ export function WorkItemHandoffModal({ handoff, submitting, onClose, onConfirm }
             <>
               <span>{t("agent_teams_handoff_active_stop")}</span>
               <span>{t("agent_teams_handoff_confirm_step", { step: stepName ?? "" })}</span>
+              <label className="mt-1 grid gap-1">
+                <span className="text-body-sm-medium text-primary">{t("agent_teams_handoff_reason")}</span>
+                <textarea
+                  value={skipReason}
+                  onChange={(event) => {
+                    setSkipReason(event.target.value);
+                    if (event.target.value.trim()) setReasonMissing(false);
+                  }}
+                  rows={2}
+                  maxLength={2000}
+                  className="rounded-md border border-strong bg-layer-1 px-3 py-2 text-body-sm-regular text-primary outline-none focus:border-accent-strong"
+                  data-testid="handoff-skip-reason"
+                />
+                <span className="text-caption-sm-regular text-tertiary">{t("agent_teams_handoff_reason_hint")}</span>
+                {reasonMissing ? <span className="text-caption-sm-regular text-danger-primary">{t("agent_teams_handoff_reason")}</span> : null}
+              </label>
             </>
           ) : handoff?.resumesIncompleteRun ? (
             // Resume keeps finished steps: the card lands on the unfinished step,
