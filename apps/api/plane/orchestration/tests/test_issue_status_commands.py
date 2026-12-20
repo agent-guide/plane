@@ -1,0 +1,239 @@
+# Copyright © 2026 agent-guide contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""状态命令（issue-workflow-status-design §10 / §11）：动作配置、动作选择、预期版本、状态修复。"""
+from unittest import mock
+
+from django.test import TestCase
+
+from plane.db.models import Issue, ProjectMember, State, WorkspaceMember
+from .test_child_issues import child_graph
+from .test_issue_state_policy import BoundWorkflowStateFixture
+
+
+class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = self.binding.team.created_by
+        self.member = type(self.user).objects.create_user(email="member-cmd@test.io", username="member-cmd")
+        WorkspaceMember.objects.create(workspace=self.workspace, member=self.member, role=15)
+        ProjectMember.objects.create(workspace=self.workspace, project=self.project, member=self.member, role=15)
+        WorkspaceMember.objects.create(workspace=self.workspace, member=self.user, role=20)
+        ProjectMember.objects.create(
+            workspace=self.workspace, project=self.project, member=self.user, role=20, is_active=True)
+        from django.test import Client
+        self.client = Client()
+        self.client.force_login(self.user)
+        self.parked = State.objects.create(
+            project=self.project, workspace=self.workspace, name="On hold", color="#636B9E",
+            group="unstarted", sequence=26000)
+        Issue.objects.filter(id=self.issue.id).update(state=self.parked)
+        self.issue.refresh_from_db()
+        self.url = (f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}"
+                    f"/work-items/{self.issue.id}/status-actions/")
+        self.repair_url = (f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}"
+                           f"/work-items/{self.issue.id}/status-repair/")
+        self.admin = type(self.member).objects.create_user(email="admin-cmd@test.io", username="admin-cmd")
+        WorkspaceMember.objects.create(workspace=self.workspace, member=self.admin, role=20)
+        ProjectMember.objects.create(
+            workspace=self.workspace, project=self.project, member=self.admin, role=20, is_active=True)
+
+    def client_for(self, user):
+        from django.test import Client
+        client = Client()
+        client.force_login(user)
+        return client
+
+    def republish(self, draft):
+        """Publish a new version of the fixture workflow and rebind the project to it."""
+        from plane.orchestration import workflows
+        from plane.orchestration.models import WorkflowDefinition
+        workflow = WorkflowDefinition.objects.create(project=self.project, name="cmd", created_by=self.user)
+        workflows.update_draft(workflow=workflow, user_id=self.user.id, draft=draft)
+        workflows.save_draft_version(workflow=workflow, user_id=self.user.id)
+        version = workflows.finish_publish(
+            version=workflows.start_publish(workflow=workflow, user_id=self.user.id), engine_deploy_ref={})
+        self.binding.workflow_version = version
+        self.binding.save(update_fields=["workflow_version", "updated_at"])
+        return version
+
+    # #73 可配置的流程动作
+    def test_action_name_and_roles_are_frozen_in_the_definition(self):
+        draft = child_graph(custom=self.custom)
+        draft["nodes"][0]["data"].update({"actionName": "提交主管审核", "actionRoles": ["admin"]})
+        version = self.republish(draft)
+        node = next(n for n in version.definition["nodes"] if n["key"] == "review_0")
+        self.assertEqual(node["action"], {"name": "提交主管审核", "roles": ["admin"]})
+
+    def test_action_name_is_shown_and_admin_only_actions_are_hidden_from_members(self):
+        draft = child_graph(custom=self.custom)
+        draft["nodes"][0]["data"].update({"actionName": "提交主管审核", "actionRoles": ["admin"]})
+        self.republish(draft)
+        admin_actions = self.client_for(self.admin).get(self.url).json()["actions"]
+        self.assertEqual(admin_actions[0]["label"], "提交主管审核")
+        self.assertTrue(admin_actions[0]["requiresAdmin"])
+        self.assertEqual(self.client_for(self.member).get(self.url).json()["actions"], [])
+
+    def test_a_member_cannot_run_an_admin_only_action_even_if_they_know_its_id(self):
+        from plane.orchestration.issue_status_actions import execute_issue_action
+        from plane.orchestration.services import TeamDomainError
+        draft = child_graph(custom=self.custom)
+        draft["nodes"][0]["data"]["actionRoles"] = ["admin"]
+        self.republish(draft)
+        with self.assertRaises(TeamDomainError) as raised:
+            execute_issue_action(issue=self.issue, user=self.member, action_id="start:review_0", request_key="k1")
+        self.assertEqual(raised.exception.code, "workflow_action_forbidden")
+
+    def test_unknown_action_role_is_rejected_at_compile_time(self):
+        from plane.orchestration.graph_compiler import compile_graph
+        from plane.orchestration.services import TeamDomainError
+        draft = child_graph(custom=self.custom)
+        draft["nodes"][0]["data"]["actionRoles"] = ["everyone"]
+        with self.assertRaises(TeamDomainError):
+            compile_graph(draft)
+
+    def test_a_later_step_can_be_a_manual_entry_only_when_configured(self):
+        """§10：中间步骤缺上游输入时不得作为入口；管理员标记后才能从这里启动，上游记为已跳过。"""
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        # Not configured: only the first step is startable.
+        self.assertEqual([item["id"] for item in self.client.get(self.url).json()["actions"]], ["start:analyze_0"])
+        draft = child_graph(custom=self.custom)
+        draft["nodes"][1]["data"].update({"actionName": "直接开始后续处理", "issueStateId": str(self.waiting.id)})
+        self.republish(draft)
+        actions = self.client.get(self.url).json()["actions"]
+        self.assertEqual(sorted(item["id"] for item in actions), ["start:review_0", "start:work_1"])
+        self.assertEqual(next(item for item in actions if item["id"] == "start:work_1")["label"], "直接开始后续处理")
+        response = self.client.post(
+            self.url, {"actionId": "start:work_1", "requestKey": "later-1"}, content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)
+        records = {r.node_key: r.status for r in NodeRuntimeRecord.objects.all()}
+        self.assertEqual(records.get("review_0"), NodeRuntimeRecord.Status.SUCCESS, "upstream is recorded as skipped")
+
+    # #74 目标不唯一时不能只传状态
+    def test_a_status_shared_by_two_entry_steps_requires_choosing(self):
+        draft = child_graph(custom=self.custom)
+        second = {"id": "review_b", "type": "human_confirm", "position": {"x": 100, "y": 300},
+                  "data": {"name": "dept review b", "message": "b", "issueStateId": str(self.custom.id)}}
+        draft["nodes"].append(second)
+        draft["edges"].append({"id": "e2", "source": "review_b", "target": "work"})
+        self.republish(draft)
+        response = self.client.patch(
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{self.issue.id}/",
+            {"state": str(self.custom.id)}, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["code"], "transition_target_required")
+        # 两步都可启动，由用户在确认框里选。
+        actions = self.client.get(self.url).json()["actions"]
+        self.assertEqual(sorted(item["id"] for item in actions), ["start:review_0", "start:review_b_1"])
+
+    # #75 预期版本
+    def test_a_stale_confirmation_starts_nothing(self):
+        from plane.orchestration.models import WorkItemExecution
+        response = self.client.post(
+            self.url + "", {"actionId": "start:review_0", "requestKey": "stale-1", "expectedVersion": str(self.custom.id)},
+            content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["code"], "work_item_status_conflict")
+        self.assertFalse(WorkItemExecution.objects.filter(issue=self.issue).exists())
+
+    def test_a_fresh_confirmation_starts_once(self):
+        from plane.orchestration.models import WorkItemExecution
+        body = {"actionId": "start:analyze_0", "requestKey": "fresh-1", "expectedVersion": str(self.parked.id)}
+        first = self.client.post(self.url, body, content_type="application/json")
+        self.assertEqual(first.status_code, 201, first.content)
+        replay = self.client.post(self.url, body, content_type="application/json")
+        self.assertEqual(replay.status_code, 201)
+        self.assertEqual(WorkItemExecution.objects.filter(issue=self.issue).count(), 1)
+
+    # #26 从流程移除状态：现有卡片显式移到替代状态后，状态才能归档
+    def test_removing_a_status_from_the_flow_lets_it_be_retired_after_its_cards_move(self):
+        from plane.services.state import StateConfigurationError, archive_state, migrate_state_issues
+        # The fixture flow still uses the custom status for its review step: not archivable yet.
+        Issue.objects.filter(id=self.issue.id).update(state=self.custom)
+        with self.assertRaises(StateConfigurationError) as raised:
+            archive_state(state=self.custom)
+        self.assertEqual(raised.exception.code, "state_workflow_referenced")
+        # Remove it from the flow and publish; the old version keeps its own definition.
+        draft = child_graph()
+        draft["nodes"][0]["data"].pop("issueStateId", None)
+        draft["nodes"][0]["data"].pop("waitingIssueStateId", None)
+        self.republish(draft)
+        # Cards still sitting there are moved explicitly, in a batch that can be undone.
+        migrate_state_issues(source=self.custom, target=self.parked, issue_ids=[str(self.issue.id)], user_id=self.user.id)
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, self.parked.id)
+        archive_state(state=self.custom)
+        self.custom.refresh_from_db()
+        self.assertIsNotNone(self.custom.archived_at)
+
+    def test_an_old_version_that_uses_a_retired_status_cannot_be_bound_again(self):
+        from plane.orchestration import services
+        from plane.orchestration.services import TeamDomainError
+        from plane.services.state import StateConfigurationError, archive_state, migrate_state_issues
+        original_version_id = self.binding.workflow_version_id
+        draft = child_graph()
+        self.republish(draft)
+        Issue.objects.filter(id=self.issue.id).update(state=self.custom)
+        migrate_state_issues(source=self.custom, target=self.parked, issue_ids=[str(self.issue.id)], user_id=self.user.id)
+        archive_state(state=self.custom)
+        old = type(self.binding.workflow_version).objects.get(id=original_version_id)
+        with self.assertRaises(TeamDomainError) as raised:
+            services.upgrade_binding(binding=self.binding, user_id=self.user.id, is_admin=True, workflow_version=old)
+        self.assertEqual(raised.exception.code, "state_archived")
+        del StateConfigurationError
+
+    # #82 状态修复
+    def test_repair_recomputes_the_card_from_the_run(self):
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        from plane.orchestration.execution_status import refresh_execution_status
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
+        on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="review_0", status=NodeRuntimeRecord.Status.RUNNING)
+        execution = refresh_execution_status(execution, event_id="node-start")
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, self.custom.id)
+        # Someone moved the card by hand behind the workflow's back.
+        Issue.objects.filter(id=self.issue.id).update(state=self.parked)
+        response = self.client_for(self.admin).post(
+            self.repair_url, {"expectedStateId": str(self.parked.id)}, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["changed"], True)
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, self.custom.id)
+
+    def test_repair_refuses_when_the_card_is_not_in_the_state_the_admin_saw(self):
+        from plane.orchestration.execution import start_execution
+        start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
+        response = self.client_for(self.admin).post(
+            self.repair_url, {"expectedStateId": str(self.custom.id)}, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["code"], "work_item_status_conflict")
+
+    def test_repair_never_touches_a_card_without_a_running_execution(self):
+        response = self.client_for(self.admin).post(self.repair_url, {}, content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["code"], "execution_not_active")
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, self.parked.id)
+
+    def test_repair_is_for_project_admins_only(self):
+        response = self.client_for(self.member).post(self.repair_url, {}, content_type="application/json")
+        self.assertEqual(response.status_code, 403)
+
+    def test_reconcile_heals_a_card_that_drifted_from_its_run(self):
+        from plane.orchestration import worker
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        from plane.orchestration.execution_status import refresh_execution_status
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
+        on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="review_0", status=NodeRuntimeRecord.Status.RUNNING)
+        execution = refresh_execution_status(execution, event_id="node-start")
+        Issue.objects.filter(id=self.issue.id).update(state=self.parked)
+        with mock.patch.object(worker, "airflow_client_from_env", side_effect=RuntimeError("no engine in tests")):
+            with self.assertRaises(RuntimeError):
+                worker.reconcile_runs_once()
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, self.custom.id)

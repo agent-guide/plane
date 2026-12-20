@@ -15,7 +15,7 @@ from .views import (
     ApprovalsEndpoint, ApprovalAttachmentsEndpoint, DagNodeFailView, DagNodeFinishView, DagNodeStartView, DagNodeView,
     EngineEventEndpoint, ProjectBindingsEndpoint, ProjectExecutionsEndpoint,
     StartExecutionEndpoint, TeamQuotaEndpoint, TeamProjectsEndpoint, TeamActiveTasksEndpoint, TeamMemberWorkloadEndpoint,
-    TeamAgentCatalogEndpoint, ProjectTeamPanelEndpoint, WorkItemRuntimeEndpoint,
+    TeamAgentCatalogEndpoint, ProjectTeamPanelEndpoint, WorkItemRuntimeEndpoint, WorkItemStatusRepairEndpoint,
     WorkItemStatusActionsEndpoint,
     ProjectRuntimeOverviewEndpoint,
     ProjectWorkflowDetailEndpoint, ProjectWorkflowsEndpoint, TeamDetailEndpoint,
@@ -75,6 +75,7 @@ path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/mess
     path("workspaces/<str:slug>/projects/<uuid:project_id>/executions/start/", StartExecutionEndpoint.as_view(), name="orchestration-execution-start"),
     path("workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/status-actions/", WorkItemStatusActionsEndpoint.as_view(), name="orchestration-work-item-status-actions"),
     path("workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/runtime/", WorkItemRuntimeEndpoint.as_view(), name="orchestration-work-item-runtime"),
+    path("workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/status-repair/", WorkItemStatusRepairEndpoint.as_view(), name="orchestration-work-item-status-repair"),
     path("internal/agent-teams/events/", EngineEventEndpoint.as_view(http_method_names=["post"]), name="orchestration-engine-events"),
 ]
 

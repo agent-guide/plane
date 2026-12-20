@@ -48,26 +48,42 @@ def _definition_references(definition, state_id: str) -> bool:
     return False
 
 
+def _version_reference(version) -> dict:
+    return {
+        "workflow_id": str(version.workflow_id),
+        "workflow_name": version.workflow.name,
+        "version_id": str(version.id),
+        "version": version.version,
+        "status": version.status,
+    }
+
+
 def state_references(state: State) -> dict:
     """Return all lifecycle references used by both API and UI decisions."""
     from plane.orchestration.models import WorkItemExecution, WorkflowVersion
     from plane.orchestration.execution_context import frozen_definition
 
     state_id = str(state.id)
+    from plane.orchestration.models import ProjectTeamBinding
     published = []
+    historical = 0
     versions = WorkflowVersion.objects.filter(
         workflow__project_id=state.project_id,
         status__in=[WorkflowVersion.Status.PUBLISHED, WorkflowVersion.Status.PUBLISHING],
     ).select_related("workflow").order_by("workflow__name", "workflow_id", "version")
+    # 项目当前绑定的版本（和正在发布的）才会继续用到这个状态。项目已经切到新版本后，
+    # 旧版本只是不可改写的历史，不再挡着归档——这正是「发布新版本并升级绑定」的出路。
+    # 旧版本以后不能再被绑回来：绑定时会校验它引用的状态都还在（services._require_states_available）。
+    bound_ids = set(ProjectTeamBinding.objects.filter(
+        project_id=state.project_id, status=ProjectTeamBinding.Status.ACTIVE,
+        workflow_version__isnull=False).values_list("workflow_version_id", flat=True))
     for version in versions:
         if _definition_references(version.definition, state_id):
-            published.append({
-                "workflow_id": str(version.workflow_id),
-                "workflow_name": version.workflow.name,
-                "version_id": str(version.id),
-                "version": version.version,
-                "status": version.status,
-            })
+            if version.status == WorkflowVersion.Status.PUBLISHING or version.id in bound_ids:
+                published.append(_version_reference(version))
+            else:
+                historical += 1
+            continue
 
     active = []
     executions = WorkItemExecution.objects.filter(
@@ -94,6 +110,7 @@ def state_references(state: State) -> dict:
         "issue_count": issue_count,
         "archived_issue_count": archived_issue_count,
         "published_workflows": published,
+        "historical_workflows": historical,
         "active_executions": active,
         "migration_count": migration_count,
         "runtime_role": state.external_id if state.external_id in RUNTIME_STATE_ROLES else None,

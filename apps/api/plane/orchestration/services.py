@@ -224,6 +224,7 @@ def bind_project(*, project, team: AgentTeam, user_id, is_admin: bool,
             raise TeamDomainError("workflow_version_not_found", "Workflow version not found for this project")
         if workflow_version.status != WorkflowVersion.Status.PUBLISHED:
             raise TeamDomainError("workflow_version_not_published", "Workflow version is not published")
+        _require_states_available(workflow_version)
     try:
         with transaction.atomic():
             return ProjectTeamBinding.objects.create(
@@ -233,6 +234,28 @@ def bind_project(*, project, team: AgentTeam, user_id, is_admin: bool,
     except IntegrityError:
         # partial unique 兜底：并发下另一条活跃绑定先落库
         raise TeamDomainError("project_team_binding_conflict", "Project already has an active team binding")
+
+
+def _require_states_available(version: WorkflowVersion) -> None:
+    """绑定一个版本前确认它引用的状态都还在用：已归档或已删除的状态不能再被绑回来。"""
+    from plane.db.models import State
+    from plane.services.state import STATE_REFERENCE_FIELDS
+    ids = set()
+
+    def collect(node_dict):
+        if isinstance(node_dict, dict):
+            for key, value in node_dict.items():
+                if key in STATE_REFERENCE_FIELDS and value:
+                    ids.add(str(value))
+                else:
+                    collect(value)
+        elif isinstance(node_dict, list):
+            for value in node_dict:
+                collect(value)
+
+    collect(version.definition or {})
+    if ids and State.all_objects.filter(id__in=ids, archived_at__isnull=False).exists():
+        raise TeamDomainError("state_archived", "This workflow version uses a status that has been archived")
 
 
 def upgrade_binding(*, binding: ProjectTeamBinding, user_id, is_admin: bool,
@@ -250,6 +273,7 @@ def upgrade_binding(*, binding: ProjectTeamBinding, user_id, is_admin: bool,
     if workflow_version.status != WorkflowVersion.Status.PUBLISHED:
         raise TeamDomainError("workflow_version_not_published", "Workflow version is not published")
     _validate_version_roster(workflow_version, binding.team)  # 成员收敛 §3.1 主闸门
+    _require_states_available(workflow_version)
     binding.workflow_version = workflow_version
     binding.save(update_fields=["workflow_version", "updated_at"])
     return binding

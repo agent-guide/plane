@@ -20,6 +20,7 @@ from plane.services.state import (
     delete_state,
     migrate_state_issues,
     rollback_state_issue_migration,
+    state_references,
 )
 from plane.tests.factories import ProjectFactory, ProjectMemberFactory
 
@@ -97,7 +98,14 @@ class TestStateLifecycle:
         running.refresh_from_db(); wrong_group.refresh_from_db()
         assert running.external_id == "running" and wrong_group.external_id is None
 
-    def test_published_workflow_reference_blocks_archive_without_rewrite(self, workspace, project, create_user):
+    def test_only_the_version_a_project_is_bound_to_blocks_archive(self, workspace, project, create_user):
+        """A published version nobody runs any more is history, not a live reference.
+
+        While the project is bound to it the Status cannot be archived. Once the
+        project has moved to another version the Status can be retired, and the old
+        version is still never rewritten — it just can't be bound again (see
+        test_an_old_version_that_uses_a_retired_status_cannot_be_bound_again).
+        """
         custom = make_state(project, "Review")
         workflow = WorkflowDefinition.objects.create(project=project, name="Delivery", created_by=create_user)
         definition = {"nodes": [{"key": "review", "issueStateId": str(custom.id)}]}
@@ -108,13 +116,12 @@ class TestStateLifecycle:
             definition=definition,
             content_hash="frozen",
         )
-        with pytest.raises(StateConfigurationError) as exc:
-            archive_state(state=custom)
-        assert exc.value.code == "state_workflow_referenced"
-        assert exc.value.details["references"]["published_workflows"][0]["version_id"] == str(version.id)
+        references = state_references(custom)
+        assert references["published_workflows"] == [] and references["historical_workflows"] == 1
+        archive_state(state=custom)
         custom.refresh_from_db(); version.refresh_from_db()
-        assert custom.archived_at is None
-        assert version.definition == definition
+        assert custom.archived_at is not None
+        assert version.definition == definition, "history is kept exactly as it was published"
 
     def test_active_execution_reference_is_independently_visible(self, workspace, project, create_user):
         custom = make_state(project, "Review")

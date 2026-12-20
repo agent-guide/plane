@@ -757,8 +757,22 @@ def reconcile_runs_once() -> dict:
                     _RECONCILE_FAIL["start"], issue.id, exc)
     # ② 终态对账
     from .state_machine import TERMINAL_STATUSES
+    # ③ 状态自愈（状态专项设计 §11）：按冻结流程和节点事实重算活动执行的主卡与子卡状态。
+    # 不依赖引擎是否可达；只写有变化的，终态卡片不在这里，不会被回写。
+    stats = {"checked": 0, "settled": 0, "healed": 0}
+    for ex in WorkItemExecution.objects.select_related("issue").exclude(
+            business_status__in=list(TERMINAL_STATUSES)):
+        try:
+            before = ex.issue.state_id
+            from .execution_status import _sync_execution_projections
+            _sync_execution_projections(ex, event_id="reconcile")
+            ex.issue.refresh_from_db()
+            if ex.issue.state_id != before:
+                stats["healed"] += 1
+        except Exception as exc:  # noqa: BLE001 —— 自愈失败不阻塞对账，但必须留痕
+            log = logging.getLogger("plane.orchestration.worker")
+            log.warning("状态自愈失败 execution=%s: %s", ex.id, exc)
     client = airflow_client_from_env()
-    stats = {"checked": 0, "settled": 0}
     for ex in WorkItemExecution.objects.exclude(business_status__in=list(TERMINAL_STATUSES)):
         if not ex.engine_run_ref:
             continue

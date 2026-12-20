@@ -33,10 +33,33 @@ def _target_state_id(data) -> str | None:
     return str(getattr(target, "id", target) or target)
 
 
-def _entry_nodes(binding) -> list[dict]:
+def _startable_nodes(binding) -> list[dict]:
+    """Steps a person may start a card from.
+
+    The first steps of the flow are always startable. Any later step becomes
+    startable only when an administrator gave it a manual action (§10); starting
+    there skips everything upstream, which is why it is opt-in.
+    """
     definition = binding.workflow_version.definition or {}
     targets = {edge.get("target") for edge in definition.get("edges") or []}
-    return [node for node in definition.get("nodes") or [] if node.get("key") not in targets]
+    nodes = definition.get("nodes") or []
+    return [node for node in nodes if node.get("key") not in targets or node.get("action")]
+
+
+def entry_actions_targeting(issue, target_id: str) -> list[dict]:
+    """Entry steps a card lands on when it moves to ``target_id``.
+
+    A step that creates its own child card puts that Status on the child, not on
+    this card: only the overall running Status starts the run from here.
+    """
+    binding = _binding_for(issue)
+    if binding is None:
+        return []
+    from .issue_state_sync import _target_state
+    default_running = _target_state(str(issue.project_id), "running")
+    default_id = str(default_running.id) if default_running else None
+    return [node for node in _startable_nodes(binding)
+            if ((default_id if node.get("childIssue") else node.get("issueStateId")) or default_id) == target_id]
 
 
 def handoff_confirmation_required(issue, data) -> bool:
@@ -51,19 +74,45 @@ def handoff_confirmation_required(issue, data) -> bool:
     target_id = _target_state_id(data)
     if target_id is None or str(issue.state_id) == target_id:
         return False
-    binding = _binding_for(issue)
-    if binding is None:
-        return False
-    from .issue_state_sync import _target_state
-    default_running = _target_state(str(issue.project_id), "running")
-    default_id = str(default_running.id) if default_running else None
-    # A step that creates its own child card puts that Status on the child, not on
-    # this card: only the overall running Status starts the run from here.
-    return any(((default_id if node.get("childIssue") else node.get("issueStateId")) or default_id) == target_id
-               for node in _entry_nodes(binding))
+    return len(entry_actions_targeting(issue, target_id)) > 0
 
 
-def available_issue_actions(issue):
+def _is_project_admin(user, project_id) -> bool:
+    from plane.db.models import Project, ProjectMember, WorkspaceMember
+    member = ProjectMember.objects.filter(project_id=project_id, member=user, is_active=True).first()
+    if member is not None and member.role == 20:
+        return True
+    workspace_id = Project.objects.filter(id=project_id).values_list("workspace_id", flat=True).first()
+    workspace_member = WorkspaceMember.objects.filter(member=user, workspace_id=workspace_id).first()
+    return workspace_member is not None and workspace_member.role >= 20
+
+
+def _action_allowed(action, user) -> bool:
+    if not action.get("requiresAdmin"):
+        return True
+    return _is_project_admin(user, action["projectId"])
+
+
+def _start_action(node, default_id: str | None, agent_name, resumes: bool, binding) -> dict:
+    config = node.get("action") or {}
+    step_name = node.get("name") or node["key"]
+    return {
+        "id": f"start:{node['key']}",
+        "kind": "start_execution",
+        "targetNodeKey": node["key"],
+        "targetStateId": node.get("issueStateId") or default_id,
+        # Jira 式流转名称：管理员起的名字优先，没有就用「启动 + 步骤名」。
+        "label": config.get("name") or f"Start {step_name}",
+        "stepName": step_name,
+        "agentDefinitionId": node.get("expertId"),
+        "agentName": agent_name.get(node.get("expertId")),
+        "resumesIncompleteRun": resumes,
+        "requiresAdmin": (config.get("roles") or ["member"]) == ["admin"],
+        "projectId": str(binding.project_id),
+    }
+
+
+def available_issue_actions(issue, user=None):
     if issue.archived_at is not None:
         return {"binding": None, "execution": None, "actions": []}
     from .child_issues import managed_link
@@ -91,12 +140,13 @@ def available_issue_actions(issue):
                 "label": "Answer approval",
             } for approval in approvals],
         }
-    entries = _entry_nodes(binding)
+    entries = _startable_nodes(binding)
     from .agent_directory import resolve_agent_names
     agent_names = resolve_agent_names(
         [node.get("expertId") for node in entries if node.get("expertId")], str(issue.workspace_id))
     from .issue_state_sync import _target_state
     default_running = _target_state(str(issue.project_id), "running")
+    default_id = str(default_running.id) if default_running else None
     # Starting a card keeps the platform's resume semantics: steps that already
     # succeeded in a failed run are not repeated, so the card may land elsewhere
     # than the entry column. The UI must be able to say that honestly.
@@ -104,16 +154,9 @@ def available_issue_actions(issue):
     resumes = will_resume_incomplete_run(issue)
     return {
         "binding": binding, "execution": None,
-        "actions": [{
-            "id": f"start:{node['key']}", "kind": "start_execution",
-            "targetNodeKey": node["key"], "targetStateId": node.get("issueStateId") or (
-                str(default_running.id) if default_running else None),
-            "label": f"Start {node.get('name') or node['key']}",
-            "stepName": node.get("name") or node["key"],
-            "agentDefinitionId": node.get("expertId"),
-            "agentName": agent_names.get(node.get("expertId")),
-            "resumesIncompleteRun": resumes,
-        } for node in entries],
+        "actions": [
+            action for action in (_start_action(node, default_id, agent_names, resumes, binding) for node in entries)
+            if user is None or _action_allowed(action, user)],
     }
 
 
@@ -129,16 +172,25 @@ def native_state_update_error(issue, data) -> str | None:
     from .child_issues import managed_child_error
     if managed_child_error(issue, data):
         return "execution_state_locked"
-    if handoff_confirmation_required(issue, data):
+    target_id = _target_state_id(data)
+    targets = entry_actions_targeting(issue, target_id) if target_id and str(issue.state_id) != target_id else []
+    if len(targets) > 1:
+        # 仅传 State 且目标不唯一：不能替用户猜要启动哪一步（§10 原生 API 兼容）。
+        return "transition_target_required"
+    if len(targets) == 1:
         return "handoff_confirmation_required"
     return None
 
 
-def execute_issue_action(*, issue, user, action_id, request_key):
+def execute_issue_action(*, issue, user, action_id, request_key, expected_version: str = ""):
+    """Run one explicit action. ``expected_version`` is the card's State as the user
+    saw it when confirming; if the card moved since, nothing happens (§10)."""
     from .execution import start_execution
     from .services import TeamDomainError
     if not request_key or len(request_key) > 64:
         raise TeamDomainError("workflow_node_invalid", "requestKey is required and must be at most 64 characters")
+    if expected_version and str(expected_version) != str(issue.state_id or ""):
+        raise TeamDomainError("work_item_status_conflict", "The work item moved to another status since it was opened")
     from .models import WorkItemExecution
     existing = WorkItemExecution.objects.filter(
         issue=issue, frozen_context__contains={"statusActionKey": request_key}).first() if request_key else None
@@ -150,7 +202,36 @@ def execute_issue_action(*, issue, user, action_id, request_key):
         raise TeamDomainError("workflow_node_invalid", "Workflow action is not currently available")
     if action["kind"] != "start_execution":
         raise TeamDomainError("workflow_node_invalid", "Answer the approval through its approval action")
+    if not _action_allowed(action, user):
+        raise TeamDomainError("workflow_action_forbidden", "You are not allowed to start this workflow step")
+    definition = available["binding"].workflow_version.definition or {}
+    targets = {edge.get("target") for edge in definition.get("edges") or []}
     return start_execution(
         issue=issue, binding=available["binding"], user_id=user.id,
         action_request_key=request_key,
+        # 不是流程第一步的入口动作：从这个步骤开始，上游记为已跳过。
+        entry_node_key=action["targetNodeKey"] if action["targetNodeKey"] in targets else None,
     )
+
+
+def repair_issue_status(issue):
+    """状态修复（issue-workflow-status-design §11）：只按冻结流程和节点事实重算。
+
+    只处理仍在执行的主卡和流程托管的子卡；没有活动执行、或已到终态的卡片原样返回——
+    终态之后用户手工改过的状态是后续事实，任何修复都不得覆盖。
+    """
+    from .child_issues import managed_link
+    from .execution_status import _sync_execution_projections
+    from .services import TeamDomainError
+    link = managed_link(issue)
+    if link is not None:
+        from .child_issues import sync_child_issues
+        sync_child_issues(link.execution, event_id="repair")
+        issue.refresh_from_db()
+        return issue
+    execution = _active_execution(issue)
+    if execution is None:
+        raise TeamDomainError("execution_not_active", "This work item has no running workflow execution to repair")
+    _sync_execution_projections(execution, event_id="repair")
+    issue.refresh_from_db()
+    return issue

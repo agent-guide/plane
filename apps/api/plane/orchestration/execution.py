@@ -543,7 +543,7 @@ def will_resume_incomplete_run(issue) -> bool:
 
 
 def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", mode: str = "resume",
-                    action_request_key: str | None = None) -> WorkItemExecution:
+                    action_request_key: str | None = None, entry_node_key: str | None = None) -> WorkItemExecution:
     """受控启动：校验链 + 冻结上下文 + outbox 启动命令（worker 触发引擎）。
 
     校验（顺序即暴露顺序）：
@@ -669,6 +669,16 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
                         status=NodeRuntimeRecord.Status.SUCCESS,
                         attempt=rec.attempt, result=rec.result,
                         human_answer=rec.human_answer)
+            # 管理员标记的手工入口（状态专项设计 §10）：从这个步骤开始跑。它上游的
+            # 步骤记为已跳过——这是管理员显式配置的入口，不是绕过审批；未标记的
+            # 步骤永远不能从这里进入。同事务写入，与续跑继承同一机制。
+            if entry_node_key:
+                from .graph_utils import ancestors
+                for skipped in sorted(ancestors(version.definition or {}, entry_node_key)):
+                    NodeRuntimeRecord.objects.create(
+                        execution=execution, node_key=skipped,
+                        status=NodeRuntimeRecord.Status.SUCCESS,
+                        result={"skippedByEntry": True, "entry": entry_node_key})
             # 同事务投递（Procrastinate DjangoConnector 共享 Django 连接）——
             # 执行行与启动命令原子提交，等价旧 outbox 同事务写入语义
             from .tasks import defer_command, execution_lock

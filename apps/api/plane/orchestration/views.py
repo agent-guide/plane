@@ -25,6 +25,7 @@ from rest_framework.response import Response
 
 from . import services, workflows
 from .issue_activity import child_cards_json
+from .issue_status_actions import repair_issue_status
 from .execution_context import answer_attachment_results
 from .models import (
     AgentTeam, AgentTeamMember, BusinessApproval, ProjectTeamBinding,
@@ -1960,7 +1961,7 @@ class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
         issue = Issue.objects.filter(project__workspace__slug=slug, project_id=project_id, id=issue_id).first()
         if issue is None:
             return Response({"error": "not found"}, status=404)
-        result = available_issue_actions(issue)
+        result = available_issue_actions(issue, user=request.user)
         payload = {
             "actions": result["actions"],
             "executionId": str(result["execution"].id) if result["execution"] else None,
@@ -1986,12 +1987,39 @@ class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
                     issue=issue, user=request.user,
                     action_id=str(request.data.get("actionId") or ""),
                     request_key=str(request.data.get("requestKey") or ""),
+                    expected_version=str(request.data.get("expectedVersion") or ""),
                 )
             return Response({"executionId": str(execution.id)}, status=201)
         except Issue.DoesNotExist:
             return Response({"error": "not found"}, status=404)
         except TeamDomainError as exc:
             return _error_response(exc)
+
+
+class WorkItemStatusRepairEndpoint(OrchestrationBaseView):
+    """状态修复（issue-workflow-status-design §11）：按冻结流程和节点事实重算一张卡的当前状态。
+
+    自动对账只修活动执行；终态之后的卡片不会被改写。带 ``expectedStateId`` 时，
+    卡片若已不在这个状态就拒绝——修复永远基于管理员看到的那张卡。
+    """
+    project_roles = (PJ_ADMIN, PJ_ADMIN)
+
+    def post(self, request, slug, project_id, issue_id):
+        from plane.db.models import Issue
+        try:
+            with transaction.atomic():
+                issue = Issue.objects.select_for_update().get(
+                    project__workspace__slug=slug, project_id=project_id, id=issue_id)
+                expected = str(request.data.get("expectedStateId") or "")
+                if expected and str(issue.state_id or "") != expected:
+                    return _error_response(TeamDomainError(
+                        "work_item_status_conflict", "The work item is no longer in the status you opened"))
+                repaired = repair_issue_status(issue)
+        except Issue.DoesNotExist:
+            return Response({"error": "not found"}, status=404)
+        except TeamDomainError as exc:
+            return _error_response(exc)
+        return Response({"stateId": str(repaired.state_id), "changed": str(repaired.state_id) != expected}, status=200)
 
 
 class WorkItemRuntimeEndpoint(OrchestrationBaseView):

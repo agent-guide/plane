@@ -258,6 +258,20 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
     if retries is not None and retries < 0:
         raise TeamDomainError("workflow_node_invalid", "retries must be >= 0")
 
+    # 手工启动动作（状态专项设计 §10）：给用户看的动作名称，以及谁可以启动。
+    # 未配置时不进入定义，保持既有哈希；角色只认 admin / member。
+    action_name = _text(data.get("actionName"))
+    action_roles = data.get("actionRoles")
+    if action_name or action_roles:
+        roles = [str(role) for role in (action_roles or []) if str(role) in ("admin", "member")]
+        unknown = [str(role) for role in (action_roles or []) if str(role) not in ("admin", "member")]
+        if unknown or (action_roles and not roles):
+            raise TeamDomainError("workflow_node_invalid", f"Step '{name}' has an unknown action role")
+        compiled["action"] = {
+            **({"name": action_name} if action_name else {}),
+            **({"roles": roles} if roles else {}),
+        }
+
     # 执行绑定子卡（状态专项设计 §8.2）：该步骤为自己创建一张真实的子工作项，
     # 状态字段这时作用于子卡而不是主卡。内部 condition 与工具不建子卡。
     if data.get("childIssue"):
