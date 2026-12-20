@@ -80,6 +80,10 @@ export type TBaseIssue = {
   /** Agent Teams extension：卡是否在团队流程执行中（状态锁——执行期间
    * 状态由流程维护，UI 只读呈现，API 409 EXECUTION_STATE_LOCKED 兜底）。 */
   execution_active?: boolean;
+  /** 状态专项设计 §9 卡片标记：流程是否在等确认、是否等我确认、正在执行的步骤数。 */
+  execution_waiting?: boolean;
+  execution_waiting_for_user?: boolean;
+  execution_running_steps?: number;
 };
 
 type IssueRelation = {

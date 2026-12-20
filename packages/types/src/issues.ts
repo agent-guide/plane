@@ -131,6 +131,9 @@ export type GroupByColumnTypes =
 export type TGetColumns = {
   isWorkspaceLevel?: boolean;
   projectId?: string;
+  /** Whether a State column still holds work items. Archived States are offered
+   *  for no new work, so their column is only kept while this returns true. */
+  hasWorkItems?: (stateId: string) => boolean;
 };
 
 export interface IGroupByColumn {
