@@ -639,7 +639,7 @@ class IssueViewSet(BaseViewSet):
             project_id=project_id,
         )
 
-        serializer = IssueDetailSerializer(issue, expand=self.expand)
+        serializer = IssueDetailSerializer(issue, expand=self.expand, context={"request": self.request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
@@ -701,7 +701,8 @@ class IssueViewSet(BaseViewSet):
         if rejected:
             return Response(error_payload(rejected), status=409)
 
-        current_instance = json.dumps(IssueDetailSerializer(issue).data, cls=DjangoJSONEncoder)
+        current_instance = json.dumps(
+            IssueDetailSerializer(issue, context={"request": self.request}).data, cls=DjangoJSONEncoder)
 
         serializer = IssueCreateSerializer(issue, data=request.data, partial=True, context={"project_id": project_id})
         if serializer.is_valid():
@@ -1401,5 +1402,5 @@ class IssueDetailIdentifierEndpoint(BaseAPIView):
         )
 
         # Serialize the issue
-        serializer = IssueDetailSerializer(issue, expand=self.expand)
+        serializer = IssueDetailSerializer(issue, expand=self.expand, context={"request": self.request})
         return Response(serializer.data, status=status.HTTP_200_OK)

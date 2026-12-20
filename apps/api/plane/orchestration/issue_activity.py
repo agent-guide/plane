@@ -63,10 +63,12 @@ def execution_activity_json(obj, user_id) -> dict:
         return {"execution_active": False, "execution_waiting": False, "execution_waiting_for_user": False,
                 "execution_running_steps": 0}
     approvals = execution.approvals.filter(result=BusinessApproval.Result.PENDING)
+    # 「等待我操作」只对登录用户计算：匿名读（user_id 为空）时 `candidates__user_id=None`
+    # 会匹配联接产生的空行，把任何等待都误报成「等我处理」。
+    mine = approvals.filter(Q(candidates__user_id=user_id) | Q(candidates__isnull=True)).exists() if user_id else False
     return {
         "execution_active": True,
         "execution_waiting": approvals.exists(),
-        "execution_waiting_for_user": approvals.filter(
-            Q(candidates__user_id=user_id) | Q(candidates__isnull=True)).exists(),
+        "execution_waiting_for_user": mine,
         "execution_running_steps": execution.node_records.filter(status__in=RUNNING_NODE_STATUSES).count(),
     }

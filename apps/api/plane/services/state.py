@@ -190,21 +190,19 @@ def update_state(*, state: State, data: dict, requested_fields) -> State:
         if wants_default and not state.default:
             return mark_state_default(state=state)
 
-    editable = {"name", "description", "color", "sequence"}
-    update_fields = [field for field in editable if field in data]
-    if update_fields:
-        for field in update_fields:
+    update_fields: list[str] = []
+    # Presentation edits and integration identifiers are both written by this one save.
+    for field in ("name", "description", "color", "sequence"):
+        if field in data:
             setattr(state, field, data[field])
-        # State.save derives slug from name; retain that existing invariant.
-        if "name" in update_fields:
-            update_fields.append("slug")
+            update_fields.append(field)
     if external_changed:
         state.external_id = next_external_id or None
         state.external_source = next_external_source or None
         update_fields += ["external_id", "external_source"]
-        # State.save derives slug from name; retain that existing invariant.
-        if "name" in update_fields:
-            update_fields.append("slug")
+    if update_fields:
+        # State.save derives the slug from the name; keep that existing invariant.
+        update_fields.append("slug")
         state.save(update_fields=update_fields + ["updated_at"])
     return state
 

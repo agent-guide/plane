@@ -90,6 +90,13 @@ def archive_old_issues():
         return
 
 
+def active_execution_issue_ids():
+    """流程还在跑的工作项：它们的状态由流程维护，自动关闭不得改写（状态专项设计 §6）。"""
+    from plane.orchestration.models import WorkItemExecution
+    from plane.orchestration.state_machine import TERMINAL_STATUSES
+    return WorkItemExecution.objects.exclude(business_status__in=list(TERMINAL_STATUSES)).values("issue_id")
+
+
 def close_old_issues():
     try:
         # Get all the projects whose close_in is greater than 0
@@ -116,7 +123,7 @@ def close_old_issues():
                 | Q(issue_intake__status=-1)
                 | Q(issue_intake__status=2)
                 | Q(issue_intake__isnull=True)
-            )
+            ).exclude(pk__in=active_execution_issue_ids())
 
             # Check if Issues
             if issues:

@@ -981,7 +981,8 @@ class IssueDetailSerializer(IssueSerializer):
     def _execution_activity(self, obj) -> dict:
         from plane.orchestration.issue_activity import execution_activity_json
         if not hasattr(obj, "_execution_activity"):
-            user = self.context.get("request").user if self.context.get("request") else None
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
             activity = execution_activity_json(obj, user.id if user and user.is_authenticated else None)
             object.__setattr__(obj, "_execution_activity", activity)
         return obj._execution_activity
