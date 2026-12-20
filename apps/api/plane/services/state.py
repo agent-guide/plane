@@ -278,6 +278,76 @@ def move_runtime_role(*, state: State, replacement: State) -> tuple[State, State
     return source, target
 
 
+ROLE_GROUPS = {
+    "queued": "backlog",
+    "running": "started",
+    "waiting_human": "started",
+    "blocked": "started",
+    "completed": "completed",
+    "failed": "cancelled",
+    "cancelled": "cancelled",
+}
+
+
+def assign_runtime_role(*, state: State, role: str) -> State:
+    """Give a missing runtime role to an ordinary Status (状态专项设计 §11 的显式修复).
+
+    A project that lost a role cannot publish or start flows until the role is
+    assigned again. The Status must be an ordinary one in the group the role
+    belongs to; a role is never held by two Statuses at once.
+    """
+    with transaction.atomic():
+        locked = list(State.objects.select_for_update().filter(
+            project_id=state.project_id, archived_at__isnull=True, deleted_at__isnull=True))
+        target = next((item for item in locked if item.id == state.id), None)
+        if target is None:
+            raise StateConfigurationError("state_archived")
+        if role not in RUNTIME_STATE_ROLES or role not in ROLE_GROUPS:
+            raise StateConfigurationError("state_role_not_found")
+        if any(item.external_id == role for item in locked):
+            raise StateConfigurationError("state_role_conflict")
+        if target.external_id:
+            raise StateConfigurationError("state_role_conflict")
+        if target.group != ROLE_GROUPS[role]:
+            raise StateConfigurationError("state_role_group_incompatible")
+        target.external_id = role
+        target.external_source = "experts-runtime"
+        target.save(update_fields=["external_id", "external_source", "updated_at"])
+        state.external_id = role
+        state.external_source = "experts-runtime"
+    return state
+
+
+def state_usage(project_id: str) -> dict:
+    """Per-Status usage for the settings page (状态专项设计 §3.1): how many cards, and
+    how many flows with how many steps use each Status. Two queries for the whole project."""
+    from collections import Counter
+    from django.db.models import Count
+    from plane.db.models import Issue
+    from plane.orchestration.models import ProjectTeamBinding, WorkflowVersion
+
+    cards = dict(Issue.issue_objects.filter(project_id=project_id).values_list("state_id").annotate(
+        Count("id")).values_list("state_id", "id__count"))
+    bound = set(ProjectTeamBinding.objects.filter(
+        project_id=project_id, status=ProjectTeamBinding.Status.ACTIVE,
+        workflow_version__isnull=False).values_list("workflow_version_id", flat=True))
+    versions = WorkflowVersion.objects.filter(
+        id__in=bound, status=WorkflowVersion.Status.PUBLISHED).select_related("workflow")
+    flows: dict = {}
+    steps: Counter = Counter()
+    for version in versions:
+        seen = set()
+        for node in (version.definition or {}).get("nodes") or []:
+            for field in STATE_REFERENCE_FIELDS:
+                value = node.get(field)
+                if value:
+                    seen.add(str(value))
+                    steps[str(value)] += 1
+        for state_id in seen:
+            flows[state_id] = flows.get(state_id, 0) + 1
+    return {"cards": {str(key): value for key, value in cards.items()}, "flows": flows, "steps": dict(steps)}
+
+
 def archive_state(*, state: State) -> State:
     with transaction.atomic():
         locked = State.objects.select_for_update().get(pk=state.pk)

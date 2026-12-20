@@ -17,6 +17,8 @@ export interface IState {
   is_archived?: boolean;
   /** Execution status this State carries for team workflows (running, waiting_human, …), if any. */
   workflow_role?: string | null;
+  /** 设置页用：多少工作项、多少流程的多少步骤在用这个状态。 */
+  usage?: { issue_count: number; workflow_count: number; step_count: number };
   color: string;
   default: boolean;
   description: string;

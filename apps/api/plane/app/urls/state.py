@@ -45,6 +45,11 @@ urlpatterns = [
         name="project-state-move-role",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/states/<uuid:pk>/assign-role/",
+        StateViewSet.as_view({"post": "assign_role"}),
+        name="project-state-assign-role",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/states/<uuid:pk>/archive/",
         StateViewSet.as_view({"post": "archive"}),
         name="project-state-archive",

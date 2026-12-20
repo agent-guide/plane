@@ -322,3 +322,62 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
                 worker.reconcile_runs_once()
         self.issue.refresh_from_db()
         self.assertEqual(self.issue.state_id, self.custom.id)
+
+
+class MissingRoleRepairTests(BoundWorkflowStateFixture, TestCase):
+    """#81：缺默认角色时的可见修复——把缺失的职责显式指定给一个状态。"""
+
+    def test_a_missing_role_can_be_assigned_to_an_ordinary_status(self):
+        from plane.services.state import StateConfigurationError, assign_runtime_role
+        fixed = assign_runtime_role(state=self.custom, role="running")
+        self.assertEqual(fixed.external_id, "running")
+        self.custom.refresh_from_db()
+        self.assertEqual(self.custom.external_id, "running")
+        self.assertEqual(self.custom.external_source, "experts-runtime")
+
+    def test_a_role_is_never_held_twice_and_only_by_a_status_in_its_group(self):
+        from plane.services.state import StateConfigurationError, assign_runtime_role
+        assign_runtime_role(state=self.custom, role="running")
+        with self.assertRaises(StateConfigurationError) as twice:
+            assign_runtime_role(state=self.waiting, role="running")
+        self.assertEqual(twice.exception.code, "state_role_conflict")
+        # "queued" belongs to the Backlog group: a Started Status cannot take it.
+        with self.assertRaises(StateConfigurationError) as wrong_group:
+            assign_runtime_role(state=self.waiting, role="queued")
+        self.assertEqual(wrong_group.exception.code, "state_role_group_incompatible")
+
+    def test_after_the_repair_the_flow_can_be_started_again(self):
+        from plane.orchestration.execution import start_execution
+        from plane.orchestration.issue_state_sync import missing_state_roles
+        from plane.orchestration.models import WorkItemExecution
+        from plane.orchestration.services import TeamDomainError
+        from plane.services.state import assign_runtime_role
+        # The fixture project already carries the "completed" role, so it relies on roles,
+        # and every other role is missing: starting is refused rather than guessed.
+        State.objects.filter(id=self.completed.id).update(external_source="experts-runtime")
+        self.assertIn("running", missing_state_roles(self.project.id))
+        with self.assertRaises(TeamDomainError) as blocked:
+            start_execution(issue=self.issue, binding=self.binding, user_id=self.binding.team.created_by_id)
+        self.assertEqual(blocked.exception.code, "state_role_missing")
+
+        def state(name, group, sequence):
+            return State.objects.create(
+                project=self.project, workspace=self.workspace, name=name, color="#42526E",
+                group=group, sequence=sequence)
+
+        for target, role in ((state("Backlog", "backlog", 28000), "queued"), (self.custom, "running"),
+                             (self.waiting, "waiting_human"), (state("Blocked", "started", 38000), "blocked"),
+                             (state("Failed", "cancelled", 47000), "failed"),
+                             (state("Cancelled", "cancelled", 48000), "cancelled")):
+            assign_runtime_role(state=target, role=role)
+        self.assertEqual(missing_state_roles(self.project.id), [])
+        start_execution(issue=self.issue, binding=self.binding, user_id=self.binding.team.created_by_id)
+        self.assertEqual(WorkItemExecution.objects.filter(issue=self.issue).count(), 1)
+
+    def test_settings_page_reports_how_each_status_is_used(self):
+        from plane.services.state import state_usage
+        Issue.objects.filter(id=self.issue.id).update(state=self.custom)
+        usage = state_usage(str(self.project.id))
+        self.assertEqual(usage["cards"][str(self.custom.id)], 1)
+        self.assertEqual(usage["flows"].get(str(self.custom.id), 0), 1, "the bound flow uses it on one step")
+        self.assertEqual(usage["steps"][str(self.custom.id)], 1, "counted per step that uses it")

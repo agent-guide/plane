@@ -26,6 +26,7 @@ from plane.services.state import (
     delete_state,
     mark_state_default,
     migrate_state_issues,
+    assign_runtime_role,
     move_runtime_role,
     rollback_state_issue_migration,
     state_references,
@@ -112,6 +113,16 @@ class StateViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def list(self, request, slug, project_id):
         states = StateSerializer(self.get_queryset(), many=True).data
+        # 状态专项设计 §3.1：设置页要能看出「哪些流程、多少工作卡正在使用」。
+        from plane.services.state import state_usage
+        usage = state_usage(str(project_id)) if states else {"cards": {}, "flows": {}, "steps": {}}
+        for state in states:
+            state_id = str(state["id"])
+            state["usage"] = {
+                "issue_count": usage["cards"].get(state_id, 0),
+                "workflow_count": usage["flows"].get(state_id, 0),
+                "step_count": usage["steps"].get(state_id, 0),
+            }
 
         grouped_states = defaultdict(list)
         for state in states:
@@ -166,6 +177,16 @@ class StateViewSet(BaseViewSet):
 
     @allow_permission([ROLE.ADMIN])
     @invalidate_cache(path="workspaces/:slug/states/", url_params=True, user=False)
+    @allow_permission([ROLE.ADMIN])
+    def assign_role(self, request, slug, project_id, pk):
+        """把一个缺失的流程职责指定给这个状态（状态专项设计 §11 的显式修复）。"""
+        state = self.get_queryset().get(pk=pk)
+        try:
+            assign_runtime_role(state=state, role=str(request.data.get("role") or ""))
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
+        return Response(StateSerializer(state).data, status=status.HTTP_200_OK)
+
     def move_role(self, request, slug, project_id, pk):
         state = self.get_queryset().get(pk=pk)
         replacement = self.get_queryset().filter(pk=request.data.get("replacement_state_id")).first()
