@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "내 확인 대기",
   "agent_teams_activity_waiting_for_others": "확인 대기",
   "agent_teams_canvas_create_child": "이 단계의 하위 작업 항목 만들기",
+  "agent_teams_canvas_child_auto_hint": "이 단계는 다른 단계와 함께 실행되므로 기본적으로 하위 작업 항목을 만듭니다. 필요 없으면 끄세요.",
   "agent_teams_canvas_child_hint": "이 단계는 자체 상태와 담당자를 가진 하위 작업 항목을 갖습니다. 아래 상태 설정은 해당 하위 작업 항목에 적용됩니다.",
   "agent_teams_card_managed": "흐름이 관리함",
   "agent_teams_managed_banner": "흐름이 관리함: “{root}”의 “{step}” 단계입니다. 상태는 이 단계를 따릅니다.",

@@ -8,7 +8,7 @@
 // Node types (§5): agent (autonomous LLM work), tool (deterministic MCP call,
 // connection-resolved credentials), human_confirm (pauses the run for a person).
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import {
   Background,
@@ -39,6 +39,7 @@ import { FormSelect } from "./form-select";
 import { MemberMultiSelect } from "./member-multi-select";
 import { AgentAssignmentFields } from "./agent-assignment-fields";
 import { DispatchConfig, type DispatchValue } from "./dispatch-config";
+import { canCreateChildItem, parallelStepIds } from "./workflow-parallel";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 // 控件统一（规范定案）：主表单文本框迁 propel Input（2xl=输入件 40px 档 +
@@ -418,6 +419,34 @@ export function WorkflowCanvasEditor({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   useEffect(() => setDispatchPreviews({}), [nodes, edges]);
+
+  // 并行步骤默认创建子工作项（状态专项设计 §8.2）：一个步骤刚变成"和别的步骤同时运行"时，
+  // 开关自动打开；用户手动改过就以用户为准。不再并行时，自动打开的开关跟着关掉。
+  // 打开已有流程时不触发——只有这次编辑里新变成并行的步骤才套用默认值。
+  const parallelIds = useMemo(() => parallelStepIds(edges as unknown as Parameters<typeof parallelStepIds>[0]), [edges]);
+  const knownParallelRef = useRef<Set<string> | null>(null);
+  if (knownParallelRef.current === null) knownParallelRef.current = parallelIds;
+  useEffect(() => {
+    const known = knownParallelRef.current ?? parallelIds;
+    const entered = [...parallelIds].filter((id) => !known.has(id));
+    const left = [...known].filter((id) => !parallelIds.has(id));
+    knownParallelRef.current = parallelIds;
+    if (entered.length === 0 && left.length === 0) return;
+    setNodes((current) =>
+      current.map((node) => {
+        const auto = node.data.childIssueAuto === true;
+        if (entered.includes(node.id) && canCreateChildItem(node.type) && node.data.childIssue === undefined)
+          return { ...node, data: { ...node.data, childIssue: true, childIssueAuto: true } };
+        if (left.includes(node.id) && auto) {
+          const { childIssueAuto: _auto, childIssue: _child, ...rest } = node.data;
+          return { ...node, data: rest };
+        }
+        return node;
+      })
+    );
+    // Runs on edge changes only: the default is a reaction to the flow's shape.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- setNodes is stable
+  }, [parallelIds]);
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId]);
   const selectedEdges = useMemo(() => edges.filter((e) => e.source === selectedId), [edges, selectedId]);
@@ -898,12 +927,18 @@ export function WorkflowCanvasEditor({
                     <div className="flex items-center gap-2 text-12 text-secondary">
                       <Checkbox
                         checked={selectedNode.data.childIssue === true}
-                        onChange={(e) => patchSelected({ childIssue: e.target.checked })}
+                        onChange={(e) =>
+                          patchSelected({ childIssue: e.target.checked, childIssueAuto: false } as Partial<NodeData>)
+                        }
                       />
                       {t("agent_teams_canvas_create_child")}
                     </div>
                     {selectedNode.data.childIssue === true ? (
-                      <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_child_hint")}</p>
+                      <p className={FIELD_HINT_CLASS}>
+                        {selectedNode.data.childIssueAuto === true
+                          ? `${t("agent_teams_canvas_child_auto_hint")} ${t("agent_teams_canvas_child_hint")}`
+                          : t("agent_teams_canvas_child_hint")}
+                      </p>
                     ) : null}
                   </div>
                 ) : null}

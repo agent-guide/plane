@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Esperando tu confirmación",
   "agent_teams_activity_waiting_for_others": "Esperando confirmación",
   "agent_teams_canvas_create_child": "Crear un elemento de trabajo secundario para este paso",
+  "agent_teams_canvas_child_auto_hint": "Este paso se ejecuta junto a otros, así que crea su propio subelemento por defecto. Desactívelo si no lo necesita.",
   "agent_teams_canvas_child_hint": "Este paso obtiene su propio elemento de trabajo secundario, con su estado y responsable. Los ajustes de estado de abajo se aplican a ese elemento.",
   "agent_teams_card_managed": "Gestionado por el flujo",
   "agent_teams_managed_banner": "Gestionado por el flujo: paso «{step}» de «{root}». Su estado sigue ese paso.",

@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Aguardando você",
   "agent_teams_activity_waiting_for_others": "Aguardando confirmação",
   "agent_teams_canvas_create_child": "Criar um item de trabalho filho para esta etapa",
+  "agent_teams_canvas_child_auto_hint": "Esta etapa roda junto com outras, então cria seu próprio subitem por padrão. Desative se não precisar.",
   "agent_teams_canvas_child_hint": "Esta etapa recebe seu próprio item de trabalho filho, com status e responsável próprios. As configurações de status abaixo se aplicam a esse item.",
   "agent_teams_card_managed": "Gerenciado pelo fluxo",
   "agent_teams_managed_banner": "Gerenciado pelo fluxo: etapa “{step}” de “{root}”. O status acompanha essa etapa.",

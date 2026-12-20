@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "En attente de vous",
   "agent_teams_activity_waiting_for_others": "En attente de confirmation",
   "agent_teams_canvas_create_child": "Créer un élément de travail enfant pour cette étape",
+  "agent_teams_canvas_child_auto_hint": "Cette étape s'exécute en parallèle d'autres : elle crée donc par défaut son propre sous-élément. Désactivez-le si inutile.",
   "agent_teams_canvas_child_hint": "Cette étape reçoit son propre élément de travail enfant, avec son statut et son responsable. Les réglages de statut ci-dessous s'appliquent à cet élément.",
   "agent_teams_card_managed": "Géré par le flux",
   "agent_teams_managed_banner": "Géré par le flux : étape « {step} » de « {root} ». Son statut suit cette étape.",

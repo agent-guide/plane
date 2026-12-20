@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Menunggu konfirmasi Anda",
   "agent_teams_activity_waiting_for_others": "Menunggu konfirmasi",
   "agent_teams_canvas_create_child": "Buat item kerja anak untuk langkah ini",
+  "agent_teams_canvas_child_auto_hint": "Langkah ini berjalan bersama langkah lain, jadi secara bawaan membuat sub-item kerjanya sendiri. Matikan jika tidak perlu.",
   "agent_teams_canvas_child_hint": "Langkah ini mendapatkan item kerja anaknya sendiri dengan status dan penanggung jawab sendiri. Pengaturan status di bawah berlaku untuk item tersebut.",
   "agent_teams_card_managed": "Dikelola alur",
   "agent_teams_managed_banner": "Dikelola alur: langkah “{step}” dari “{root}”. Statusnya mengikuti langkah tersebut.",

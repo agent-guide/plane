@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Đang chờ bạn xác nhận",
   "agent_teams_activity_waiting_for_others": "Đang chờ xác nhận",
   "agent_teams_canvas_create_child": "Tạo hạng mục công việc con cho bước này",
+  "agent_teams_canvas_child_auto_hint": "Bước này chạy cùng các bước khác nên mặc định tạo hạng mục con riêng. Không cần thì có thể tắt.",
   "agent_teams_canvas_child_hint": "Bước này sẽ có hạng mục công việc con riêng với trạng thái và người phụ trách riêng. Cài đặt trạng thái bên dưới áp dụng cho hạng mục con đó.",
   "agent_teams_card_managed": "Do quy trình quản lý",
   "agent_teams_managed_banner": "Do quy trình quản lý: bước “{step}” của “{root}”. Trạng thái đi theo bước đó.",

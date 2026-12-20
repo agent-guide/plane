@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Чекає на вас",
   "agent_teams_activity_waiting_for_others": "Очікує підтвердження",
   "agent_teams_canvas_create_child": "Створити дочірній робочий елемент для цього кроку",
+  "agent_teams_canvas_child_auto_hint": "Цей крок виконується одночасно з іншими, тому для нього типово створюється дочірній елемент. За потреби вимкніть.",
   "agent_teams_canvas_child_hint": "Цей крок отримає власний дочірній робочий елемент зі своїм статусом і відповідальною особою. Налаштування статусу нижче стосуються його.",
   "agent_teams_card_managed": "Керується процесом",
   "agent_teams_managed_banner": "Керується процесом: крок «{step}» у «{root}». Статус слідує за цим кроком.",

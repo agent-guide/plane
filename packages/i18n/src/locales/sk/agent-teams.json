@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Čaká na vás",
   "agent_teams_activity_waiting_for_others": "Čaká na potvrdenie",
   "agent_teams_canvas_create_child": "Vytvoriť podriadenú pracovnú položku pre tento krok",
+  "agent_teams_canvas_child_auto_hint": "Tento krok beží súbežne s inými, preto mu v predvolenom nastavení vzniká vlastná podriadená položka. Ak ju nepotrebujete, vypnite.",
   "agent_teams_canvas_child_hint": "Tento krok získá vlastnú podriadenú pracovnú položku s vlastným stavom a vlastníkom. Nastavenia stavu nižšie sa vzťahujú na túto položku.",
   "agent_teams_card_managed": "Spravované workflow",
   "agent_teams_managed_banner": "Spravované workflow: krok „{step}“ v „{root}“. Stav sa riadi týmto krokom.",

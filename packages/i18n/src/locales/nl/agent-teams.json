@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Wacht op jou",
   "agent_teams_activity_waiting_for_others": "Wacht op bevestiging",
   "agent_teams_canvas_create_child": "Maak een onderliggend werkitem voor deze stap",
+  "agent_teams_canvas_child_auto_hint": "Deze stap loopt tegelijk met andere en krijgt daarom standaard een eigen onderdeel. Zet het uit als u het niet nodig hebt.",
   "agent_teams_canvas_child_hint": "Deze stap krijgt een eigen onderliggend werkitem met eigen status en eigenaar. De statusinstellingen hieronder gelden voor dat item.",
   "agent_teams_card_managed": "Beheerd door workflow",
   "agent_teams_managed_banner": "Beheerd door workflow: stap „{step}” van „{root}”. De status volgt die stap.",

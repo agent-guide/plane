@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "等你確認",
   "agent_teams_activity_waiting_for_others": "等待確認",
   "agent_teams_canvas_create_child": "為此步驟建立子工作項",
+  "agent_teams_canvas_child_auto_hint": "這個步驟和別的步驟同時運行，預設為它建立子工作項。不需要可以關掉。",
   "agent_teams_canvas_child_hint": "此步驟會產生一張獨立的子工作項，有自己的狀態和負責人。下面的狀態設定作用於這張子工作項，主工作項保持整體進度",
   "agent_teams_card_managed": "由流程管理",
   "agent_teams_managed_banner": "由流程管理：屬於「{root}」的「{step}」步驟，狀態隨該步驟變化",

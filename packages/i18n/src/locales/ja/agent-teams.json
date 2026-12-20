@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "あなたの確認待ち",
   "agent_teams_activity_waiting_for_others": "確認待ち",
   "agent_teams_canvas_create_child": "このステップに子作業項目を作成",
+  "agent_teams_canvas_child_auto_hint": "このステップは他のステップと同時に実行されるため、既定で子作業項目を作成します。不要ならオフにできます。",
   "agent_teams_canvas_child_hint": "このステップには専用の子作業項目が作成され、独自のステータスと担当者を持ちます。以下のステータス設定はその子作業項目に適用されます。",
   "agent_teams_card_managed": "フローが管理",
   "agent_teams_managed_banner": "フローが管理：「{root}」の「{step}」ステップです。ステータスはこのステップに従います。",

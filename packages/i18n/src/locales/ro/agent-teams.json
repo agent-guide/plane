@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Așteaptă confirmarea ta",
   "agent_teams_activity_waiting_for_others": "Așteaptă confirmare",
   "agent_teams_canvas_create_child": "Creează un element de lucru copil pentru acest pas",
+  "agent_teams_canvas_child_auto_hint": "Acest pas rulează în paralel cu altele, deci primește implicit propriul sub-element. Dezactivați dacă nu este necesar.",
   "agent_teams_canvas_child_hint": "Acest pas primește propriul element de lucru copil, cu propriul statut și responsabil. Setările de statut de mai jos se aplică acelui element.",
   "agent_teams_card_managed": "Gestionat de flux",
   "agent_teams_managed_banner": "Gestionat de flux: pasul „{step}” din „{root}”. Statulul urmează acel pas.",

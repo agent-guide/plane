@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Wartet auf Sie",
   "agent_teams_activity_waiting_for_others": "Wartet auf Bestätigung",
   "agent_teams_canvas_create_child": "Für diesen Schritt ein untergeordnetes Arbeitselement anlegen",
+  "agent_teams_canvas_child_auto_hint": "Dieser Schritt läuft parallel zu anderen und erhält daher standardmäßig ein eigenes Unterelement. Bei Bedarf abschalten.",
   "agent_teams_canvas_child_hint": "Dieser Schritt erhält ein eigenes untergeordnetes Arbeitselement mit eigenem Status und Verantwortlichen. Die Status-Einstellungen unten gelten für dieses Element.",
   "agent_teams_card_managed": "Vom Workflow verwaltet",
   "agent_teams_managed_banner": "Vom Workflow verwaltet: Schritt „{step}“ von „{root}“. Der Status folgt diesem Schritt.",

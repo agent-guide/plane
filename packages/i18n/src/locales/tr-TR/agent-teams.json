@@ -835,6 +835,7 @@
   "agent_teams_activity_waiting_for_you": "Onayın bekleniyor",
   "agent_teams_activity_waiting_for_others": "Onay bekleniyor",
   "agent_teams_canvas_create_child": "Bu adım için bir alt iş öğesi oluştur",
+  "agent_teams_canvas_child_auto_hint": "Bu adım diğerleriyle birlikte çalıştığı için varsayılan olarak kendi alt iş öğesini oluşturur. Gerekmiyorsa kapatın.",
   "agent_teams_canvas_child_hint": "Bu adım, kendi durumu ve sorumlusu olan ayrı bir alt iş öğesi alır. Aşağıdaki durum ayarları bu alt iş öğesi için geçerlidir.",
   "agent_teams_card_managed": "Akış tarafından yönetiliyor",
   "agent_teams_managed_banner": "Akış tarafından yönetiliyor: “{root}” içindeki “{step}” adımı. Durumu bu adımı izler.",
