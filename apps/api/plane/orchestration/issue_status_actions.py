@@ -93,6 +93,47 @@ def _action_allowed(action, user) -> bool:
     return _is_project_admin(user, action["projectId"])
 
 
+def _forward_handoffs(issue, execution, binding, user) -> list[dict]:
+    """Steps a running card may be moved on to (状态专项设计 §10 有活动执行).
+
+    Only a step an administrator opened as a manual entry, strictly downstream of
+    a step that is active now, qualifies. Taking it stops the current run and
+    restarts from that step, so nothing upstream is skipped by accident and an
+    approval, a join or a dependency can never be jumped over sideways.
+    """
+    from .agent_directory import resolve_agent_names
+    from .graph_utils import descendants
+    from .issue_state_sync import _target_state
+    definition = (execution.binding.workflow_version.definition or {})
+    nodes = {node.get("key"): node for node in (definition.get("nodes") or [])}
+    records = {record.node_key: record.status for record in execution.node_records.all()}
+    active_keys = [key for key, status in records.items() if status in ("running", "retrying", "waiting_human")]
+    if not active_keys:
+        return []
+    reachable: set[str] = set()
+    for key in active_keys:
+        reachable |= descendants(definition, key)
+    default_running = _target_state(str(issue.project_id), "running")
+    default_id = str(default_running.id) if default_running else None
+    names = resolve_agent_names([node.get("expertId") for node in nodes.values() if node.get("expertId")],
+                                str(issue.workspace_id))
+    actions = []
+    for key in sorted(reachable):
+        node = nodes.get(key)
+        if node is None or not node.get("action") or records.get(key) in ("success", "skipped"):
+            continue
+        # A step that still waits for a person, or failed, lies on the way: moving past it
+        # would jump over an approval or hide a failure, so the target is not offered.
+        from .graph_utils import ancestors
+        if any(records.get(ancestor) in ("waiting_human", "failed") for ancestor in ancestors(definition, key)):
+            continue
+        action = _start_action(node, default_id, names, False, binding)
+        action.update({"id": f"handoff:{key}", "kind": "handoff"})
+        if user is None or _action_allowed(action, user):
+            actions.append(action)
+    return actions
+
+
 def _start_action(node, default_id: str | None, agent_name, resumes: bool, binding) -> dict:
     config = node.get("action") or {}
     step_name = node.get("name") or node["key"]
@@ -138,7 +179,7 @@ def available_issue_actions(issue, user=None):
                 "id": f"approval:{approval.id}", "kind": "approval",
                 "approvalId": str(approval.id), "nodeKey": approval.node_ref,
                 "label": "Answer approval",
-            } for approval in approvals],
+            } for approval in approvals] + _forward_handoffs(issue, execution, binding, user),
         }
     entries = _startable_nodes(binding)
     from .agent_directory import resolve_agent_names
@@ -200,10 +241,15 @@ def execute_issue_action(*, issue, user, action_id, request_key, expected_versio
     action = next((item for item in available["actions"] if item["id"] == action_id), None)
     if action is None:
         raise TeamDomainError("workflow_node_invalid", "Workflow action is not currently available")
-    if action["kind"] != "start_execution":
+    if action["kind"] == "approval":
         raise TeamDomainError("workflow_node_invalid", "Answer the approval through its approval action")
     if not _action_allowed(action, user):
         raise TeamDomainError("workflow_action_forbidden", "You are not allowed to start this workflow step")
+    if action["kind"] == "handoff":
+        # 有活动执行（§10）：默认停止当前流程，再从目标步骤开始。同一次调用里完成，
+        # 中间不会出现既没有旧流程也没有新流程的空档。
+        from .execution import cancel_execution
+        cancel_execution(execution=_active_execution(issue), event_id=f"handoff:{request_key}")
     definition = available["binding"].workflow_version.definition or {}
     targets = {edge.get("target") for edge in definition.get("edges") or []}
     return start_execution(
