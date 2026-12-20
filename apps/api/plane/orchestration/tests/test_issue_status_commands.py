@@ -324,6 +324,101 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
         self.assertEqual(self.issue.state_id, self.custom.id)
 
 
+class SkippedStepWorkerTests(BoundWorkflowStateFixture, TestCase):
+    """回归发现：被跳过的步骤上，数字员工那一轮停下时不能被当成“执行失败”去重试。"""
+
+    def republish(self, draft):
+        """Publish a new version of the fixture workflow and rebind the project to it."""
+        from plane.orchestration import workflows
+        from plane.orchestration.models import WorkflowDefinition
+        workflow = WorkflowDefinition.objects.create(project=self.project, name="cmd", created_by=self.user)
+        workflows.update_draft(workflow=workflow, user_id=self.user.id, draft=draft)
+        workflows.save_draft_version(workflow=workflow, user_id=self.user.id)
+        version = workflows.finish_publish(
+            version=workflows.start_publish(workflow=workflow, user_id=self.user.id), engine_deploy_ref={})
+        self.binding.workflow_version = version
+        self.binding.save(update_fields=["workflow_version", "updated_at"])
+        return version
+
+    def _skipped(self):
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.binding.team.created_by_id)
+        on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="analyze_0", status=NodeRuntimeRecord.Status.RUNNING)
+        from plane.orchestration.node_skip import skip_ahead
+        return execution
+
+    def test_a_turn_that_stops_because_its_step_was_skipped_is_not_a_failure(self):
+        from unittest import mock
+        from plane.orchestration import worker
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self._skipped()
+        NodeRuntimeRecord.objects.filter(execution=execution, node_key="analyze_0").update(
+            status=NodeRuntimeRecord.Status.SUCCESS,
+            result={"skipped": True, "skipReason": "too slow", "skippedTo": "x"})
+        with mock.patch.object(worker, "_agent_invoke_inner", side_effect=AgentTurnError("node_skipped", "step was skipped")):
+            worker.handle_agent_invoke(execution_id=execution.id, node_key="analyze_0", attempt=1)
+        record = NodeRuntimeRecord.objects.get(execution=execution, node_key="analyze_0")
+        self.assertEqual(record.status, NodeRuntimeRecord.Status.SUCCESS, "not retried, not failed")
+        self.assertEqual(record.result["skipReason"], "too slow", "the skip record stays")
+
+    def test_any_error_on_an_already_skipped_step_leaves_the_record_alone(self):
+        from unittest import mock
+        from plane.orchestration import worker
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self._skipped()
+        NodeRuntimeRecord.objects.filter(execution=execution, node_key="analyze_0").update(
+            status=NodeRuntimeRecord.Status.SUCCESS, result={"skipped": True, "skipReason": "r"})
+        with mock.patch.object(worker, "_agent_invoke_inner", side_effect=AgentTurnError("gateway_unreachable", "x")):
+            # Swallowed on purpose: a skipped step is over, whatever its old turn ends with.
+            worker.handle_agent_invoke(execution_id=execution.id, node_key="analyze_0", attempt=1)
+        record = NodeRuntimeRecord.objects.get(execution=execution, node_key="analyze_0")
+        self.assertEqual(record.status, NodeRuntimeRecord.Status.SUCCESS)
+        self.assertTrue(record.result["skipped"])
+
+    def test_no_new_turn_starts_for_a_step_that_was_already_skipped(self):
+        from unittest import mock
+        from plane.orchestration import worker
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self._skipped()
+        NodeRuntimeRecord.objects.filter(execution=execution, node_key="analyze_0").update(
+            status=NodeRuntimeRecord.Status.SUCCESS, result={"skipped": True})
+        with mock.patch("plane.orchestration.worker.invoke_agent_node") as invoke:
+            worker._agent_invoke_inner(execution_id=execution.id, node_key="analyze_0", attempt=2, human_answer=None)
+        invoke.assert_not_called()
+
+    def test_sub_item_progress_stays_on_the_main_card_after_the_run_ends(self):
+        from plane.orchestration.issue_activity import child_progress_json
+        from plane.orchestration.node_lifecycle import finish_node
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        from plane.orchestration.child_issues import sync_child_issues
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.execution_status import refresh_execution_status
+        from plane.orchestration.execution import on_engine_terminal
+        draft = child_graph(custom=self.custom, waiting=self.waiting)
+        self.user = self.binding.team.created_by
+        self.republish(draft)
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.binding.team.created_by_id)
+        on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        NodeRuntimeRecord.objects.create(execution=execution, node_key="review_0", status=NodeRuntimeRecord.Status.RUNNING)
+        refresh_execution_status(execution, event_id="start")
+        sync_child_issues(execution, event_id="start")
+        during = child_progress_json(self.issue)
+        finish_node(execution=execution, node_key="review_0", attempt=1, result={})
+        on_engine_terminal(execution_id=execution.id, event_id="done", engine_status="success")
+        after = child_progress_json(self.issue)
+        self.assertEqual((during["child_total"], during["child_done"]), (1, 0))
+        self.assertEqual((after["child_total"], after["child_done"]), (1, 1), "the main card keeps showing its child cards")
+        self.issue.refresh_from_db()
+        annotated = type(self.issue).objects.filter(id=self.issue.id).annotate(
+            **{k: v for k, v in __import__("plane.orchestration.issue_activity", fromlist=["x"]).child_progress_annotations().items()}).first()
+        self.assertEqual((annotated.child_total, annotated.child_done), (1, 1))
+
+
 class MissingRoleRepairTests(BoundWorkflowStateFixture, TestCase):
     """#81：缺默认角色时的可见修复——把缺失的职责显式指定给一个状态。"""
 

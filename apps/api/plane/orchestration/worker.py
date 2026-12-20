@@ -1051,6 +1051,13 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
     except Exception as exc:
         import logging
         from .node_runtime import NodeRuntimeRecord
+        from .node_skip import node_was_skipped
+        if node_was_skipped(execution_id, node_key):
+            # 步骤已被人跳过：这一轮停下不是失败。不能改写成失败、更不能让引擎重试——
+            # 否则被跳过的步骤会被重跑，跳过记录也会被覆盖（2026-12-20 生产回归发现）。
+            logging.getLogger("plane.orchestration.worker").info(
+                "步骤已跳过，忽略这一轮的结束方式 execution=%s node=%s (%s)", execution_id, node_key, str(exc)[:120])
+            return
         logging.getLogger("plane.orchestration").warning(
             "agent invoke failed (engine retry ladder takes over): %s:%s err=%s",
             execution_id, node_key, str(exc)[:300])
@@ -1104,6 +1111,13 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     from .models import WorkItemExecution
     execution = WorkItemExecution.objects.select_related(
         "binding", "binding__workflow_version").get(id=execution_id)
+    from .node_skip import node_was_skipped
+    if node_was_skipped(execution_id, node_key):
+        # 已经被跳过的步骤不再发起任何一轮数字员工调用。
+        import logging as _logging
+        _logging.getLogger("plane.orchestration.worker").info(
+            "步骤已跳过，不再执行 execution=%s node=%s", execution_id, node_key)
+        return
     from .execution_context import frozen_definition
     definition = frozen_definition(execution)
     node = next((n for n in (definition.get("nodes") or []) if n.get("key") == node_key), None)

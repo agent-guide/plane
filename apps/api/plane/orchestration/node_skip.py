@@ -16,7 +16,15 @@ FINISHED = (NodeRuntimeRecord.Status.SUCCESS, NodeRuntimeRecord.Status.SKIPPED)
 
 
 def node_was_skipped(execution_id: str, node_key: str) -> bool:
-    record = NodeRuntimeRecord.objects.filter(execution_id=execution_id, node_key=node_key).first()
+    """Whether a step was skipped by a person. Never raises: it runs on the failure
+    path, where a lookup error must not hide the real failure."""
+    try:
+        record = NodeRuntimeRecord.objects.filter(execution_id=execution_id, node_key=node_key).first()
+    except Exception as exc:  # noqa: BLE001 —— 查不动就当没跳过，让原本的失败处理照常走
+        import logging
+        logging.getLogger("plane.orchestration.worker").warning(
+            "could not tell whether the step was skipped execution=%s node=%s: %s", execution_id, node_key, exc)
+        return False
     return record is not None and bool((record.result or {}).get("skipped"))
 
 

@@ -68,12 +68,14 @@ def execution_activity_annotations(user_id) -> dict:
 def child_progress_annotations() -> dict:
     """For a main card: how many child cards its run creates and where they are.
 
-    Counted over the links of the run that is still live, by the status of each
-    child's own step, so the numbers always match the children on the board.
+    Counted over the links of the card's latest run, by the status of each child's
+    own step, so the numbers always match the children on the board. The latest run
+    is used whether or not it has ended: once a run finishes, the main card still
+    shows "4 of 4" and the way in to its child cards.
     """
-    live_runs = WorkItemExecution.objects.filter(issue_id=OuterRef(OuterRef("id"))).exclude(
-        business_status__in=list(TERMINAL_STATUSES)).values("id")
-    live_links = ExecutionIssueLink.objects.filter(execution_id__in=live_runs)
+    latest_run = WorkItemExecution.objects.filter(issue_id=OuterRef(OuterRef("id"))).order_by(
+        "-created_at").values("id")[:1]
+    live_links = ExecutionIssueLink.objects.filter(execution_id__in=latest_run)
 
     def step_count(statuses: list[str]):
         return Coalesce(Subquery(
@@ -97,8 +99,9 @@ def child_progress_json(issue) -> dict:
     """Child progress for a single card that was not loaded with the list annotations."""
     from .child_issues import SETTLED_NODE_STATUSES
     from .models import ExecutionIssueLink
-    links = ExecutionIssueLink.objects.select_related("execution").filter(
-        execution__issue_id=issue.id).exclude(execution__business_status__in=list(TERMINAL_STATUSES))
+    latest = WorkItemExecution.objects.filter(issue_id=issue.id).order_by("-created_at").first()
+    links = ExecutionIssueLink.objects.select_related("execution", "execution__issue").filter(
+        execution_id=latest.id) if latest else []
     total = done = waiting = failed = 0
     for link in links:
         total += 1
