@@ -292,7 +292,7 @@ export const StateLifecycleModal = observer(function StateLifecycleModal(props: 
   const footer = (primary?: ReactNode, secondary?: ReactNode) => (
     <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
       {secondary}
-      <PropelButton stretch="auto" variant="secondary" size="lg" onClick={onClose} label={t("common.close")} />
+      <PropelButton stretch="auto" variant="secondary" size="lg" onClick={onClose} label={t("close")} />
       {primary}
     </div>
   );
