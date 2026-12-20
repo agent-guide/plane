@@ -3,54 +3,48 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  *
  * 只看某张主卡的子工作项（issue-workflow-status-design §9）：主卡上的「查看子项」带
- * `?parent=<主卡>` 进入工作项页。这里把它落成取数参数并触发重取，同时在工具行下方显示
- * 一条可关闭的提示；关闭即恢复显示全部工作项。筛选只在当前页面有效，不写入用户的筛选配置。
+ * `?parent=<主卡>` 进入工作项页。过滤始终以网址为依据（见 parent-filter.ts），这里只做
+ * 两件事：告诉用户现在看的是哪张主卡的子项，并提供「显示全部工作项」把网址里的参数去掉。
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { observer } from "mobx-react";
 import { useParams, useSearchParams } from "next/navigation";
 // i18n
 import { useTranslation } from "@plane/i18n";
 // hooks
+import { useAppRouter } from "@/hooks/use-app-router";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { EIssuesStoreType } from "@plane/types";
-import { parentFilterStore } from "@/store/issue/parent-filter.store";
+import { PARENT_FILTER_PARAM } from "@/store/issue/parent-filter";
 
 export const IssueParentFilterBar = observer(function IssueParentFilterBar() {
   const { t } = useTranslation();
+  const router = useAppRouter();
   const searchParams = useSearchParams();
   const { workspaceSlug: slugParam, projectId } = useParams();
   const workspaceSlug = slugParam?.toString();
+  const parentId = searchParams.get(PARENT_FILTER_PARAM);
   const {
     issue: { getIssueById },
     fetchIssue,
   } = useIssueDetail();
   const { issues } = useIssues(EIssuesStoreType.PROJECT);
-  const parentId = parentFilterStore.parentId;
-  const urlParent = searchParams.get("parent");
+  // The page's own first read already uses the URL. Only a later change (showing everything
+  // again) needs a second read, this time without the parent.
+  const mounted = useRef(false);
 
-  const reload = () => {
-    if (!workspaceSlug || !projectId || !issues?.fetchIssues) return;
-    issues.fetchIssues(workspaceSlug, projectId.toString(), "init-loader", { canGroup: true, perPageCount: 30 });
-  };
-
-  // 进入：记住主卡、重取列表并读取主卡标题；同时清参，避免刷新或返回时重复叠加。
   useEffect(() => {
-    if (!urlParent || parentId === urlParent) return;
-    parentFilterStore.setParentFilter(urlParent);
-    reload();
-    if (workspaceSlug && projectId) void fetchIssue(workspaceSlug, projectId.toString(), urlParent);
-    const next = new URLSearchParams(searchParams.toString());
-    next.delete("parent");
-    window.history.replaceState(null, "", `?${next.toString()}`);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 参数出现即应用一次
-  }, [urlParent]);
-
-  // 离开工作项页即失效，筛选不会带到别的项目或别的页面。
-  useEffect(() => () => parentFilterStore.setParentFilter(null), []);
+    if (!workspaceSlug || !projectId) return;
+    if (parentId) void fetchIssue(workspaceSlug, projectId.toString(), parentId);
+    if (mounted.current) issues?.fetchIssues(workspaceSlug, projectId.toString(), "init-loader", { canGroup: true, perPageCount: 30 });
+    mounted.current = true;
+    // Runs when the parent on the URL changes: entering the filtered view and leaving it.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- deliberately keyed to the URL only
+  }, [parentId, workspaceSlug, projectId]);
 
   if (!parentId) return null;
+
   return (
     <div
       className="flex items-center justify-between gap-3 border-b border-subtle bg-layer-2 px-4 py-1.5 text-body-sm-regular text-secondary"
@@ -61,8 +55,10 @@ export const IssueParentFilterBar = observer(function IssueParentFilterBar() {
         type="button"
         className="text-custom-primary-100 shrink-0 font-medium hover:underline"
         onClick={() => {
-          parentFilterStore.setParentFilter(null);
-          reload();
+          const next = new URLSearchParams(searchParams.toString());
+          next.delete(PARENT_FILTER_PARAM);
+          const query = next.toString();
+          router.replace(`/${workspaceSlug}/projects/${projectId}/issues/${query ? `?${query}` : ""}`);
         }}
       >
         {t("agent_teams_parent_filter_clear")}
