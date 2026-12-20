@@ -967,6 +967,10 @@ class IssueDetailSerializer(IssueSerializer):
     execution_running_steps = serializers.SerializerMethodField()
     execution_managed = serializers.SerializerMethodField()
     execution_managed_active = serializers.SerializerMethodField()
+    child_total = serializers.SerializerMethodField()
+    child_done = serializers.SerializerMethodField()
+    child_waiting = serializers.SerializerMethodField()
+    child_failed = serializers.SerializerMethodField()
 
     class Meta(IssueSerializer.Meta):
         fields = IssueSerializer.Meta.fields + [
@@ -979,6 +983,10 @@ class IssueDetailSerializer(IssueSerializer):
             "execution_running_steps",
             "execution_managed",
             "execution_managed_active",
+            "child_total",
+            "child_done",
+            "child_waiting",
+            "child_failed",
         ]
         read_only_fields = fields
 
@@ -1005,8 +1013,36 @@ class IssueDetailSerializer(IssueSerializer):
         return execution_managed_json(obj)
 
     def get_execution_managed_active(self, obj) -> bool:
-        """Cheap list marker: is this card still owned by a workflow step."""
-        return bool(getattr(obj, "execution_managed_active", None))
+        """Is this card still owned by a workflow step."""
+        annotated = getattr(obj, "execution_managed_active", None)
+        if annotated is not None:
+            return bool(annotated)
+        from plane.orchestration.child_issues import managed_link
+        return managed_link(obj) is not None
+
+    def get_child_total(self, obj) -> int:
+        if getattr(obj, "child_total", None) is None:
+            from plane.orchestration.issue_activity import child_progress_json
+            return int(child_progress_json(obj)["child_total"])
+        return int(getattr(obj, "child_total") or 0)
+
+    def get_child_done(self, obj) -> int:
+        if getattr(obj, "child_done", None) is None:
+            from plane.orchestration.issue_activity import child_progress_json
+            return int(child_progress_json(obj)["child_done"])
+        return int(getattr(obj, "child_done") or 0)
+
+    def get_child_waiting(self, obj) -> int:
+        if getattr(obj, "child_waiting", None) is None:
+            from plane.orchestration.issue_activity import child_progress_json
+            return int(child_progress_json(obj)["child_waiting"])
+        return int(getattr(obj, "child_waiting") or 0)
+
+    def get_child_failed(self, obj) -> int:
+        if getattr(obj, "child_failed", None) is None:
+            from plane.orchestration.issue_activity import child_progress_json
+            return int(child_progress_json(obj)["child_failed"])
+        return int(getattr(obj, "child_failed") or 0)
 
     def get_execution_running_steps(self, obj) -> int:
         return self._execution_activity(obj)["execution_running_steps"]

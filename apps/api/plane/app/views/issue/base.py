@@ -1017,6 +1017,7 @@ class IssueDetailEndpoint(BaseAPIView):
     filterset_class = IssueFilterSet
 
     def apply_annotations(self, issues):
+        issues = issues.annotate(**execution_activity_annotations(self.request.user.id))
         return (
             issues.annotate(
                 cycle_id=Subquery(

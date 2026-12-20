@@ -27,11 +27,15 @@ def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], recor
     mapped_failed = []
     business_active = False
     internal_active = False
+    child_active = False
     for record in records:
         status = record.get("status")
         node = by_key.get(record.get("node_key")) or {}
         if node.get("childIssue"):
-            # 执行绑定子卡节点只写自己的子卡，主卡保持整体执行状态（§8.2）。
+            # 执行绑定子卡节点只写自己的子卡，不替主卡选状态；但只要它还在跑，
+            # 主卡就按整体执行状态显示（执行中 / 等待确认），而不是停在原处（§8.2）。
+            if status in ACTIVE_NODE_STATES:
+                child_active = True
             continue
         if status in ACTIVE_NODE_STATES or status == "failed":
             if status == "failed":
@@ -66,8 +70,10 @@ def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], recor
         target = node.get("failureIssueStateId") or node.get("issueStateId")
         if target:
             return ("mapped", str(target))
-    if internal_active:
+    if internal_active and not child_active:
         return ("hold", None)
+    if child_active:
+        return ("default", None)
     # Initial queued/running states have no node facts yet; an execution with no
     # activity is still projected by its control state. Terminal was handled above.
     if not records:
@@ -118,8 +124,9 @@ CHILD_NODE_STATE_ROLES = {
 
 def resolve_child_state(*, node: dict, node_status: str, execution_status: str, project_id: str) -> State | None:
     """子卡的目标状态：节点上配置的状态优先，没配置时用节点状态对应的默认状态。"""
-    mapped = _mapped_target(node, node_status) if node_status in (
-        "running", "retrying", "waiting_human", "failed") else None
+    # 失败只有显式配置的失败状态才算映射；不能把子卡留在「处理中」冒充还在进行。
+    mapped = (node.get("failureIssueStateId") if node_status == "failed" else _mapped_target(node, node_status)
+              ) if node_status in ("running", "retrying", "waiting_human", "failed") else None
     if mapped:
         state = State.objects.filter(id=mapped, project_id=project_id, archived_at__isnull=True).first()
         if state is not None:

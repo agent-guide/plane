@@ -9,10 +9,11 @@ facts, never a second source of truth.
 """
 
 from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, When
+
 from django.db.models.functions import Coalesce
 
 from .child_issues import SETTLED_NODE_STATUSES
-from .models import BusinessApproval, NodeRuntimeRecord, WorkItemExecution
+from .models import BusinessApproval, ExecutionIssueLink, NodeRuntimeRecord, WorkItemExecution
 from .state_machine import TERMINAL_STATUSES
 
 RUNNING_NODE_STATUSES = ["running", "retrying"]
@@ -60,7 +61,57 @@ def execution_activity_annotations(user_id) -> dict:
         ) | Exists(child_pending.filter(Q(candidates__user_id=user_id) | Q(candidates__isnull=True))),
         "execution_running_steps": Coalesce(Subquery(running_steps, output_field=IntegerField()), 0)
         + Case(When(Exists(running), then=1), default=0),
+        **child_progress_annotations(),
     }
+
+
+def child_progress_annotations() -> dict:
+    """For a main card: how many child cards its run creates and where they are.
+
+    Counted over the links of the run that is still live, by the status of each
+    child's own step, so the numbers always match the children on the board.
+    """
+    live_runs = WorkItemExecution.objects.filter(issue_id=OuterRef(OuterRef("id"))).exclude(
+        business_status__in=list(TERMINAL_STATUSES)).values("id")
+    live_links = ExecutionIssueLink.objects.filter(execution_id__in=live_runs)
+
+    def step_count(statuses: list[str]):
+        return Coalesce(Subquery(
+            live_links.filter(Exists(NodeRuntimeRecord.objects.filter(
+                execution_id=OuterRef("execution_id"), node_key=OuterRef("node_key"),
+                status__in=statuses,
+            ))).order_by().values("execution_id").annotate(total=Count("id")).values("total")[:1],
+                output_field=IntegerField()), 0)
+
+    return {
+        "child_total": Coalesce(Subquery(
+            live_links.order_by().values("execution_id").annotate(total=Count("id")).values("total")[:1],
+            output_field=IntegerField()), 0),
+        "child_done": step_count(["success", "skipped"]),
+        "child_waiting": step_count(["waiting_human"]),
+        "child_failed": step_count(["failed"]),
+    }
+
+
+def child_progress_json(issue) -> dict:
+    """Child progress for a single card that was not loaded with the list annotations."""
+    from .child_issues import SETTLED_NODE_STATUSES
+    from .models import ExecutionIssueLink
+    links = ExecutionIssueLink.objects.select_related("execution").filter(
+        execution__issue_id=issue.id).exclude(execution__business_status__in=list(TERMINAL_STATUSES))
+    total = done = waiting = failed = 0
+    for link in links:
+        total += 1
+        record = link.execution.node_records.filter(node_key=link.node_key).first()
+        if record is None:
+            continue
+        if record.status in SETTLED_NODE_STATUSES:
+            done += 1
+        elif record.status == "waiting_human":
+            waiting += 1
+        elif record.status == "failed":
+            failed += 1
+    return {"child_total": total, "child_done": done, "child_waiting": waiting, "child_failed": failed}
 
 
 def execution_managed_json(issue) -> dict | None:

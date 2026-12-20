@@ -172,6 +172,15 @@ class ChildIssueTests(TestCase):
         link.issue.refresh_from_db()
         self.assertEqual(link.issue.state_id, released.id, "a closed step leaves an ordinary, editable card")
 
+    def test_a_failed_step_puts_its_child_card_in_the_failed_status(self):
+        """步骤失败时子卡要显示失败，不能留在「处理中」冒充还在进行。"""
+        from plane.orchestration.node_lifecycle import fail_node
+        execution = self.start()
+        fail_node(execution=execution, node_key="review_0", attempt=1, result={"error": "x"}, event_id="fail")
+        link = self.child(execution)
+        failed = State.objects.get(project=self.project, external_id="failed")
+        self.assertEqual(link.issue.state_id, failed.id)
+
     def test_cancelling_the_run_cancels_open_child_cards(self):
         from plane.orchestration.execution import cancel_execution
         from plane.orchestration.models import WorkItemExecution
@@ -194,6 +203,20 @@ class ChildIssueTests(TestCase):
         self.assertEqual(self.child(second).issue_id, original)
         self.assertEqual(ExecutionIssueLink.objects.count(), 1)
         self.assertEqual(self.child(second).issue.state_id, self.custom.id)
+
+    def test_main_card_follows_the_overall_run_while_child_steps_are_active(self):
+        """§8.2：只有子卡节点在跑时，主卡按整体执行状态显示——执行中 / 等待确认，而不是停在原处。"""
+        from plane.orchestration.issue_state_sync import resolve_issue_state
+        self.start()
+        from plane.orchestration.models import WorkItemExecution
+        execution = WorkItemExecution.objects.get(issue_id=self.issue.id)
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, self.running.id)
+        self.handoff(execution)
+        execution = WorkItemExecution.objects.get(id=execution.id)
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id,
+                         State.objects.get(project=self.project, external_id="waiting_human").id)
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.state_id, State.objects.get(project=self.project, external_id="waiting_human").id)
 
     def test_child_cards_are_marked_active_in_lists_and_offer_no_start(self):
         execution = self.start()

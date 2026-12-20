@@ -196,6 +196,20 @@ def _approval_visible_q(user):
     return Q(candidates__user=user) | Q(candidates__isnull=True)
 
 
+def _pending_approval_json(a: BusinessApproval, user) -> dict:
+    """One pending approval for the card it belongs to: everything needed to answer in place."""
+    has_candidates = a.candidates.exists()
+    can_answer = (a.candidates.filter(user=user).exists() if has_candidates
+                  else ApprovalsEndpoint._user_in_execution_team(user.id, a))
+    issue = a.execution.issue
+    return {
+        **_approval_json(a), "canAnswer": bool(can_answer),
+        "taskTitle": issue.name, "issueId": str(issue.id),
+        "projectId": str(issue.project_id), "teamId": str(a.execution.binding.team_id),
+        "teamName": a.execution.binding.team.name,
+    }
+
+
 def _approval_json(a: BusinessApproval):
     """审批列表/详情一体（旧收件箱列表+详情两次取数，新域一次给全）。"""
     e = a.execution
@@ -1947,10 +1961,18 @@ class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
         if issue is None:
             return Response({"error": "not found"}, status=404)
         result = available_issue_actions(issue)
-        return Response({
+        payload = {
             "actions": result["actions"],
             "executionId": str(result["execution"].id) if result["execution"] else None,
-        })
+        }
+        from .child_issues import managed_link
+        link = managed_link(issue)
+        if link is not None:
+            # 流程托管的子卡：本步骤的待确认直接给全，子卡页面就地答复（§8.2）。
+            approval = link.execution.approvals.filter(
+                result="pending", node_ref=link.node_key).order_by("created_at").first()
+            payload["pendingApproval"] = _pending_approval_json(approval, request.user) if approval else None
+        return Response(payload)
 
     def post(self, request, slug, project_id, issue_id):
         from plane.db.models import Issue

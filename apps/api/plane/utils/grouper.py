@@ -134,6 +134,7 @@ def issue_on_results(
         name for name in (
             "execution_active", "execution_waiting", "execution_waiting_for_user",
             "execution_running_steps", "execution_managed_active",
+            "child_total", "child_done", "child_waiting", "child_failed",
         ) if name in issues.query.annotations
     ]
     required_fields.extend(activity_fields)
