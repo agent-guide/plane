@@ -266,7 +266,9 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
           <div className="text-sm text-red-500 grid h-full place-items-center">{loadError}</div>
         ) : workflow ? (
           <WorkflowCanvasEditor
-            states={projectStates.map((state) => ({ id: state.id, name: state.name }))}
+            states={projectStates
+              .filter((state) => !state.is_archived)
+              .map((state) => ({ id: state.id, name: state.name }))}
             onPreviewDispatch={(nodeId, sample) =>
               orchestrationService.previewWorkflowDispatch(workspaceSlug, projectId, workflowId, { nodeId, sample })
             }

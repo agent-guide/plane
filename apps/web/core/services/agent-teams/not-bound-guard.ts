@@ -14,16 +14,22 @@ export function isProjectNotBoundError(error: unknown): boolean {
   return err?.response?.data?.code === "PROJECT_NOT_BOUND" || String(err?.message ?? "").includes("PROJECT_NOT_BOUND");
 }
 
-/** 状态锁（#11）：执行期间的卡改状态被 409 拒（issueService.patchIssue 抛
- * 的已是 response.data 形态，兼容 axios 原始形态）。 */
-export function isExecutionStateLockedError(error: unknown): boolean {
+/** 注册表码是唯一判据（不解析消息文本）。issueService.patchIssue 抛的已是
+ * response.data 形态，这里同时兼容 axios 原始形态。 */
+function hasErrorCode(error: unknown, code: string): boolean {
   const err = error as { response?: { data?: { code?: string } }; code?: string };
-  // 错误面契约：注册表码统一 lowercase（execution_state_locked）；
-  // 旧 SCREAMING 比对已随一次性切换移除——code 是唯一判据，不解析消息文本
-  return (
-    err?.response?.data?.code === "execution_state_locked" ||
-    err?.code === "execution_state_locked"
-  );
+  return err?.response?.data?.code === code || err?.code === code;
+}
+
+/** 状态锁（#11）：执行期间的卡改状态被 409 拒。 */
+export function isExecutionStateLockedError(error: unknown): boolean {
+  return hasErrorCode(error, "execution_state_locked");
+}
+
+/** 流程入口（状态专项设计 §10）：普通改状态落到「会启动流程步骤」的状态被 409 拒。
+ * 没有接入交接确认的入口（列表内联、命令面板等）靠它把拒绝解释清楚。 */
+export function isHandoffConfirmationRequiredError(error: unknown): boolean {
+  return hasErrorCode(error, "handoff_confirmation_required");
 }
 
 /** 状态锁提示（看板拖拽回弹/列表改状态被拒时的统一解释）。 */
@@ -32,6 +38,14 @@ export function notifyExecutionStateLocked(): void {
     type: TOAST_TYPE.INFO,
     title: translate("agent_teams_state_locked_title"),
     message: translate("agent_teams_state_locked_message"),
+  });
+}
+
+export function notifyHandoffConfirmationRequired(): void {
+  setToast({
+    type: TOAST_TYPE.INFO,
+    title: translate("agent_teams_handoff_title"),
+    message: translate("agent_teams_error_handoff_confirmation_required"),
   });
 }
 

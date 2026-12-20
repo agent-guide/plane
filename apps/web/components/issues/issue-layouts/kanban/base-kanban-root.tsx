@@ -13,9 +13,13 @@ import { useParams } from "next/navigation";
 import { EIssueFilterType, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import type { EIssuesStoreType } from "@plane/types";
 import { EIssueServiceType, EIssueLayoutTypes } from "@plane/types";
+import { WorkItemHandoffModal } from "@/core/components/agent-teams/work-item-handoff-modal";
+import { useWorkItemHandoff } from "@/core/components/agent-teams/use-work-item-handoff";
+import type { GroupDropLocation } from "../utils";
 //hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
+import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useGroupIssuesDragNDrop } from "@/hooks/use-group-dragndrop";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
@@ -70,6 +74,7 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
   const { issueMap, issuesFilter, issues } = useIssues(storeType);
   const {
     issue: { getIssueById },
+    fetchIssue,
   } = useIssueDetail(isEpic ? EIssueServiceType.EPICS : EIssueServiceType.ISSUES);
   const {
     fetchIssues,
@@ -123,7 +128,49 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
     EUserPermissionsLevel.PROJECT
   );
 
-  const handleOnDrop = useGroupIssuesDragNDrop(storeType, orderBy, group_by, sub_group_by);
+  const { getProjectStates } = useProjectState();
+  // 交接启动后状态由流程写回：卡片要按新状态换列，否则会带着新状态名留在原来的列里。
+  const reflectHandoffState = useCallback(
+    (issueId: string, _stateId: string, previousStateId?: string) => issues?.syncIssueState(issueId, previousStateId),
+    [issues]
+  );
+
+  const {
+    handoff,
+    submitting: handoffSubmitting,
+    resolveStateMove,
+    confirmHandoff,
+    closeHandoff,
+  } = useWorkItemHandoff({
+    workspaceSlug: workspaceSlug?.toString(),
+    getIssueById,
+    refreshIssue: fetchIssue,
+    reflectStateChange: reflectHandoffState,
+  });
+
+  const handleNativeDrop = useGroupIssuesDragNDrop(storeType, orderBy, group_by, sub_group_by);
+  const handleOnDrop = useCallback(
+    async (source: GroupDropLocation, destination: GroupDropLocation) => {
+      // 只拦截「纯换列」：泳道里同时换行换列时一次拖动带两处修改，交给原生更新，
+      // 避免启动流程却把行变更（如负责人）悄悄丢掉。
+      const sourceId = source.id;
+      const pureStateMove =
+        group_by === "state" &&
+        !!sourceId &&
+        source.groupId !== destination.groupId &&
+        (!destination.subGroupId || destination.subGroupId === source.subGroupId);
+      if (pureStateMove) {
+        const issue = getIssueById(sourceId);
+        if (issue?.project_id) {
+          const stateName = getProjectStates(issue.project_id)?.find((state) => state.id === destination.groupId)?.name;
+          const result = await resolveStateMove(issue, destination.groupId, stateName);
+          if (result.kind !== "native") return;
+        }
+      }
+      return handleNativeDrop(source, destination);
+    },
+    [getIssueById, getProjectStates, group_by, handleNativeDrop, resolveStateMove]
+  );
 
   const handleRequestDelete = useCallback((workItemId: string | undefined) => {
     setDraggedIssueId(workItemId);
@@ -215,6 +262,12 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
         handleClose={() => setDeleteIssueModal(false)}
         onSubmit={handleDeleteIssue}
         isEpic={isEpic}
+      />
+      <WorkItemHandoffModal
+        handoff={handoff}
+        submitting={handoffSubmitting}
+        onClose={closeHandoff}
+        onConfirm={() => void confirmHandoff()}
       />
       <KanbanDeleteDropZone onRequestDelete={handleRequestDelete} />
       <IssueLayoutHOC layout={EIssueLayoutTypes.KANBAN}>

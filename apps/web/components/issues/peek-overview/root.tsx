@@ -19,6 +19,9 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
+import { useProjectState } from "@/hooks/store/use-project-state";
+import { WorkItemHandoffModal } from "@/core/components/agent-teams/work-item-handoff-modal";
+import { useWorkItemHandoff } from "@/core/components/agent-teams/use-work-item-handoff";
 import { useWorkItemProperties } from "@/hooks/use-issue-properties";
 // local imports
 import type { TIssueOperations } from "../issue-detail";
@@ -43,9 +46,10 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
   const {
     peekIssue,
     setPeekIssue,
-    issue: { fetchIssue },
+    issue: { fetchIssue, getIssueById },
     fetchActivities,
   } = useIssueDetail();
+  const { getStateById } = useProjectState();
   const issueStoreType = useIssueStoreType();
   const storeType = issueStoreFromProps ?? issueStoreType;
   const { issues } = useIssues(storeType);
@@ -58,6 +62,26 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
   );
   // state
   const [error, setError] = useState(false);
+
+  // 列表、表格、时间线等布局的卡片预览同样能改状态：进入流程入口先确认交接，
+  // 与看板拖动、详情页一致，不能在这里退化成「先动再弹回」。
+  const {
+    handoff,
+    submitting: handoffSubmitting,
+    resolveStateMove,
+    confirmHandoff,
+    closeHandoff,
+  } = useWorkItemHandoff({
+    workspaceSlug: peekIssue?.workspaceSlug?.toString(),
+    getIssueById,
+    refreshIssue: fetchIssue,
+    reflectStateChange: (issueId, _stateId, previousStateId) =>
+      // 草稿箱的列表结构不同、不参与流程，只有沿用通用列表的布局才需要换组。
+      (issues as unknown as { syncIssueState?: (id: string, previous?: string) => void }).syncIssueState?.(
+        issueId,
+        previousStateId
+      ),
+  });
 
   const removeRoutePeekId = useCallback(() => {
     setPeekIssue(undefined);
@@ -77,6 +101,13 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
       },
       update: async (workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>) => {
         if (issues?.updateIssue) {
+          if (data.state_id) {
+            const issue = getIssueById(issueId);
+            if (issue) {
+              const result = await resolveStateMove(issue, data.state_id, getStateById(data.state_id)?.name);
+              if (result.kind !== "native") return;
+            }
+          }
           await issues
             .updateIssue(workspaceSlug, projectId, issueId, data)
             .then(async () => {
@@ -212,7 +243,18 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fetchIssue, is_draft, issues, fetchActivities, pathname, removeRoutePeekId, restoreIssue]
+    [
+      fetchIssue,
+      getIssueById,
+      getStateById,
+      is_draft,
+      issues,
+      fetchActivities,
+      pathname,
+      removeRoutePeekId,
+      resolveStateMove,
+      restoreIssue,
+    ]
   );
 
   const { isLoading } = useSWR(
@@ -236,17 +278,25 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
   );
 
   return (
-    <IssueView
-      workspaceSlug={peekIssue.workspaceSlug}
-      projectId={peekIssue.projectId}
-      issueId={peekIssue.issueId}
-      isLoading={isLoading}
-      isError={error}
-      is_archived={!!peekIssue.isArchived}
-      disabled={!isEditable}
-      embedIssue={embedIssue}
-      embedRemoveCurrentNotification={embedRemoveCurrentNotification}
-      issueOperations={issueOperations}
-    />
+    <>
+      <WorkItemHandoffModal
+        handoff={handoff}
+        submitting={handoffSubmitting}
+        onClose={closeHandoff}
+        onConfirm={() => void confirmHandoff()}
+      />
+      <IssueView
+        workspaceSlug={peekIssue.workspaceSlug}
+        projectId={peekIssue.projectId}
+        issueId={peekIssue.issueId}
+        isLoading={isLoading}
+        isError={error}
+        is_archived={!!peekIssue.isArchived}
+        disabled={!isEditable}
+        embedIssue={embedIssue}
+        embedRemoveCurrentNotification={embedRemoveCurrentNotification}
+        issueOperations={issueOperations}
+      />
+    </>
   );
 });

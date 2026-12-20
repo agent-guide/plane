@@ -26,6 +26,7 @@ import type {
 import { MultipleSelectGroup } from "@/components/core/multiple-select";
 // hooks
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
+import { useIssues } from "@/hooks/store/use-issues";
 // plane web components
 import { IssueBulkOperationsRoot } from "@/components/issues/bulk-operations";
 // plane web hooks
@@ -82,6 +83,7 @@ export const List = observer(function List(props: IList) {
   } = props;
 
   const storeType = useIssueStoreType();
+  const { issues } = useIssues(storeType);
   // plane web hooks
   const isBulkOperationsEnabled = useBulkOperationStatus();
 
@@ -92,6 +94,7 @@ export const List = observer(function List(props: IList) {
     includeNone: true,
     isWorkspaceLevel: isWorkspaceLevel(storeType),
     isEpic: isEpic,
+    hasWorkItems: (stateId) => issues.getGroupIssueTotal(stateId) > 0,
   });
 
   // Enable Auto Scroll for Main Kanban

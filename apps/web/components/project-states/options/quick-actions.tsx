@@ -1,7 +1,6 @@
 /**
- * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * Copyright © 2023-present Plane Software, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
- * See the LICENSE file for details.
  */
 
 import { useState } from "react";
@@ -9,36 +8,49 @@ import { observer } from "mobx-react";
 import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@makeplane/propel/components/menu";
-import { DefaultTabOutline, DeleteOutline, EditOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
+import {
+  ArchiveOutline,
+  DefaultTabOutline,
+  DeleteOutline,
+  EditOutline,
+  MoreHorizontalOutline,
+  TransferWorkItemOutline,
+} from "@makeplane/propel/icons";
 // plane imports
-import { ConfirmDialog } from "@plane/blocks/dialog";
-import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { IState, TStateOperationsCallbacks } from "@plane/types";
+import type { TStateLifecycleMode } from "@/components/project-states/state-lifecycle-modal";
 
 type TStateQuickActions = {
   totalStates: number;
   state: IState;
   onEdit: () => void;
-  stateOperationsCallbacks: Pick<TStateOperationsCallbacks, "markStateAsDefault" | "deleteState">;
+  stateOperationsCallbacks: Pick<TStateOperationsCallbacks, "markStateAsDefault">;
+  /** Archive and delete go through the lifecycle dialog: it reads what still depends on the State first. */
+  onLifecycle: (mode: TStateLifecycleMode) => void;
 };
 
-/** The state row's "…" menu: edit, mark as default, and delete behind a confirmation. */
+const ROLE_LABEL_KEY: Record<string, string> = {
+  queued: "agent_teams_state_role_queued",
+  running: "agent_teams_state_role_running",
+  waiting_human: "agent_teams_state_role_waiting_human",
+  blocked: "agent_teams_state_role_blocked",
+  completed: "agent_teams_state_role_completed",
+  failed: "agent_teams_state_role_failed",
+  cancelled: "agent_teams_state_role_cancelled",
+};
+
+/** The state row's "…" menu: edit, mark as default, hand over the execution status, archive and delete. */
 export const StateQuickActions = observer(function StateQuickActions(props: TStateQuickActions) {
-  const { totalStates, state, onEdit, stateOperationsCallbacks } = props;
+  const { state, onEdit, stateOperationsCallbacks, onLifecycle } = props;
   // plane hooks
   const { t } = useTranslation();
   // states
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [isMarkingAsDefault, setIsMarkingAsDefault] = useState(false);
   // derived values
-  const isDeleteDisabled = !!state.default || totalStates === 1;
-  const deleteDisabledReason = state.default
-    ? "Cannot delete the default state."
-    : totalStates === 1
-      ? "Cannot have an empty group."
-      : undefined;
+  const isDeleteDisabled = !!state.default;
+  const deleteDisabledReason = state.default ? t("agent_teams_state_blocked_default") : undefined;
+  const isArchiveDisabled = !!state.default;
 
   const handleMarkAsDefault = async () => {
     if (state.default || isMarkingAsDefault) return;
@@ -52,74 +64,58 @@ export const StateQuickActions = observer(function StateQuickActions(props: TSta
     }
   };
 
-  const handleDeleteState = async () => {
-    if (isDeleteDisabled) return;
-    setIsDeleting(true);
-    try {
-      await stateOperationsCallbacks.deleteState(state.id);
-    } catch (error) {
-      const errorStatus = error as { status: number; data: { error: string } };
-      setToast({
-        type: "error",
-        title: "Error!",
-        message:
-          errorStatus.status === 400
-            ? "This state contains some work items within it, please move them to some other state to delete this state."
-            : "State could not be deleted. Please try again.",
-      });
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   return (
-    <>
-      <ConfirmDialog
-        handleClose={() => setIsDeleteModalOpen(false)}
-        handleSubmit={handleDeleteState}
-        isSubmitting={isDeleting}
-        isOpen={isDeleteModalOpen}
-        title="Delete State"
-        content={
-          <>
-            Are you sure you want to delete state- <span className="font-medium text-primary">{state?.name}</span>? All
-            of the data related to the state will be permanently removed. This action cannot be undone.
-          </>
+    <Menu>
+      <MenuTrigger
+        render={
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-label={t("aria_labels.common.more_actions")}
+            icon={<Icon icon={MoreHorizontalOutline} />}
+          />
         }
       />
-      <Menu>
-        <MenuTrigger
-          render={
-            <IconButton
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-label={t("aria_labels.common.more_actions")}
-              icon={<Icon icon={MoreHorizontalOutline} />}
-            />
-          }
-        />
-        <MenuContent side="bottom" align="end">
-          <MenuItem icon={<Icon icon={EditOutline} />} label={t("common.actions.edit")} onClick={onEdit} />
-          {!state.default && (
-            <MenuItem
-              icon={<Icon icon={DefaultTabOutline} />}
-              label={isMarkingAsDefault ? "Marking as default" : "Mark as default"}
-              disabled={isMarkingAsDefault}
-              onClick={() => void handleMarkAsDefault()}
-            />
-          )}
-          <MenuSeparator />
+      <MenuContent side="bottom" align="end">
+        <MenuItem icon={<Icon icon={EditOutline} />} label={t("common.actions.edit")} onClick={onEdit} />
+        {!state.default && (
           <MenuItem
-            variant="danger"
-            icon={<Icon icon={DeleteOutline} />}
-            label={t("common.actions.delete")}
-            description={deleteDisabledReason}
-            disabled={isDeleteDisabled}
-            onClick={() => setIsDeleteModalOpen(true)}
+            icon={<Icon icon={DefaultTabOutline} />}
+            label={isMarkingAsDefault ? t("agent_teams_state_marking_default") : t("agent_teams_state_mark_default")}
+            disabled={isMarkingAsDefault}
+            onClick={() => void handleMarkAsDefault()}
           />
-        </MenuContent>
-      </Menu>
-    </>
+        )}
+        {state.workflow_role && !state.is_archived ? (
+          <MenuItem
+            icon={<Icon icon={TransferWorkItemOutline} />}
+            label={t("agent_teams_state_action_handover")}
+            description={t("agent_teams_state_role_badge", {
+              role: t(ROLE_LABEL_KEY[state.workflow_role] ?? state.workflow_role),
+            })}
+            onClick={() => onLifecycle("handover")}
+          />
+        ) : null}
+        <MenuSeparator />
+        {!state.is_archived ? (
+          <MenuItem
+            icon={<Icon icon={ArchiveOutline} />}
+            label={t("agent_teams_state_action_archive")}
+            description={isArchiveDisabled ? t("agent_teams_state_blocked_default") : undefined}
+            disabled={isArchiveDisabled}
+            onClick={() => onLifecycle("archive")}
+          />
+        ) : null}
+        <MenuItem
+          variant="danger"
+          icon={<Icon icon={DeleteOutline} />}
+          label={t("common.actions.delete")}
+          description={deleteDisabledReason}
+          disabled={isDeleteDisabled}
+          onClick={() => onLifecycle("delete")}
+        />
+      </MenuContent>
+    </Menu>
   );
 });

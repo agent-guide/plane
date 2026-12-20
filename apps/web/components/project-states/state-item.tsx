@@ -45,7 +45,8 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
   const [isDraggedOver, setIsDraggedOver] = useState(false);
   const [closestEdge, setClosestEdge] = useState<string | null>(null);
   // derived values
-  const isDraggable = totalStates === 1 ? false : true;
+  // An archived Status can't be moved between lifecycle groups, so it is no longer draggable.
+  const isDraggable = totalStates !== 1 && !state.is_archived;
   const commonStateItemListProps = {
     stateCount: totalStates,
     state: state,
@@ -147,7 +148,6 @@ export const StateItem = observer(function StateItem(props: TStateItem) {
             disabled={false}
             stateOperationsCallbacks={{
               markStateAsDefault: stateOperationsCallbacks.markStateAsDefault,
-              deleteState: stateOperationsCallbacks.deleteState,
             }}
           />
         )}

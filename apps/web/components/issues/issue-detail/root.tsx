@@ -16,10 +16,13 @@ import { EIssuesStoreType } from "@plane/types";
 import emptyIssue from "@/app/assets/empty-state/issue.svg?url";
 // components
 import { EmptyState } from "@/components/common/empty-state";
+import { WorkItemHandoffModal } from "@/core/components/agent-teams/work-item-handoff-modal";
+import { useWorkItemHandoff } from "@/core/components/agent-teams/use-work-item-handoff";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
+import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
 // local components
@@ -81,6 +84,14 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
   } = useIssues(EIssuesStoreType.ARCHIVED);
   const { allowPermissions } = useUserPermissions();
   const { issueDetailSidebarCollapsed } = useAppTheme();
+  const { getStateById } = useProjectState();
+  const {
+    handoff,
+    submitting: handoffSubmitting,
+    resolveStateMove,
+    confirmHandoff,
+    closeHandoff,
+  } = useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue: fetchIssue });
 
   const issueOperations: TIssueOperations = useMemo(
     () => ({
@@ -92,6 +103,15 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
         }
       },
       update: async (workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>) => {
+        // 改状态先经统一入口（状态专项设计 §10）：进入流程入口要先确认交接，
+        // 在跑流程的工作项由流程维护状态——都在乐观更新之前拦下，避免先动再弹回。
+        if (data.state_id && !is_archived && workspaceSlug === props.workspaceSlug) {
+          const issue = getIssueById(issueId);
+          if (issue) {
+            const result = await resolveStateMove(issue, data.state_id, getStateById(data.state_id)?.name);
+            if (result.kind !== "native") return;
+          }
+        }
         try {
           await updateIssue(workspaceSlug, projectId, issueId, data);
         } catch (error) {
@@ -211,6 +231,10 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
       removeIssueFromCycle,
       changeModulesInIssue,
       removeIssueFromModule,
+      resolveStateMove,
+      getStateById,
+      getIssueById,
+      props.workspaceSlug,
       t,
     ]
   );
@@ -227,6 +251,12 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
 
   return (
     <>
+      <WorkItemHandoffModal
+        handoff={handoff}
+        submitting={handoffSubmitting}
+        onClose={closeHandoff}
+        onConfirm={() => void confirmHandoff()}
+      />
       {!issue ? (
         <EmptyState
           image={emptyIssue}

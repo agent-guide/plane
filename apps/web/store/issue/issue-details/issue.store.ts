@@ -172,6 +172,9 @@ export class IssueStore implements IIssueStore {
       is_epic: issue?.is_epic,
       // Agent Teams extension：执行中标记（状态锁只读提示，#11）
       execution_active: issue?.execution_active,
+      execution_waiting: issue?.execution_waiting,
+      execution_waiting_for_user: issue?.execution_waiting_for_user,
+      execution_running_steps: issue?.execution_running_steps,
     };
 
     this.rootIssueDetailStore.rootIssueStore.issues.addIssue([issuePayload]);

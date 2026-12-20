@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import type { SetStateAction } from "react";
+import { useState, type SetStateAction } from "react";
 import { observer } from "mobx-react";
 import { Badge } from "@makeplane/propel/components/badge";
 import { DragDropOutline } from "@makeplane/propel/icons";
@@ -16,6 +16,17 @@ import { cn } from "@plane/utils";
 // local imports
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { StateQuickActions } from "./options";
+import { StateLifecycleModal, type TStateLifecycleMode } from "@/components/project-states/state-lifecycle-modal";
+
+const ROLE_LABEL_KEY: Record<string, string> = {
+  queued: "agent_teams_state_role_queued",
+  running: "agent_teams_state_role_running",
+  waiting_human: "agent_teams_state_role_waiting_human",
+  blocked: "agent_teams_state_role_blocked",
+  completed: "agent_teams_state_role_completed",
+  failed: "agent_teams_state_role_failed",
+  cancelled: "agent_teams_state_role_cancelled",
+};
 
 type TBaseStateItemTitleProps = {
   stateCount: number;
@@ -26,7 +37,7 @@ type TBaseStateItemTitleProps = {
 
 type TEnabledStateItemTitleProps = TBaseStateItemTitleProps & {
   disabled: false;
-  stateOperationsCallbacks: Pick<TStateOperationsCallbacks, "markStateAsDefault" | "deleteState">;
+  stateOperationsCallbacks: Pick<TStateOperationsCallbacks, "markStateAsDefault">;
 };
 
 type TDisabledStateItemTitleProps = TBaseStateItemTitleProps & {
@@ -41,45 +52,60 @@ export const StateItemTitle = observer(function StateItemTitle(props: TStateItem
   const { t } = useTranslation();
   // store hooks
   const { getStatePercentageInGroup } = useProjectState();
+  const [lifecycleMode, setLifecycleMode] = useState<TStateLifecycleMode | null>(null);
   // derived values
   const statePercentage = getStatePercentageInGroup(state.id);
   const percentage = statePercentage ? statePercentage / 100 : undefined;
   const hasDescription = shouldShowDescription && !!state.description && state.description.trim() !== "";
 
   return (
-    <div className={cn("flex w-full items-center justify-between gap-2", { "items-start": hasDescription })}>
-      <div className={cn("flex items-center gap-2", { "items-start": hasDescription })}>
-        {/* drag handle */}
-        {!disabled && stateCount != 1 && (
-          <div className="absolute top-1/2 -left-1.5 hidden -translate-y-1/2 items-center justify-center rounded-sm border border-subtle bg-layer-2 py-0.5 text-secondary transition-colors group-hover:flex hover:bg-layer-2-hover hover:text-primary">
-            <DragDropOutline className="size-3" />
+    <>
+      <StateLifecycleModal mode={lifecycleMode} state={state} onClose={() => setLifecycleMode(null)} />
+      <div className={cn("flex w-full items-center justify-between gap-2", { "items-start": hasDescription })}>
+        <div className={cn("flex items-center gap-2", { "items-start": hasDescription })}>
+          {/* drag handle */}
+          {!disabled && stateCount != 1 && (
+            <div className="absolute top-1/2 -left-1.5 hidden -translate-y-1/2 items-center justify-center rounded-sm border border-subtle bg-layer-2 py-0.5 text-secondary transition-colors group-hover:flex hover:bg-layer-2-hover hover:text-primary">
+              <DragDropOutline className="size-3" />
+            </div>
+          )}
+          {/* state icon */}
+          <StateGroupIcon
+            stateGroup={state.group}
+            color={state.color}
+            size="lg"
+            percentage={percentage}
+            className={cn({ "mt-1": hasDescription })}
+          />
+          {/* state title and description */}
+          <div className={cn({ "opacity-60": state.is_archived })}>
+            <h6 className="text-body-sm-medium">{state.name}</h6>
+            {hasDescription && <p className="text-caption-sm-regular text-secondary">{state.description}</p>}
           </div>
-        )}
-        {/* state icon */}
-        <StateGroupIcon
-          stateGroup={state.group}
-          color={state.color}
-          size="lg"
-          percentage={percentage}
-          className={cn({ "mt-1": hasDescription })}
-        />
-        {/* state title and description */}
-        <div>
-          <h6 className="text-body-sm-medium">{state.name}</h6>
-          {hasDescription && <p className="text-caption-sm-regular text-secondary">{state.description}</p>}
+        </div>
+        <div className={cn("flex shrink-0 items-center gap-2", { "mt-1": hasDescription })}>
+          {state.is_archived && <Badge size="xs" variant="neutral" label={t("agent_teams_state_archived_badge")} />}
+          {state.workflow_role && !state.is_archived ? (
+            <Badge
+              size="xs"
+              variant="neutral"
+              label={t("agent_teams_state_role_badge", {
+                role: t(ROLE_LABEL_KEY[state.workflow_role] ?? state.workflow_role),
+              })}
+            />
+          ) : null}
+          {state.default && <Badge size="xs" variant="neutral" label={t("common.default")} />}
+          {!disabled && (
+            <StateQuickActions
+              totalStates={stateCount}
+              state={state}
+              onEdit={() => setUpdateStateModal(true)}
+              stateOperationsCallbacks={props.stateOperationsCallbacks}
+              onLifecycle={setLifecycleMode}
+            />
+          )}
         </div>
       </div>
-      <div className={cn("flex shrink-0 items-center gap-2", { "mt-1": hasDescription })}>
-        {state.default && <Badge size="xs" variant="neutral" label={t("common.default")} />}
-        {!disabled && (
-          <StateQuickActions
-            totalStates={stateCount}
-            state={state}
-            onEdit={() => setUpdateStateModal(true)}
-            stateOperationsCallbacks={props.stateOperationsCallbacks}
-          />
-        )}
-      </div>
-    </div>
+    </>
   );
 });

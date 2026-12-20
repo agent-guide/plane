@@ -9,7 +9,7 @@ import { action, computed, makeObservable, observable, runInAction } from "mobx"
 import { computedFn } from "mobx-utils";
 // plane imports
 import { STATE_GROUPS } from "@plane/constants";
-import type { IIntakeState, IState } from "@plane/types";
+import type { IIntakeState, IState, TStateIssueMigrationResult, TStateReferences } from "@plane/types";
 // helpers
 import { sortStates } from "@plane/utils";
 // plane web
@@ -33,12 +33,15 @@ export interface IStateStore {
   getProjectStates: (projectId: string | null | undefined) => IState[] | undefined;
   getProjectIntakeState: (projectId: string | null | undefined) => IIntakeState | undefined;
   getProjectStateIds: (projectId: string | null | undefined) => string[] | undefined;
+  /** Active States only: archived ones can't be chosen for new work. */
+  getSelectableProjectStateIds: (projectId: string | null | undefined) => string[] | undefined;
   getProjectIntakeStateIds: (projectId: string | null | undefined) => string[] | undefined;
   getProjectDefaultStateId: (projectId: string | null | undefined) => string | undefined;
   // fetch actions
   fetchProjectStates: (workspaceSlug: string, projectId: string) => Promise<IState[]>;
   fetchProjectIntakeState: (workspaceSlug: string, projectId: string) => Promise<IIntakeState>;
   fetchWorkspaceStates: (workspaceSlug: string) => Promise<IState[]>;
+  getStateReferences: (workspaceSlug: string, projectId: string, stateId: string) => Promise<TStateReferences>;
   // crud actions
   createState: (workspaceSlug: string, projectId: string, data: Partial<IState>) => Promise<IState>;
   updateState: (
@@ -49,6 +52,36 @@ export interface IStateStore {
   ) => Promise<IState | undefined>;
   deleteState: (workspaceSlug: string, projectId: string, stateId: string) => Promise<void>;
   markStateAsDefault: (workspaceSlug: string, projectId: string, stateId: string) => Promise<void>;
+  // lifecycle actions
+  archiveState: (workspaceSlug: string, projectId: string, stateId: string) => Promise<IState>;
+  moveStateRole: (
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    replacementStateId: string
+  ) => Promise<{ source_state: IState; replacement_state: IState }>;
+  migrateStateIssues: (
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    targetStateId: string,
+    issueIds: string[]
+  ) => Promise<TStateIssueMigrationResult>;
+  /** One page of the cards a State still holds; the next call passes back `next_cursor`. */
+  getStateWorkItems: (
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    after?: { sequence_id: number; id: string } | null
+  ) => Promise<{
+    work_items: { id: string; sequence_id: number; name: string }[];
+    next_cursor: { sequence_id: number; id: string } | null;
+  }>;
+  rollbackStateMigration: (
+    workspaceSlug: string,
+    projectId: string,
+    migrationId: string
+  ) => Promise<{ restored_issue_ids: string[]; skipped_issue_ids: string[] }>;
   moveStatePosition: (
     workspaceSlug: string,
     projectId: string,
@@ -186,6 +219,18 @@ export class StateStore implements IStateStore {
       return undefined;
     const projectStates = this.getProjectStates(projectId);
     return projectStates?.map((state) => state.id) ?? [];
+  });
+
+  /**
+   * Returns the state ids a work item may be moved to. Archived states stay out
+   * of pickers while their existing cards keep resolving through getStateById.
+   * @param projectId
+   * @returns string[]
+   */
+  getSelectableProjectStateIds = computedFn((projectId: string | null | undefined) => {
+    const projectStates = this.getProjectStates(projectId);
+    if (!projectStates) return undefined;
+    return projectStates.filter((state) => !state.is_archived).map((state) => state.id);
   });
 
   /**
@@ -341,6 +386,54 @@ export class StateStore implements IStateStore {
       throw error;
     }
   };
+
+  /**
+   * What still depends on a State; read fresh every time because it includes running executions.
+   */
+  getStateReferences = async (workspaceSlug: string, projectId: string, stateId: string) =>
+    this.stateService.getStateReferences(workspaceSlug, projectId, stateId);
+
+  /**
+   * Archives a State: it stops being offered for new work, its cards and column stay readable.
+   */
+  archiveState = async (workspaceSlug: string, projectId: string, stateId: string) => {
+    const archived = await this.stateService.archiveState(workspaceSlug, projectId, stateId);
+    runInAction(() => {
+      set(this.stateMap, [stateId], archived);
+    });
+    return archived;
+  };
+
+  /**
+   * Hands the execution status role to another State. Both rows change, so both are written
+   * only after the server confirmed; cards are not moved by this action.
+   */
+  moveStateRole = async (workspaceSlug: string, projectId: string, stateId: string, replacementStateId: string) => {
+    const result = await this.stateService.moveStateRole(workspaceSlug, projectId, stateId, replacementStateId);
+    runInAction(() => {
+      set(this.stateMap, [stateId], result.source_state);
+      set(this.stateMap, [replacementStateId], result.replacement_state);
+    });
+    return result;
+  };
+
+  migrateStateIssues = async (
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    targetStateId: string,
+    issueIds: string[]
+  ) => this.stateService.migrateStateIssues(workspaceSlug, projectId, stateId, targetStateId, issueIds);
+
+  getStateWorkItems = async (
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    after?: { sequence_id: number; id: string } | null
+  ) => this.stateService.getStateWorkItems(workspaceSlug, projectId, stateId, after);
+
+  rollbackStateMigration = async (workspaceSlug: string, projectId: string, migrationId: string) =>
+    this.stateService.rollbackStateMigration(workspaceSlug, projectId, migrationId);
 
   /**
    * updates the sort order of a state and updates the state information using API, in case of failure reverts back to original state

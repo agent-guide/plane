@@ -39,6 +39,8 @@ import {
   notifyProjectNotBound,
   isExecutionStateLockedError,
   notifyExecutionStateLocked,
+  isHandoffConfirmationRequiredError,
+  notifyHandoffConfirmationRequired,
 } from "@/services/agent-teams/not-bound-guard";
 // agent teams extension (§12.6.1 new-item catch-up)
 //
@@ -70,6 +72,8 @@ export interface IBaseIssuesStore {
 
   //actions
   removeIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<void>;
+  /** 工作项的新状态已经写进卡片数据（如流程写回）后，只把它换到新状态对应的分组，不发请求。 */
+  syncIssueState: (issueId: string, previousStateId: string | null | undefined) => void;
   clear(shouldClearPaginationOptions?: boolean): void;
   // helper methods
   getIssueIds: (groupId?: string, subGroupId?: string) => string[] | undefined;
@@ -81,6 +85,8 @@ export interface IBaseIssuesStore {
     subGroupId: string | undefined,
     isSubGroupCumulative: boolean
   ) => number | undefined;
+  /** Count of one group across all of its sub-groups. */
+  getGroupIssueTotal: (groupId: string) => number;
 
   addIssueToCycle: (
     workspaceSlug: string,
@@ -436,6 +442,18 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
   );
 
   /**
+   * Issue count of one group across all of its sub-groups (0 when it holds none).
+   * Unlike getGroupIssueCount(groupId) this is also right when the view is
+   * sub-grouped and the plain group key is not present.
+   */
+  getGroupIssueTotal = computedFn((groupId: string): number =>
+    Object.entries(this.groupedIssueCount).reduce(
+      (total, [key, count]) => (key === groupId || key.startsWith(`${groupId}_`) ? total + (count ?? 0) : total),
+      0
+    )
+  );
+
+  /**
    * Gets the next page cursor based on number of issues currently available
    * @param groupId groupId for the cursor
    * @param subGroupId subgroupId for cursor
@@ -605,6 +623,11 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
       if (isExecutionStateLockedError(error)) {
         notifyExecutionStateLocked();
         return; // 已解释的预期拒绝：不再向上抛（避免各视图再弹通用错误）
+      }
+      // 流程入口状态（状态专项设计 §10）：未确认交接不得直接落入，同样回滚后解释。
+      if (isHandoffConfirmationRequiredError(error)) {
+        notifyHandoffConfirmationRequired();
+        return;
       }
       throw error;
     }
@@ -1222,6 +1245,16 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
    * @param action specific action can be provided to force the method to that action
    * @returns
    */
+  /**
+   * 工作项的新状态已经由别的途径写进卡片数据（流程写回、交接启动）：这里只把它从
+   * 原来状态的分组换到新状态的分组并更新计数。不发请求——状态本身已经落库。
+   */
+  syncIssueState(issueId: string, previousStateId: string | null | undefined) {
+    const issue = this.rootIssueStore.issues.getIssueById(issueId);
+    if (!issue || issue.state_id === previousStateId) return;
+    this.updateIssueList(issue, { ...issue, state_id: previousStateId } as TIssue);
+  }
+
   updateIssueList(
     issue?: TIssue,
     issueBeforeUpdate?: TIssue,

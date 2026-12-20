@@ -758,6 +758,41 @@ export async function getWorkItemRuntime(
   );
 }
 
+export type OrchestrationIssueStatusAction = {
+  id: string;
+  kind: "start_execution" | "approval";
+  label: string;
+  targetNodeKey?: string;
+  /** 节点名称，供界面说明「将启动哪一步」；界面不解析 label。 */
+  stepName?: string;
+  targetStateId?: string | null;
+  agentDefinitionId?: string;
+  agentName?: string;
+  /** 启动会沿用上次失败执行已完成的步骤（断点续跑）。 */
+  resumesIncompleteRun?: boolean;
+  approvalId?: string;
+};
+
+export async function getWorkItemStatusActions(workspace: string, projectId: string, issueId: string) {
+  return request<{ actions: OrchestrationIssueStatusAction[]; executionId: string | null }>(
+    `${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`
+  );
+}
+
+export async function executeWorkItemStatusAction(
+  workspace: string,
+  projectId: string,
+  issueId: string,
+  actionId: string,
+  requestKey: string
+) {
+  return request<{ executionId: string }>(`${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`, {
+    method: "POST",
+    headers: csrfHeaders(),
+    body: JSON.stringify({ actionId, requestKey }),
+  });
+}
+
 /** 取消当前执行（非终态；终态 409）。 */
 export async function cancelWorkItemExecution(workspace: string, projectId: string, issueId: string): Promise<void> {
   await request(`${PJ(workspace, projectId)}/work-items/${issueId}/runtime/`, {
@@ -991,6 +1026,8 @@ export const orchestrationService = {
   getProjectTeamPanel,
   getProjectRuntimeOverview,
   getWorkItemRuntime,
+  getWorkItemStatusActions,
+  executeWorkItemStatusAction,
   cancelWorkItemExecution,
   listMyApprovals,
   previewWorkflowDispatch,

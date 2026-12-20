@@ -51,11 +51,13 @@ export const AutoCloseAutomation = observer(function AutoCloseAutomation(props: 
 
   // const stateGroups = projectStateStore.groupedProjectStates ?? undefined;
 
-  const options = (projectStates ?? []).filter((state) => state.group === "cancelled");
+  // Archived statuses can't be chosen for new work, so they are no longer offered here.
+  const selectableStates = (projectStates ?? []).filter((state) => !state.is_archived);
+  const options = selectableStates.filter((state) => state.group === "cancelled");
 
   const multipleOptions = (options ?? []).length > 1;
 
-  const defaultState = projectStates?.find((s) => s.group === "cancelled")?.id || null;
+  const defaultState = selectableStates.find((s) => s.group === "cancelled")?.id || null;
 
   const selectedOption = projectStates?.find((s) => s.id === (currentProjectDetails?.default_state ?? defaultState));
   const currentDefaultState = projectStates?.find((s) => s.id === defaultState);

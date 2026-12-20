@@ -23,6 +23,7 @@ import { ERowVariant, Row } from "@plane/blocks/layout";
 import { cn } from "@plane/utils";
 // hooks
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
+import { useIssues } from "@/hooks/store/use-issues";
 // plane web imports
 import { useWorkFlowFDragNDrop } from "@/components/workflow";
 // local imports
@@ -195,10 +196,7 @@ const SubGroupSwimlaneColumnFooter = observer(function SubGroupSwimlaneColumnFoo
             className={`h-2 ${KANBAN_SWIMLANE_COLLAPSED_COLUMN_WIDTH} flex-shrink-0 rounded-b-lg bg-layer-1`}
           />
         ) : (
-          <div
-            key={`kanban_footer_${sub_group_by}_${_list.id}`}
-            className="h-2 w-[336px] flex-shrink-0 rounded-b-lg"
-          />
+          <div key={`kanban_footer_${sub_group_by}_${_list.id}`} className="h-2 w-[336px] flex-shrink-0 rounded-b-lg" />
         );
       })}
     </Row>
@@ -386,18 +384,21 @@ export const KanBanSwimLanes = observer(function KanBanSwimLanes(props: IKanBanS
   } = props;
   // store hooks
   const storeType = useIssueStoreType();
+  const { issues } = useIssues(storeType);
   // derived values
   const groupByList = getGroupByColumns({
     groupBy: group_by as GroupByColumnTypes,
     includeNone: true,
     isWorkspaceLevel: isWorkspaceLevel(storeType),
     isEpic: isEpic,
+    hasWorkItems: (stateId) => issues.getGroupIssueTotal(stateId) > 0,
   });
   const subGroupByList = getGroupByColumns({
     groupBy: sub_group_by as GroupByColumnTypes,
     includeNone: true,
     isWorkspaceLevel: isWorkspaceLevel(storeType),
     isEpic: isEpic,
+    hasWorkItems: (stateId) => (getGroupIssueCount(undefined, stateId, true) ?? 0) > 0,
   });
 
   if (!groupByList || !subGroupByList) return null;

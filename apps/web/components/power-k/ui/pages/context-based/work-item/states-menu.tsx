@@ -25,9 +25,11 @@ export const PowerKProjectStatesMenu = observer(function PowerKProjectStatesMenu
   // router
   const { workspaceSlug } = useParams();
   // store hooks
-  const { getProjectStateIds, getStateById } = useProjectState();
+  const { getSelectableProjectStateIds, getStateById } = useProjectState();
   // derived values
-  const projectStateIds = workItemDetails.project_id ? getProjectStateIds(workItemDetails.project_id) : undefined;
+  const projectStateIds = workItemDetails.project_id
+    ? getSelectableProjectStateIds(workItemDetails.project_id)
+    : undefined;
   const projectStates = projectStateIds ? projectStateIds.map((stateId) => getStateById(stateId)) : undefined;
   const filteredProjectStates = projectStates ? projectStates.filter((state) => !!state) : undefined;
 

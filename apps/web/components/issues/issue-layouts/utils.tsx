@@ -111,6 +111,7 @@ type TGetGroupByColumns = {
   isWorkspaceLevel: boolean;
   isEpic?: boolean;
   projectId?: string;
+  hasWorkItems?: (stateId: string) => boolean;
 };
 
 // NOTE: Type of groupBy is different compared to what's being passed from the components.
@@ -122,6 +123,7 @@ export const getGroupByColumns = ({
   isWorkspaceLevel,
   isEpic = false,
   projectId,
+  hasWorkItems,
 }: TGetGroupByColumns): IGroupByColumn[] | undefined => {
   // If no groupBy is specified and includeNone is true, return "All Issues" group
   if (!groupBy && includeNone) {
@@ -156,7 +158,7 @@ export const getGroupByColumns = ({
   };
 
   // Get and return the columns for the specified group by option
-  return groupByColumnMap[groupBy]?.({ isWorkspaceLevel, projectId });
+  return groupByColumnMap[groupBy]?.({ isWorkspaceLevel, projectId, hasWorkItems });
 };
 
 const getProjectColumns = (): IGroupByColumn[] | undefined => {
@@ -239,12 +241,15 @@ const getModuleColumns = (): IGroupByColumn[] | undefined => {
   return modules;
 };
 
-const getStateColumns = ({ projectId }: TGetColumns): IGroupByColumn[] | undefined => {
+const getStateColumns = ({ projectId, hasWorkItems }: TGetColumns): IGroupByColumn[] | undefined => {
   const { getProjectStates, projectStates } = store.state;
   const _states = projectId ? getProjectStates(projectId) : projectStates;
   if (!_states) return;
+  // An archived Status stops being a column as soon as its last work item leaves;
+  // the cards themselves stay readable through getStateById.
+  const visible = hasWorkItems ? _states.filter((state) => !state.is_archived || hasWorkItems(state.id)) : _states;
   // map project states to group by columns
-  return _states.map((state) => ({
+  return visible.map((state) => ({
     id: state.id,
     name: state.name,
     icon: (

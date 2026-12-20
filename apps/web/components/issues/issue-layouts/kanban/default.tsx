@@ -28,6 +28,7 @@ import { KanbanColumnLoader } from "@/components/ui/loader/layouts/kanban-layout
 import { useKanbanView } from "@/hooks/store/use-kanban-view";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
+import { useIssues } from "@/hooks/store/use-issues";
 // types
 // parent components
 import { useWorkFlowFDragNDrop } from "@/components/workflow";
@@ -110,6 +111,7 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
   // i18n
   // store hooks
   const storeType = useIssueStoreType();
+  const { issues } = useIssues(storeType);
   const projectState = useProjectState();
   const issueKanBanView = useKanbanView();
   // derived values
@@ -122,6 +124,7 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
     includeNone: true,
     isWorkspaceLevel: isWorkspaceLevel(storeType),
     isEpic: isEpic,
+    hasWorkItems: (stateId) => issues.getGroupIssueTotal(stateId) > 0,
   });
 
   if (!list) return null;
@@ -232,7 +235,8 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
               className={cn("group relative flex flex-shrink-0 flex-col", {
                 /* 概念稿 .lane：300px 托盘、r14、10px 内距、#f1f2f4，hover 微加深 */
                 "w-[300px]": groupByVisibilityToggle.showIssues,
-                "rounded-[14px] bg-[#f1f2f4] p-2.5 transition-colors duration-150 hover:bg-[#eef0f2]": sub_group_by === null,
+                "rounded-[14px] bg-[#f1f2f4] p-2.5 transition-colors duration-150 hover:bg-[#eef0f2]":
+                  sub_group_by === null,
                 "px-2 pt-1 pb-2": !!sub_group_by,
                 "rounded-b-lg": !!sub_group_by && isLastSubGroup,
               })}

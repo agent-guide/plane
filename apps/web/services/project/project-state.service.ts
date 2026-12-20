@@ -6,7 +6,7 @@
 
 // services
 import { API_BASE_URL } from "@plane/constants";
-import type { IIntakeState, IState } from "@plane/types";
+import type { IIntakeState, IState, TStateIssueMigrationResult, TStateReferences } from "@plane/types";
 import { APIService } from "@/services/api.service";
 // helpers
 // types
@@ -74,6 +74,91 @@ export class ProjectStateService extends APIService {
 
   async deleteState(workspaceSlug: string, projectId: string, stateId: string): Promise<any> {
     return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  /** What still depends on a State: cards, published workflow versions, running executions. */
+  async getStateReferences(workspaceSlug: string, projectId: string, stateId: string): Promise<TStateReferences> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/references/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  /** Hand the execution status role to another State of the same lifecycle group. Cards stay put. */
+  async moveStateRole(
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    replacementStateId: string
+  ): Promise<{ source_state: IState; replacement_state: IState }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/move-role/`, {
+      replacement_state_id: replacementStateId,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  /** Stop offering a State for new work while its cards and history stay readable. */
+  async archiveState(workspaceSlug: string, projectId: string, stateId: string): Promise<IState> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/archive/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  /** Move one explicit batch (at most 100) of cards; every batch can be rolled back. */
+  async migrateStateIssues(
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    targetStateId: string,
+    issueIds: string[]
+  ): Promise<TStateIssueMigrationResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/migrate-issues/`, {
+      target_state_id: targetStateId,
+      issue_ids: issueIds,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  /** One page (up to 100) of the cards a State still holds, oldest first. */
+  async getStateWorkItems(
+    workspaceSlug: string,
+    projectId: string,
+    stateId: string,
+    after?: { sequence_id: number; id: string } | null
+  ): Promise<{
+    work_items: { id: string; sequence_id: number; name: string }[];
+    next_cursor: { sequence_id: number; id: string } | null;
+  }> {
+    const cursor = after ? `?after=${encodeURIComponent(JSON.stringify(after))}` : "";
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/work-items/${cursor}`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
+  async rollbackStateMigration(
+    workspaceSlug: string,
+    projectId: string,
+    migrationId: string
+  ): Promise<{ restored_issue_ids: string[]; skipped_issue_ids: string[] }> {
+    return this.post(
+      `/api/workspaces/${workspaceSlug}/projects/${projectId}/state-migrations/${migrationId}/rollback/`,
+      {}
+    )
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response;

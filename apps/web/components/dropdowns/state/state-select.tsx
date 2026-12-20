@@ -72,7 +72,7 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
   // router params
   const { workspaceSlug } = useParams();
   // store hooks
-  const { getProjectStateIds, getStateById, fetchProjectStates } = useProjectState();
+  const { getSelectableProjectStateIds, getStateById, fetchProjectStates } = useProjectState();
   // translation
   const { t } = useTranslation();
   const resolvedTooltip = useMemo<SelectTooltipOverride | undefined>(() => {
@@ -87,10 +87,10 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
   const getValues = useCallback(
     async ({ search }: SelectPaginationParams): Promise<TPaginatedResponse<StateOption[]>> => {
       if (!workspaceSlug || !projectId) return { results: [] };
-      let stateIds = getProjectStateIds(projectId);
+      let stateIds = getSelectableProjectStateIds(projectId);
       if (!stateIds) {
         await fetchProjectStates(workspaceSlug.toString(), projectId);
-        stateIds = getProjectStateIds(projectId);
+        stateIds = getSelectableProjectStateIds(projectId);
       }
       const query = search?.trim().toLowerCase();
       const results = (stateIds ?? [])
@@ -100,7 +100,7 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
         .map(toOption);
       return { results, next_page_results: false };
     },
-    [workspaceSlug, projectId, getProjectStateIds, fetchProjectStates, getStateById]
+    [workspaceSlug, projectId, getSelectableProjectStateIds, fetchProjectStates, getStateById]
   );
 
   // Resolved in the observer render (not in a memo) so MobX re-renders when the state loads.

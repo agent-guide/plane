@@ -24,6 +24,7 @@ import { DropIndicator } from "@plane/blocks/common";
 import { cn, generateWorkItemLink } from "@plane/utils";
 // components
 import RenderIfVisible from "@/components/core/render-if-visible-HOC";
+import { ExecutionActivityBadges } from "@/core/components/agent-teams/execution-activity-badges";
 import { HIGHLIGHT_CLASS, getIssueBlockId } from "@/components/issues/issue-layouts/utils";
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
 // hooks
@@ -130,6 +131,8 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
           <span>{issue.name}</span>
         </div>
       </Tooltip>
+
+      <ExecutionActivityBadges issue={issue} />
 
       <IssueProperties
         className="kanban-card-props flex flex-wrap items-center gap-2.5 whitespace-nowrap text-tertiary"

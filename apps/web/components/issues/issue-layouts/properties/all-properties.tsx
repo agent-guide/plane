@@ -35,6 +35,7 @@ import {
   WorkItemPropertyCountChip,
 } from "@plane/blocks/work-item-properties";
 import { ISSUE_PRIORITIES } from "@plane/constants";
+import { EIssueServiceType } from "@plane/types";
 import type { TIssue, IIssueDisplayProperties, TIssuePriorities } from "@plane/types";
 // ui
 import {
@@ -51,10 +52,13 @@ import { MemberSelect } from "@/components/dropdowns/member/member-select";
 import { ModuleSelect } from "@/components/dropdowns/module/module-select";
 import { PrioritySelect } from "@/components/dropdowns/priority/priority-select";
 import { StateSelect } from "@/components/dropdowns/state/state-select";
+import { WorkItemHandoffModal } from "@/core/components/agent-teams/work-item-handoff-modal";
+import { useWorkItemHandoff } from "@/core/components/agent-teams/use-work-item-handoff";
 // hooks
 import { useProjectEstimates } from "@/hooks/store/estimates";
 import { useEstimate } from "@/hooks/store/estimates/use-estimate";
 import { useCycle } from "@/hooks/store/use-cycle";
+import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useLabel } from "@/hooks/store/use-label";
 import { useProject } from "@/hooks/store/use-project";
@@ -109,6 +113,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   const { getProjectById } = useProject();
   const { labelMap } = useLabel();
   const storeType = useIssueStoreType();
+  const { issues: issuesForState } = useIssues(storeType);
   const {
     issues: { changeModulesInIssue },
   } = useIssues(storeType);
@@ -121,6 +126,9 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   );
   const { getCycleNameById } = useCycle();
   const { getStateById } = useProjectState();
+  const {
+    issue: { fetchIssue },
+  } = useIssueDetail(isEpic ? EIssueServiceType.EPICS : EIssueServiceType.ISSUES);
   const { data: userProfile } = useUserProfile();
   const { isMobile } = usePlatformOS();
   const projectDetails = getProjectById(issue.project_id);
@@ -155,8 +163,30 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
     [workspaceSlug, issue, changeModulesInIssue, addCycleToIssue, removeCycleFromIssue]
   );
 
+  // 卡片上直接点状态也是一次状态变更：进入流程入口先确认交接，与看板拖动、详情页同一套。
+  const {
+    handoff,
+    submitting: handoffSubmitting,
+    resolveStateMove,
+    confirmHandoff,
+    closeHandoff,
+  } = useWorkItemHandoff({
+    // 工作项集（Epic）不属于流程，不参与交接确认。
+    workspaceSlug: isEpic ? undefined : workspaceSlug?.toString(),
+    getIssueById: (issueId) => (issueId === issue.id ? issue : undefined),
+    refreshIssue: fetchIssue,
+    reflectStateChange: (issueId, _stateId, previousStateId) =>
+      // 草稿箱的列表结构不同、不参与流程，只有沿用通用列表的布局才需要换组。
+      (issuesForState as unknown as { syncIssueState?: (id: string, previous?: string) => void }).syncIssueState?.(
+        issueId,
+        previousStateId
+      ),
+  });
+
   const handleState = async (stateId: string) => {
-    if (updateIssue) await updateIssue(issue.project_id, issue.id, { state_id: stateId });
+    const result = await resolveStateMove(issue, stateId, getStateById(stateId)?.name);
+    if (result.kind !== "native" || !updateIssue) return;
+    await updateIssue(issue.project_id, issue.id, { state_id: stateId });
   };
 
   const handlePriority = async (value: TIssuePriorities) => {
@@ -252,12 +282,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   // prop-group：元信息语义分区（看板卡按类型分组排版的钩子）——
   // state/priority 一区（执行属性）、time（时间）、taxonomy（分类）、meta（计量）、people（人，行尾）
   const chipShell = (chip: ReactNode, group: string = "meta") => (
-    <div
-      role="presentation"
-      data-prop-group={group}
-      onFocus={handleEventPropagation}
-      onClick={handleEventPropagation}
-    >
+    <div role="presentation" data-prop-group={group} onFocus={handleEventPropagation} onClick={handleEventPropagation}>
       {chip}
     </div>
   );
@@ -438,7 +463,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
           multiple
           variant={assigneeIds.length ? "avatar-group-md" : "pill-md"}
           tooltip={{ heading: t("common.assignees") }}
-        />, "people"
+        />,
+        "people"
       ),
       menuRow: {
         icon: <Icon icon={AssigneeOutline} />,
@@ -565,7 +591,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             if (subIssueCount) redirectToIssueDetail();
           }}
-        />, "meta"
+        />,
+        "meta"
       ),
       menuRow: {
         icon: <Icon icon={SubWorkItemsOutline} />,
@@ -594,7 +621,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             router.push(workItemLink);
           }}
-        />, "meta"
+        />,
+        "meta"
       ),
       menuRow: {
         icon: <Icon icon={AttachOutline} />,
@@ -623,7 +651,8 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             e.preventDefault();
             router.push(workItemLink);
           }}
-        />, "meta"
+        />,
+        "meta"
       ),
       menuRow: {
         icon: <Icon icon={LinkOutline} />,
@@ -698,5 +727,15 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
     );
   }
 
-  return <WorkItemPropertiesList className={className} entries={entries} />;
+  return (
+    <>
+      <WorkItemHandoffModal
+        handoff={handoff}
+        submitting={handoffSubmitting}
+        onClose={closeHandoff}
+        onConfirm={() => void confirmHandoff()}
+      />
+      <WorkItemPropertiesList className={className} entries={entries} />
+    </>
+  );
 });

@@ -83,6 +83,8 @@ export interface IWorkspaceDraftIssues {
     subGroupId: string | undefined,
     isSubGroupCumulative: boolean
   ) => number | undefined;
+  /** Count of one group across all of its sub-groups. */
+  getGroupIssueTotal: (groupId: string) => number;
   removeCycleFromIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<void>;
   addIssueToCycle: (
     workspaceSlug: string,
@@ -399,6 +401,7 @@ export class WorkspaceDraftIssues implements IWorkspaceDraftIssues {
     _subGroupId: string | undefined,
     _isSubGroupCumulative: boolean
   ) => undefined;
+  getGroupIssueTotal = (_groupId: string) => 0;
   removeCycleFromIssue = async (_workspaceSlug: string, _projectId: string, _issueId: string) => {};
   addIssueToCycle = async (
     _workspaceSlug: string,
