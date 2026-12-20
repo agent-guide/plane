@@ -42,7 +42,6 @@ def execution_activity_annotations(user_id) -> dict:
     # Managed = the run is live and the card's own step has not closed yet.
     managed = ExecutionIssueLink.objects.filter(issue_id=OuterRef("id")).exclude(
         execution__business_status__in=list(TERMINAL_STATUSES)).exclude(Exists(settled))
-    own = WorkItemExecution.objects.filter(issue_id=OuterRef("id"))
     child_pending = BusinessApproval.objects.filter(
         execution__issue_links__issue_id=OuterRef("id"), result=BusinessApproval.Result.PENDING,
         node_ref=F("execution__issue_links__node_key"),
@@ -67,7 +66,6 @@ def execution_activity_annotations(user_id) -> dict:
 def execution_managed_json(issue) -> dict | None:
     """How a card is tied to a workflow step: none for an ordinary card."""
     from .models import ExecutionIssueLink
-    from .child_issues import managed_link
     link = ExecutionIssueLink.objects.select_related("execution", "execution__issue").filter(
         issue_id=issue.id).first()
     if link is None:
