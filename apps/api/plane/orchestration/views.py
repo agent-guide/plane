@@ -1988,6 +1988,7 @@ class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
                     action_id=str(request.data.get("actionId") or ""),
                     request_key=str(request.data.get("requestKey") or ""),
                     expected_version=str(request.data.get("expectedVersion") or ""),
+                    reason=str(request.data.get("reason") or ""),
                 )
             return Response({"executionId": str(execution.id)}, status=201)
         except Issue.DoesNotExist:

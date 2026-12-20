@@ -527,7 +527,7 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       trace_sink=None, workspace_id: str | None = None,
-                      run_id: str = "") -> str:
+                      run_id: str = "", should_stop=None) -> str:
     """agent 节点执行：通过 AgentTurnClient 消费统一事件流，聚合为完整回复。
 
     部署/凭据/请求/取消/SSE/双看门狗均在客户端；本函数只负责节点过程留痕
@@ -648,10 +648,24 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             trace_sink({"t": wall_ms, "k": "tool", "s": "end", "name": name,
                         "ms": int((now - started) * 1000) if started is not None else None,
                         "out": out})
+    # 步骤被人跳过后，这一轮数字员工就没有意义了：最多每 5 秒看一次，跳过即停。
+    _last_stop_check = [0.0]
+
+    def _stopped() -> bool:
+        if should_stop is None:
+            return False
+        now = time.monotonic()
+        if now - _last_stop_check[0] < 5:
+            return False
+        _last_stop_check[0] = now
+        return bool(should_stop())
+
     try:
         for event in client.events(
                 prompt, session_hint, idle_timeout=idle_timeout,
                 total_timeout=total_timeout, is_waiting=lambda: bool(_ask_open)):
+            if _stopped():
+                raise AgentTurnError("node_skipped", f"step was skipped while the agent was running: {run_id}")
             kind = event["type"]
             if kind == "delta":
                 pieces.append(event["text"])
@@ -1224,13 +1238,15 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
 
     # 工作区绑定解析执行平台连接（2026-12-02 多平台）：execution 经 issue 取
     _workspace_id = str(execution.issue.workspace_id)
+    from .node_skip import node_was_skipped
     reply = invoke_agent_node(
         agent_definition_id=node["expertId"], prompt=prompt,
         session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
         workspace_id=_workspace_id,
         # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
         # 轨迹由网关 metrics + run_id 承接，设计 §四）
-        run_id=f"{execution.id}:{node['key']}:{attempt}")
+        run_id=f"{execution.id}:{node['key']}:{attempt}",
+        should_stop=lambda: node_was_skipped(execution.id, node_key))
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
     if not reply.strip():
@@ -1238,6 +1254,11 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
             agent_definition_id=node["expertId"], prompt=prompt,
             session_hint=f"{thread_hint}:r", total_timeout=node_total,
             trace_sink=trace_sink, workspace_id=_workspace_id)
+    if node_was_skipped(execution.id, node_key):
+        # 步骤已被跳过：这轮结果不上报、不覆盖跳过记录。
+        logging.getLogger("plane.orchestration.worker").info(
+            "步骤已跳过，丢弃本轮结果 execution=%s node=%s", execution.id, node_key)
+        return
     if not reply.strip():
         raise AgentTurnError(
             "empty_reply",

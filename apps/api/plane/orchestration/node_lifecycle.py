@@ -23,6 +23,11 @@ def finish_node(*, execution, node_key: str, attempt, result: dict) -> dict:
     record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_key).first()
     if _stale_attempt(record, attempt):
         return {"accepted": True, "status": "skipped", "reason": "stale_attempt"}
+    if record is not None and (record.result or {}).get("skipped"):
+        # 步骤已被跳过：迟到的结果不覆盖跳过记录，只留档。
+        record.result = {**record.result, "lateOutput": str((result or {}).get("output") or "")[:4000]}
+        record.save(update_fields=["result", "updated_at"])
+        return {"accepted": True, "status": "skipped", "reason": "step_skipped"}
     skipped = (result or {}).get("status") == "skipped"
     status = NodeRuntimeRecord.Status.SKIPPED if skipped else NodeRuntimeRecord.Status.SUCCESS
     if record:
@@ -43,6 +48,8 @@ def fail_node(*, execution, node_key: str, attempt, result: dict, event_id: str,
         return {"accepted": True, "status": "skipped", "reason": "stale_engine_token"}
     if _stale_attempt(record, attempt):
         return {"accepted": True, "status": "skipped", "reason": "stale_attempt"}
+    if (record.result or {}).get("skipped"):
+        return {"accepted": True, "status": "skipped", "reason": "step_skipped"}
     record.status = NodeRuntimeRecord.Status.FAILED
     incoming = result or {}
     prior = record.result or {}

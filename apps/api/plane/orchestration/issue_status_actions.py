@@ -223,7 +223,7 @@ def native_state_update_error(issue, data) -> str | None:
     return None
 
 
-def execute_issue_action(*, issue, user, action_id, request_key, expected_version: str = ""):
+def execute_issue_action(*, issue, user, action_id, request_key, expected_version: str = "", reason: str = ""):
     """Run one explicit action. ``expected_version`` is the card's State as the user
     saw it when confirming; if the card moved since, nothing happens (§10)."""
     from .execution import start_execution
@@ -246,10 +246,16 @@ def execute_issue_action(*, issue, user, action_id, request_key, expected_versio
     if not _action_allowed(action, user):
         raise TeamDomainError("workflow_action_forbidden", "You are not allowed to start this workflow step")
     if action["kind"] == "handoff":
-        # 有活动执行（§10）：默认停止当前流程，再从目标步骤开始。同一次调用里完成，
-        # 中间不会出现既没有旧流程也没有新流程的空档。
-        from .execution import cancel_execution
-        cancel_execution(execution=_active_execution(issue), event_id=f"handoff:{request_key}")
+        # 有活动执行（§10）：不另起执行。把目标步骤之前没完成的步骤记为已跳过并写明原因，
+        # 同一次执行自己往下走到目标步骤。
+        from .node_skip import skip_ahead
+        current = _active_execution(issue)
+        if current is None:
+            raise TeamDomainError("execution_not_active", "This work item has no running workflow execution")
+        skipped = skip_ahead(
+            execution=current, target_key=action["targetNodeKey"],
+            reason=str(reason or "").strip(), user_id=user.id)
+        return current
     definition = available["binding"].workflow_version.definition or {}
     targets = {edge.get("target") for edge in definition.get("edges") or []}
     return start_execution(

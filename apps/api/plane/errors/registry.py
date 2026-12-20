@@ -194,6 +194,8 @@ _RAW: list[tuple[str, ErrorSpec]] = [
           "You are not allowed to start this workflow step"),
     _spec("execution_not_active", "execution", 409, "self", False, True,
           "This work item has no running workflow execution to repair"),
+    _spec("handoff_blocked_by_step", "workflow", 409, "self", False, True,
+          "A step that waits for a person or failed lies before the target; deal with it first"),
     # ---------------------------------------------------------------- 连接域（connections.py）
     _spec("connection_forbidden", "connection", 403, "admin", False, True,
           "Workspace admin permission required for connection management"),

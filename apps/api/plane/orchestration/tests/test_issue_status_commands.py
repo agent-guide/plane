@@ -210,33 +210,61 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
         self._waiting_at_review()
         self.assertEqual(self.kinds(), ["approval"], "the open approval is in the way; answer it instead")
 
-    def test_moving_a_running_card_on_stops_the_run_and_restarts_from_the_step(self):
-        from plane.orchestration.execution import cancel_execution
+    def test_moving_a_running_card_on_skips_the_steps_in_between_in_the_same_run(self):
+        """不另起执行：把目标步骤之前没完成的记为已跳过并写明原因，同一次执行继续。"""
         from plane.orchestration.models import WorkItemExecution
         from plane.orchestration.node_runtime import NodeRuntimeRecord
         execution = self._waiting_at_review()
-        # The review is answered; the agent step is running.
-        NodeRuntimeRecord.objects.filter(execution=execution, node_key="review_0").update(status=NodeRuntimeRecord.Status.SUCCESS)
-        NodeRuntimeRecord.objects.create(execution=execution, node_key="work_1", status=NodeRuntimeRecord.Status.RUNNING)
+        NodeRuntimeRecord.objects.filter(execution=execution, node_key="review_0").update(
+            status=NodeRuntimeRecord.Status.SUCCESS)
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="work_1", status=NodeRuntimeRecord.Status.RUNNING)
         from plane.orchestration.execution_status import refresh_execution_status
         refresh_execution_status(execution, event_id="run")
-        self.issue.refresh_from_db()
         offered = [item for item in self.client.get(self.url).json()["actions"] if item["kind"] == "handoff"]
         self.assertEqual([item["targetNodeKey"] for item in offered], ["finish_2"])
         self.assertEqual(offered[0]["label"], "直接结案")
+        self.issue.refresh_from_db()
+        body = {"actionId": "handoff:finish_2", "requestKey": "fwd-1", "expectedVersion": str(self.issue.state_id)}
+        # 没有原因不跳过。
+        self.assertEqual(self.client.post(self.url, body, content_type="application/json").status_code, 400)
         response = self.client.post(
-            self.url, {"actionId": "handoff:finish_2", "requestKey": "fwd-1",
-                       "expectedVersion": str(self.issue.state_id)}, content_type="application/json")
+            self.url, {**body, "reason": "货代超时，先汇总"}, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
-        old = WorkItemExecution.objects.get(id=execution.id)
-        new = WorkItemExecution.objects.exclude(id=execution.id).get()
-        self.assertEqual(old.business_status, "cancelled", "the previous run is stopped")
-        records = {r.node_key: r.status for r in new.node_records.all()}
-        self.assertEqual(records["review_0"], NodeRuntimeRecord.Status.SUCCESS)
-        self.assertEqual(records["work_1"], NodeRuntimeRecord.Status.SUCCESS, "stopped step is recorded as skipped")
-        self.assertNotIn("finish_2", records)
-        self.assertEqual(offered, [dict(item, kind="handoff") for item in offered])
-        del cancel_execution
+        self.assertEqual(response.json()["executionId"], str(execution.id), "the same run continues")
+        self.assertEqual(WorkItemExecution.objects.count(), 1, "no second run is started")
+        records = {r.node_key: r for r in NodeRuntimeRecord.objects.all()}
+        self.assertEqual(records["review_0"].status, NodeRuntimeRecord.Status.SUCCESS)
+        self.assertEqual(records["work_1"].status, NodeRuntimeRecord.Status.SUCCESS)
+        self.assertEqual(records["work_1"].result["skipReason"], "货代超时，先汇总")
+        self.assertEqual(records["work_1"].result["skippedTo"], "finish_2")
+        self.assertNotIn("finish_2", records, "the target step is left for the flow to start")
+
+    def test_a_step_waiting_for_a_person_cannot_be_skipped(self):
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self._waiting_at_review()
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="work_1", status=NodeRuntimeRecord.Status.SUCCESS,
+            result={"output": "x"})
+        from plane.orchestration.node_skip import skip_ahead
+        from plane.orchestration.services import TeamDomainError
+        with self.assertRaises(TeamDomainError) as raised:
+            skip_ahead(execution=execution, target_key="finish_2", reason="r", user_id=self.user.id)
+        self.assertEqual(raised.exception.code, "handoff_blocked_by_step")
+
+    def test_a_late_result_never_overwrites_a_skipped_step(self):
+        from plane.orchestration.node_lifecycle import finish_node
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self._waiting_at_review()
+        record = execution.node_records.get(node_key="review_0")
+        record.status = NodeRuntimeRecord.Status.SUCCESS
+        record.result = {"skipped": True, "skipReason": "r"}
+        record.save()
+        outcome = finish_node(execution=execution, node_key="review_0", attempt=1, result={"output": "late"})
+        self.assertEqual(outcome["reason"], "step_skipped")
+        record.refresh_from_db()
+        self.assertTrue(record.result["skipped"])
+        self.assertEqual(record.result["lateOutput"], "late")
 
     # #82 状态修复
     def test_repair_recomputes_the_card_from_the_run(self):
