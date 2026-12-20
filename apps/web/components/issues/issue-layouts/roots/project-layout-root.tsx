@@ -31,6 +31,7 @@ import { HeaderFilters } from "@/components/issues/filters";
 // local imports
 import { IssuePeekOverview } from "../../peek-overview";
 import { IssueStateDeepLink } from "@/components/issues/issue-state-deep-link";
+import { IssueParentFilterBar } from "@/components/issues/issue-parent-filter-bar";
 import { CalendarLayout } from "../calendar/roots/project-root";
 import { BaseGanttRoot } from "../gantt";
 import { KanBanLayout } from "../kanban/roots/project-root";
@@ -103,6 +104,7 @@ export const ProjectLayoutRoot = observer(function ProjectLayoutRoot() {
           <div className="relative flex h-full w-full flex-col overflow-hidden">
             {/* 状态深链（概览计数跳转，#4）：实例就绪后应用一次 */}
             <IssueStateDeepLink filter={projectWorkItemsFilter ?? null} />
+            <IssueParentFilterBar />
             {/* data-board-toolbar：工具行样式作用域锚点（theme-uikit.css 毯式幽灵化） */}
             {projectWorkItemsFilter && (
               <div data-board-toolbar className="sticky top-0 z-[3] bg-white/80 backdrop-blur-md">

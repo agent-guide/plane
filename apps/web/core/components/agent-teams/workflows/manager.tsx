@@ -155,9 +155,13 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
       try {
         const version = await orchestrationService.saveDraftVersion(workspaceSlug!, projectId, workflow.id);
         const published = await orchestrationService.publishVersion(workspaceSlug!, projectId, workflow.id, version.id);
+        // 发布预览（状态专项设计 §8.2）：告诉用户有几个步骤会各创建一张子工作项。
+        const draftNodes = (workflow.draft as { nodes?: { data?: { childIssue?: boolean } }[] } | null)?.nodes ?? [];
+        const childSteps = draftNodes.filter((node) => node.data?.childIssue === true).length;
+        const childNote = childSteps > 0 ? ` ${t("agent_teams_workflows_publish_children", { count: childSteps })}` : "";
         setMessage(
           published.status === "published"
-            ? t("agent_teams_workflows_publish_ok", { version: String(published.version) })
+            ? `${t("agent_teams_workflows_publish_ok", { version: String(published.version) })}${childNote}`
             : `${t("agent_teams_workflows_publish_failed")}：${published.status}`
         );
         await load();

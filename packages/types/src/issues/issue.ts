@@ -86,6 +86,11 @@ export type TBaseIssue = {
   execution_running_steps?: number;
   /** 执行绑定子卡：流程仍托管这张卡片（状态随所属步骤变化）。 */
   execution_managed_active?: boolean;
+  /** 主卡：流程为它创建的子卡进度（只统计仍在执行的流程）。 */
+  child_total?: number;
+  child_done?: number;
+  child_waiting?: number;
+  child_failed?: number;
   execution_managed?: {
     executionId: string;
     rootIssueId: string;

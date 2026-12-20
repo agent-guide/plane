@@ -176,6 +176,10 @@ export class IssueStore implements IIssueStore {
       execution_waiting_for_user: issue?.execution_waiting_for_user,
       execution_running_steps: issue?.execution_running_steps,
       execution_managed_active: issue?.execution_managed_active,
+      child_total: issue?.child_total,
+      child_done: issue?.child_done,
+      child_waiting: issue?.child_waiting,
+      child_failed: issue?.child_failed,
       execution_managed: issue?.execution_managed,
     };
 

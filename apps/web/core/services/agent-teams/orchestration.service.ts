@@ -774,7 +774,12 @@ export type OrchestrationIssueStatusAction = {
 };
 
 export async function getWorkItemStatusActions(workspace: string, projectId: string, issueId: string) {
-  return request<{ actions: OrchestrationIssueStatusAction[]; executionId: string | null }>(
+  return request<{
+    actions: OrchestrationIssueStatusAction[];
+    executionId: string | null;
+    /** 流程托管的子卡：它那一步的待确认，可在子卡上直接答复。 */
+    pendingApproval?: (OrchestrationApproval & { canAnswer: boolean }) | null;
+  }>(
     `${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`
   );
 }

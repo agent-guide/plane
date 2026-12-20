@@ -195,6 +195,9 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
         <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_parallel_out", { count: outgoingCount })}</p>
       ) : null}
       {incomingCount > 1 ? <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_join_in")}</p> : null}
+      {data.childIssue === true ? (
+        <p className="mt-1 text-11 text-accent-primary">{t("agent_teams_canvas_child_badge")}</p>
+      ) : null}
       {routed ? <ConditionBranchLine nodeId={id} /> : null}
       <Handle
         type="source"

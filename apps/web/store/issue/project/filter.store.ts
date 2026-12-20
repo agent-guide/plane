@@ -28,6 +28,7 @@ import { IssueFilterHelperStore } from "../helpers/issue-filter-helper.store";
 // types
 import type { IIssueRootStore } from "../root.store";
 import { ProjectService } from "@/services/project";
+import { parentFilterStore } from "@/store/issue/parent-filter.store";
 // constants
 // services
 
@@ -130,7 +131,9 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
     ) => {
       const filterParams = this.getAppliedFilters(projectId);
       const paginationParams = this.getPaginationParams(filterParams, options, cursor, groupId, subGroupId);
-      return paginationParams;
+      const { parentId } = parentFilterStore;
+      // 只看某张主卡的子工作项时，子工作项必须可见，否则筛选结果为空。
+      return parentId ? { ...paginationParams, parent: parentId, sub_issue: true } : paginationParams;
     }
   );
 

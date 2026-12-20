@@ -26,6 +26,7 @@ import { cn, generateWorkItemLink } from "@plane/utils";
 import RenderIfVisible from "@/components/core/render-if-visible-HOC";
 import { ExecutionActivityBadges } from "@/core/components/agent-teams/execution-activity-badges";
 import { KanbanParentLine } from "./parent-line";
+import { ChildProgress } from "@/core/components/agent-teams/child-progress";
 import { HIGHLIGHT_CLASS, getIssueBlockId } from "@/components/issues/issue-layouts/utils";
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
 // hooks
@@ -136,6 +137,7 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
       </Tooltip>
 
       {issue.parent_id ? <KanbanParentLine issue={issue} workspaceSlug={workspaceSlug} /> : null}
+      <ChildProgress issue={issue} workspaceSlug={workspaceSlug} className="kanban-child-progress" />
 
       <ExecutionActivityBadges issue={issue} />
 

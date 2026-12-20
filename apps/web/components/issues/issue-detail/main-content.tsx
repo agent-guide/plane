@@ -36,6 +36,7 @@ import { IssueDetailMetaRow } from "./detail-meta-row";
 // components
 import { ExecutionMessageStream } from "@/core/components/agent-teams/execution-message-stream";
 import { ManagedWorkItemBanner } from "@/core/components/agent-teams/managed-work-item-banner";
+import { ManagedStepApproval } from "@/core/components/agent-teams/managed-step-approval";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
 import type { TIssueOperations } from "./root";
@@ -105,7 +106,6 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
     <>
       <div className="flex flex-col gap-4 pb-6">
         <div className="flex flex-col gap-5">
-          {issue.execution_managed ? <ManagedWorkItemBanner issue={issue} workspaceSlug={workspaceSlug} /> : null}
           <div className="flex h-6 items-center justify-between gap-4">
             <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 text-body-xs-medium">
               {issue.parent_id && (
@@ -244,6 +244,12 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           disabled={!isEditable || isArchived}
         />
       )}
+
+      {/* 流程创建的子卡：说明它属于哪个主工作项的哪一步，并就地答复该步骤的确认。 */}
+      {issue.execution_managed ? <ManagedWorkItemBanner issue={issue} workspaceSlug={workspaceSlug} /> : null}
+      {issue.execution_managed?.managed ? (
+        <ManagedStepApproval workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+      ) : null}
 
       {/* 执行协作消息流（12-07 消息流重构）：评论 + agent 过程 + 审批合流；
           未绑定团队的卡内部回退渲染既有 IssueActivity，行为不变 */}
