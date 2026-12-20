@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Hotovo",
   "agent_teams_activity_waiting_for_you": "Čeká na vás",
   "agent_teams_activity_waiting_for_others": "Čeká na potvrzení",
+  "agent_teams_canvas_create_child": "Vytvořit podřízený pracovní položku pro tento krok",
+  "agent_teams_canvas_child_hint": "Tento krok získá vlastní podřízenou pracovní položku s vlastním stavem a vlastníkem. Nastavení stavu níže se vztahují na tuto položku.",
+  "agent_teams_card_managed": "Spravováno workflow",
+  "agent_teams_managed_banner": "Spravováno workflow: krok „{step}“ v „{root}“. Stav se řídí tímto krokem.",
+  "agent_teams_managed_created": "Vytvořeno workflow: krok „{step}“ v „{root}“. Krok skončil, položku lze znovu upravovat.",
+  "agent_teams_managed_open_root": "Otevřít hlavní pracovní položku",
+  "agent_teams_managed_locked": "Tuto položku spravuje workflow. Stav se mění s krokem.",
   "agent_teams_activity_running_steps": "{count} kroků probíhá"
 }

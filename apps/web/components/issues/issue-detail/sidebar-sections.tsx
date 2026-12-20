@@ -183,7 +183,10 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
       </div>
 
       {/* Agent Teams 流程进度导航（属性组之后、审计元数据之前——活信息优先于静态时间戳） */}
-      <ExecutionProgressNav workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+      {/* 流程创建的子卡没有自己的流程进度：进度在主工作项里 */}
+      {issue.execution_managed ? null : (
+        <ExecutionProgressNav workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+      )}
 
       {auditRows.length > 0 && (
         <div className={cn("flex flex-col gap-1 py-6", { "opacity-60": disabled })}>

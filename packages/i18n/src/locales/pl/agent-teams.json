@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Gotowe",
   "agent_teams_activity_waiting_for_you": "Czeka na Ciebie",
   "agent_teams_activity_waiting_for_others": "Oczekuje na potwierdzenie",
+  "agent_teams_canvas_create_child": "Utwórz podrzędny element pracy dla tego kroku",
+  "agent_teams_canvas_child_hint": "Ten krok otrzyma własny podrzędny element pracy z własnym statusem i właścicielem. Poniższe ustawienia statusu dotyczą tego elementu.",
+  "agent_teams_card_managed": "Zarządzane przez przepływ",
+  "agent_teams_managed_banner": "Zarządzane przez przepływ: krok „{step}” w „{root}”. Status podąża za tym krokiem.",
+  "agent_teams_managed_created": "Utworzone przez przepływ: krok „{step}” w „{root}”. Krok zakończony, element można znów edytować.",
+  "agent_teams_managed_open_root": "Otwórz główny element pracy",
+  "agent_teams_managed_locked": "Ten element pracy jest zarządzany przez przepływ. Status zmienia się wraz z krokiem.",
   "agent_teams_activity_running_steps": "{count} kroków w toku"
 }

@@ -25,6 +25,7 @@ import { cn, generateWorkItemLink } from "@plane/utils";
 // components
 import RenderIfVisible from "@/components/core/render-if-visible-HOC";
 import { ExecutionActivityBadges } from "@/core/components/agent-teams/execution-activity-badges";
+import { KanbanParentLine } from "./parent-line";
 import { HIGHLIGHT_CLASS, getIssueBlockId } from "@/components/issues/issue-layouts/utils";
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
 // hooks
@@ -62,11 +63,13 @@ interface IssueDetailsBlockProps {
   updateIssue: ((projectId: string | null, issueId: string, data: Partial<TIssue>) => Promise<void>) | undefined;
   quickActions: TRenderQuickActions;
   isReadOnly: boolean;
+  workspaceSlug?: string;
   isEpic?: boolean;
 }
 
 const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props: IssueDetailsBlockProps) {
-  const { cardRef, issue, updateIssue, quickActions, isReadOnly, displayProperties, isEpic = false } = props;
+  const { cardRef, issue, updateIssue, quickActions, isReadOnly, displayProperties, workspaceSlug, isEpic = false } =
+    props;
   // refs
   const menuActionRef = useRef<HTMLButtonElement | null>(null);
   // states
@@ -131,6 +134,8 @@ const KanbanIssueDetailsBlock = observer(function KanbanIssueDetailsBlock(props:
           <span>{issue.name}</span>
         </div>
       </Tooltip>
+
+      {issue.parent_id ? <KanbanParentLine issue={issue} workspaceSlug={workspaceSlug} /> : null}
 
       <ExecutionActivityBadges issue={issue} />
 
@@ -303,6 +308,7 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
               updateIssue={updateIssue}
               quickActions={quickActions}
               isReadOnly={!canEditIssueProperties}
+              workspaceSlug={workspaceSlug}
               isEpic={isEpic}
             />
           </RenderIfVisible>

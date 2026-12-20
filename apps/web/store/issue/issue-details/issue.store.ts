@@ -175,6 +175,8 @@ export class IssueStore implements IIssueStore {
       execution_waiting: issue?.execution_waiting,
       execution_waiting_for_user: issue?.execution_waiting_for_user,
       execution_running_steps: issue?.execution_running_steps,
+      execution_managed_active: issue?.execution_managed_active,
+      execution_managed: issue?.execution_managed,
     };
 
     this.rootIssueDetailStore.rootIssueStore.issues.addIssue([issuePayload]);

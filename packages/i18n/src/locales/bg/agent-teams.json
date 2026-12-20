@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Готово",
   "agent_teams_activity_waiting_for_you": "Чака твоето потвърждение",
   "agent_teams_activity_waiting_for_others": "Чака потвърждение",
+  "agent_teams_canvas_create_child": "Създай дъщерен работен елемент за тази стъпка",
+  "agent_teams_canvas_child_hint": "Тази стъпка получава собствен дъщерен работен елемент със собствен статус и отговорник. Настройките за статус по-долу се отнасят за него.",
+  "agent_teams_card_managed": "Управлява се от процеса",
+  "agent_teams_managed_banner": "Управлява се от процеса: стъпка „{step}“ от „{root}“. Статусът следва тази стъпка.",
+  "agent_teams_managed_created": "Създаден от процеса: стъпка „{step}“ от „{root}“. Стъпката приключи, елементът отново може да се редактира.",
+  "agent_teams_managed_open_root": "Отвори основния елемент",
+  "agent_teams_managed_locked": "Този елемент се управлява от процеса. Статусът се променя със стъпката.",
   "agent_teams_activity_running_steps": "{count} стъпки в процес"
 }

@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Selesai",
   "agent_teams_activity_waiting_for_you": "Menunggu konfirmasi Anda",
   "agent_teams_activity_waiting_for_others": "Menunggu konfirmasi",
+  "agent_teams_canvas_create_child": "Buat item kerja anak untuk langkah ini",
+  "agent_teams_canvas_child_hint": "Langkah ini mendapatkan item kerja anaknya sendiri dengan status dan penanggung jawab sendiri. Pengaturan status di bawah berlaku untuk item tersebut.",
+  "agent_teams_card_managed": "Dikelola alur",
+  "agent_teams_managed_banner": "Dikelola alur: langkah “{step}” dari “{root}”. Statusnya mengikuti langkah tersebut.",
+  "agent_teams_managed_created": "Dibuat oleh alur: langkah “{step}” dari “{root}”. Langkah telah berakhir, item ini dapat diedit kembali.",
+  "agent_teams_managed_open_root": "Buka item utama",
+  "agent_teams_managed_locked": "Item ini dikelola alur. Statusnya berubah mengikuti langkahnya.",
   "agent_teams_activity_running_steps": "{count} langkah berjalan"
 }

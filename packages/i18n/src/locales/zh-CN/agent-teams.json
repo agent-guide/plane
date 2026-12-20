@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "完成",
   "agent_teams_activity_waiting_for_you": "等你确认",
   "agent_teams_activity_waiting_for_others": "等待确认",
+  "agent_teams_canvas_create_child": "为此步骤创建子工作项",
+  "agent_teams_canvas_child_hint": "此步骤会生成一张独立的子工作项，有自己的状态和负责人。下面的状态设置作用于这张子工作项，主工作项保持整体进度",
+  "agent_teams_card_managed": "由流程管理",
+  "agent_teams_managed_banner": "由流程管理：属于「{root}」的「{step}」步骤，状态随该步骤变化",
+  "agent_teams_managed_created": "由流程创建：属于「{root}」的「{step}」步骤。该步骤已结束，这张卡片可以正常编辑",
+  "agent_teams_managed_open_root": "打开主工作项",
+  "agent_teams_managed_locked": "这张工作项由流程管理，状态随所属步骤变化，步骤结束后才能手动修改",
   "agent_teams_activity_running_steps": "{count} 个步骤执行中"
 }

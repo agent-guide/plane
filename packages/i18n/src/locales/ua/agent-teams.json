@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Готово",
   "agent_teams_activity_waiting_for_you": "Чекає на вас",
   "agent_teams_activity_waiting_for_others": "Очікує підтвердження",
+  "agent_teams_canvas_create_child": "Створити дочірній робочий елемент для цього кроку",
+  "agent_teams_canvas_child_hint": "Цей крок отримає власний дочірній робочий елемент зі своїм статусом і відповідальною особою. Налаштування статусу нижче стосуються його.",
+  "agent_teams_card_managed": "Керується процесом",
+  "agent_teams_managed_banner": "Керується процесом: крок «{step}» у «{root}». Статус слідує за цим кроком.",
+  "agent_teams_managed_created": "Створено процесом: крок «{step}» у «{root}». Крок завершено, елемент знову можна редагувати.",
+  "agent_teams_managed_open_root": "Відкрити основний елемент",
+  "agent_teams_managed_locked": "Цей робочий елемент керується процесом. Статус змінюється разом із кроком.",
   "agent_teams_activity_running_steps": "Кроків виконується: {count}"
 }

@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Gata",
   "agent_teams_activity_waiting_for_you": "Așteaptă confirmarea ta",
   "agent_teams_activity_waiting_for_others": "Așteaptă confirmare",
+  "agent_teams_canvas_create_child": "Creează un element de lucru copil pentru acest pas",
+  "agent_teams_canvas_child_hint": "Acest pas primește propriul element de lucru copil, cu propriul statut și responsabil. Setările de statut de mai jos se aplică acelui element.",
+  "agent_teams_card_managed": "Gestionat de flux",
+  "agent_teams_managed_banner": "Gestionat de flux: pasul „{step}” din „{root}”. Statulul urmează acel pas.",
+  "agent_teams_managed_created": "Creat de flux: pasul „{step}” din „{root}”. Pasul s-a încheiat, elementul poate fi editat din nou.",
+  "agent_teams_managed_open_root": "Deschide elementul principal",
+  "agent_teams_managed_locked": "Acest element este gestionat de flux. Statul se schimbă odată cu pasul.",
   "agent_teams_activity_running_steps": "{count} pași în curs"
 }

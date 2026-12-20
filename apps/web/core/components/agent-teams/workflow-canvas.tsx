@@ -293,6 +293,8 @@ function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
       const value = String(n.data[field] ?? "").trim();
       if (value) data[field] = value;
     }
+    // 由用户显式开启；工具节点的开关不展示，也不会带上。
+    if (n.type !== "tool" && n.data.childIssue === true) data.childIssue = true;
     return {
       id: n.id,
       type: n.type,
@@ -853,6 +855,20 @@ export function WorkflowCanvasEditor({
                   <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_issue_status")}</p>
                   <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_issue_status_hint")}</p>
                 </div>
+                {selectedNode.type !== "tool" ? (
+                  <div className="grid gap-1">
+                    <div className="flex items-center gap-2 text-12 text-secondary">
+                      <Checkbox
+                        checked={selectedNode.data.childIssue === true}
+                        onChange={(e) => patchSelected({ childIssue: e.target.checked })}
+                      />
+                      {t("agent_teams_canvas_create_child")}
+                    </div>
+                    {selectedNode.data.childIssue === true ? (
+                      <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_child_hint")}</p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {(
                   [
                     ["issueStateId", "agent_teams_canvas_enter_state"],

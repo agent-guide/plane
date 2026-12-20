@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Gereed",
   "agent_teams_activity_waiting_for_you": "Wacht op jou",
   "agent_teams_activity_waiting_for_others": "Wacht op bevestiging",
+  "agent_teams_canvas_create_child": "Maak een onderliggend werkitem voor deze stap",
+  "agent_teams_canvas_child_hint": "Deze stap krijgt een eigen onderliggend werkitem met eigen status en eigenaar. De statusinstellingen hieronder gelden voor dat item.",
+  "agent_teams_card_managed": "Beheerd door workflow",
+  "agent_teams_managed_banner": "Beheerd door workflow: stap „{step}” van „{root}”. De status volgt die stap.",
+  "agent_teams_managed_created": "Gemaakt door de workflow: stap „{step}” van „{root}”. De stap is voorbij, dit item is weer bewerkbaar.",
+  "agent_teams_managed_open_root": "Hoofditem openen",
+  "agent_teams_managed_locked": "Dit werkitem wordt beheerd door de workflow. De status verandert met de stap.",
   "agent_teams_activity_running_steps": "{count} stappen bezig"
 }

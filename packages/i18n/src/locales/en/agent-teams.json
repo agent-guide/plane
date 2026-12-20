@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Done",
   "agent_teams_activity_waiting_for_you": "Waiting for you",
   "agent_teams_activity_waiting_for_others": "Waiting for confirmation",
+  "agent_teams_canvas_create_child": "Create a child work item for this step",
+  "agent_teams_canvas_child_hint": "This step gets its own child work item with its own status and owner. The status settings below apply to that child work item.",
+  "agent_teams_card_managed": "Managed by workflow",
+  "agent_teams_managed_banner": "Managed by the workflow: step “{step}” of “{root}”. Its status follows that step.",
+  "agent_teams_managed_created": "Created by the workflow: step “{step}” of “{root}”. The step has ended, so this card can be edited again.",
+  "agent_teams_managed_open_root": "Open the main work item",
+  "agent_teams_managed_locked": "This work item is managed by the workflow. Its status changes with its step.",
   "agent_teams_activity_running_steps": "{count} steps running"
 }

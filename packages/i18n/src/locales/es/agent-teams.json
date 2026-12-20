@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Listo",
   "agent_teams_activity_waiting_for_you": "Esperando tu confirmación",
   "agent_teams_activity_waiting_for_others": "Esperando confirmación",
+  "agent_teams_canvas_create_child": "Crear un elemento de trabajo secundario para este paso",
+  "agent_teams_canvas_child_hint": "Este paso obtiene su propio elemento de trabajo secundario, con su estado y responsable. Los ajustes de estado de abajo se aplican a ese elemento.",
+  "agent_teams_card_managed": "Gestionado por el flujo",
+  "agent_teams_managed_banner": "Gestionado por el flujo: paso «{step}» de «{root}». Su estado sigue ese paso.",
+  "agent_teams_managed_created": "Creado por el flujo: paso «{step}» de «{root}». El paso terminó, este elemento vuelve a ser editable.",
+  "agent_teams_managed_open_root": "Abrir el elemento principal",
+  "agent_teams_managed_locked": "Este elemento lo gestiona el flujo. Su estado cambia con su paso.",
   "agent_teams_activity_running_steps": "{count} pasos en curso"
 }

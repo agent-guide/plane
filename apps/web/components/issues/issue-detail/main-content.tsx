@@ -35,6 +35,7 @@ import { DescriptionOverflow } from "./description-overflow";
 import { IssueDetailMetaRow } from "./detail-meta-row";
 // components
 import { ExecutionMessageStream } from "@/core/components/agent-teams/execution-message-stream";
+import { ManagedWorkItemBanner } from "@/core/components/agent-teams/managed-work-item-banner";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
 import type { TIssueOperations } from "./root";
@@ -104,6 +105,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
     <>
       <div className="flex flex-col gap-4 pb-6">
         <div className="flex flex-col gap-5">
+          {issue.execution_managed ? <ManagedWorkItemBanner issue={issue} workspaceSlug={workspaceSlug} /> : null}
           <div className="flex h-6 items-center justify-between gap-4">
             <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 text-body-xs-medium">
               {issue.parent_id && (

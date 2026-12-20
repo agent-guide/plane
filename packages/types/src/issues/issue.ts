@@ -84,6 +84,16 @@ export type TBaseIssue = {
   execution_waiting?: boolean;
   execution_waiting_for_user?: boolean;
   execution_running_steps?: number;
+  /** 执行绑定子卡：流程仍托管这张卡片（状态随所属步骤变化）。 */
+  execution_managed_active?: boolean;
+  execution_managed?: {
+    executionId: string;
+    rootIssueId: string;
+    rootIssueName: string;
+    nodeKey: string;
+    nodeName: string;
+    managed: boolean;
+  } | null;
 };
 
 type IssueRelation = {

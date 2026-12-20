@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "완료",
   "agent_teams_activity_waiting_for_you": "내 확인 대기",
   "agent_teams_activity_waiting_for_others": "확인 대기",
+  "agent_teams_canvas_create_child": "이 단계의 하위 작업 항목 만들기",
+  "agent_teams_canvas_child_hint": "이 단계는 자체 상태와 담당자를 가진 하위 작업 항목을 갖습니다. 아래 상태 설정은 해당 하위 작업 항목에 적용됩니다.",
+  "agent_teams_card_managed": "흐름이 관리함",
+  "agent_teams_managed_banner": "흐름이 관리함: “{root}”의 “{step}” 단계입니다. 상태는 이 단계를 따릅니다.",
+  "agent_teams_managed_created": "흐름이 생성함: “{root}”의 “{step}” 단계입니다. 단계가 종료되어 이 카드는 다시 편집할 수 있습니다.",
+  "agent_teams_managed_open_root": "기본 작업 항목 열기",
+  "agent_teams_managed_locked": "이 작업 항목은 흐름이 관리합니다. 상태는 해당 단계에 따라 바뀝니다.",
   "agent_teams_activity_running_steps": "{count}개 단계 진행 중"
 }

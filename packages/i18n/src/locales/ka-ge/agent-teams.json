@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "მზადაა",
   "agent_teams_activity_waiting_for_you": "თქვენ დადასტურებას ელოდება",
   "agent_teams_activity_waiting_for_others": "ელოდება დადასტურებას",
+  "agent_teams_canvas_create_child": "შექმენი შვილობილი სამუშაო ელემენტი ამ ნაბიჯისთვის",
+  "agent_teams_canvas_child_hint": "ამ ნაბიჯისთვის შეიქმნება ცალკე შვილობილი სამუშაო ელემენტი საკუთარი სტატუსითა და პასუხისმგებლით. ქვემოთ მოცემული სტატუსის პარამეტრები მას ეხება.",
+  "agent_teams_card_managed": "მართავა პროცესი",
+  "agent_teams_managed_banner": "მართავა პროცესი: “{root}”-ის ნაბიჯი “{step}”. სტატუსი ამ ნაბიჯს მიყვება.",
+  "agent_teams_managed_created": "პროცესის მიერ შექმნილი: “{root}”-ის ნაბიჯი “{step}”. ნაბიჯი დასრულებულია, ელემენტი ხელახლა რედაქტირებადია.",
+  "agent_teams_managed_open_root": "გახსენი მთავარი ელემენტი",
+  "agent_teams_managed_locked": "ეს ელემენტი პროცესის მიერ იმართება. სტატუსი ნაბიჯთან ერთად იცვლება.",
   "agent_teams_activity_running_steps": "{count} ნაბიჯი მიმდინარეობს"
 }

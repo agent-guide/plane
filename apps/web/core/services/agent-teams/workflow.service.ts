@@ -23,6 +23,8 @@ export type WorkflowGraphNodeData = {
   issueStateId?: string;
   waitingIssueStateId?: string;
   failureIssueStateId?: string;
+  /** 执行绑定子卡：此步骤为自己创建一张子工作项（状态字段作用于子卡）。 */
+  childIssue?: boolean;
   [key: string]: unknown;
 };
 export type WorkflowGraphNode = {

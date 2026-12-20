@@ -68,6 +68,12 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
     async (issue: TIssue, targetStateId: string, targetStateName?: string | null): Promise<StateMoveResult> => {
       if (!workspaceSlug || !issue.project_id) return { kind: "native" };
 
+      // 流程托管的子卡：状态随所属步骤变化，说明原因并指向主工作项。
+      if (issue.execution_managed_active === true) {
+        setToast({ type: TOAST_TYPE.INFO, title: t("agent_teams_card_managed"), message: t("agent_teams_managed_locked") });
+        return { kind: "blocked" };
+      }
+
       // 列表已经带了执行标记：在跑的流程直接拦下，不多发一次请求。
       if (issue.execution_active === true) {
         notifyExecutionStateLocked();

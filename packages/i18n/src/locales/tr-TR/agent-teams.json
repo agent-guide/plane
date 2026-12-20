@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Bitti",
   "agent_teams_activity_waiting_for_you": "Onayın bekleniyor",
   "agent_teams_activity_waiting_for_others": "Onay bekleniyor",
+  "agent_teams_canvas_create_child": "Bu adım için bir alt iş öğesi oluştur",
+  "agent_teams_canvas_child_hint": "Bu adım, kendi durumu ve sorumlusu olan ayrı bir alt iş öğesi alır. Aşağıdaki durum ayarları bu alt iş öğesi için geçerlidir.",
+  "agent_teams_card_managed": "Akış tarafından yönetiliyor",
+  "agent_teams_managed_banner": "Akış tarafından yönetiliyor: “{root}” içindeki “{step}” adımı. Durumu bu adımı izler.",
+  "agent_teams_managed_created": "Akış tarafından oluşturuldu: “{root}” içindeki “{step}” adımı. Adım sona erdi, bu kart yeniden düzenlenebilir.",
+  "agent_teams_managed_open_root": "Ana iş öğesini aç",
+  "agent_teams_managed_locked": "Bu iş öğesi akış tarafından yönetiliyor. Durumu adımıyla birlikte değişir.",
   "agent_teams_activity_running_steps": "{count} adım sürüyor"
 }

@@ -795,5 +795,12 @@
   "agent_teams_state_finish": "Fertig",
   "agent_teams_activity_waiting_for_you": "Wartet auf Sie",
   "agent_teams_activity_waiting_for_others": "Wartet auf Bestätigung",
+  "agent_teams_canvas_create_child": "Für diesen Schritt ein untergeordnetes Arbeitselement anlegen",
+  "agent_teams_canvas_child_hint": "Dieser Schritt erhält ein eigenes untergeordnetes Arbeitselement mit eigenem Status und Verantwortlichen. Die Status-Einstellungen unten gelten für dieses Element.",
+  "agent_teams_card_managed": "Vom Workflow verwaltet",
+  "agent_teams_managed_banner": "Vom Workflow verwaltet: Schritt „{step}“ von „{root}“. Der Status folgt diesem Schritt.",
+  "agent_teams_managed_created": "Vom Workflow erstellt: Schritt „{step}“ von „{root}“. Der Schritt ist beendet, dieses Element ist wieder bearbeitbar.",
+  "agent_teams_managed_open_root": "Haupt-Arbeitselement öffnen",
+  "agent_teams_managed_locked": "Dieses Arbeitselement wird vom Workflow verwaltet. Sein Status ändert sich mit seinem Schritt.",
   "agent_teams_activity_running_steps": "{count} Schritte in Arbeit"
 }
