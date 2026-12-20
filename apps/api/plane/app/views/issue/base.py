@@ -33,6 +33,7 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.errors import error_payload
+from plane.orchestration.issue_activity import execution_activity_annotations
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers import (
     IssueCreateSerializer,
@@ -229,8 +230,6 @@ class IssueViewSet(BaseViewSet):
         # Agent Teams extension（编排域，2026-11-05 修正）：执行中标记注解加在
         # 服务主列表的视图上——首版误加到分页视图（IssuePaginatedViewSet），
         # 主列表（前端 getIssuesFromServer 实际消费的端点）没带上。
-        from plane.orchestration.models import WorkItemExecution
-        from plane.orchestration.state_machine import TERMINAL_STATUSES
         issues = (
             issues.annotate(
                 cycle_id=Subquery(
@@ -238,11 +237,7 @@ class IssueViewSet(BaseViewSet):
                 )
             )
             .annotate(
-                execution_active=Exists(
-                    WorkItemExecution.objects.filter(
-                        issue_id=OuterRef("id")).exclude(
-                        business_status__in=list(TERMINAL_STATUSES))
-                ))
+                **execution_activity_annotations(self.request.user.id))
             .annotate(
                 link_count=Subquery(
                     IssueLink.objects.filter(issue=OuterRef("id"))
@@ -701,13 +696,10 @@ class IssueViewSet(BaseViewSet):
         # 流程单向维护（执行状态→按 external_id 打标），人工改状态会被后续投影
         # 覆盖产生「卡 Done 但收件箱还挂待确认」分叉——fail-closed 拒绝并引导
         # 先取消执行。前端以此错误码做统一提示（详情只读提示/看板拖拽回弹同源）。
-        if "state" in request.data:
-            from plane.orchestration.models import WorkItemExecution
-            from plane.orchestration.state_machine import TERMINAL_STATUSES
-            if WorkItemExecution.objects.filter(
-                    issue_id=issue.id).exclude(
-                    business_status__in=list(TERMINAL_STATUSES)).exists():
-                return Response(error_payload("execution_state_locked"), status=409)
+        from plane.orchestration.issue_status_actions import native_state_update_error
+        rejected = native_state_update_error(issue, request.data)
+        if rejected:
+            return Response(error_payload(rejected), status=409)
 
         current_instance = json.dumps(IssueDetailSerializer(issue).data, cls=DjangoJSONEncoder)
 
@@ -899,10 +891,6 @@ class IssuePaginatedViewSet(BaseViewSet):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def list(self, request, slug, project_id):
-        # Agent Teams extension：执行中标记（annotation 用，状态锁 #11）
-        from plane.orchestration.models import WorkItemExecution
-        from plane.orchestration.state_machine import TERMINAL_STATUSES
-
         cursor = request.GET.get("cursor", None)
         is_description_required = request.GET.get("description", "false")
         updated_at = request.GET.get("updated_at__gt", None)
@@ -938,6 +926,10 @@ class IssuePaginatedViewSet(BaseViewSet):
             # Agent Teams extension（编排域，2026-11-04）：卡是否在团队流程执行中
             # ——前端据此做状态只读提示/看板拖拽回弹（状态锁 #11）
             "execution_active",
+            # 状态专项设计 §9：卡片标记所需的等待与执行信息
+            "execution_waiting",
+            "execution_waiting_for_user",
+            "execution_running_steps",
         ]
 
         if str(is_description_required).lower() == "true":
@@ -968,11 +960,7 @@ class IssuePaginatedViewSet(BaseViewSet):
             queryset = queryset.filter(updated_at__gt=updated_at)
 
         queryset = queryset.annotate(
-            execution_active=Exists(
-                WorkItemExecution.objects.filter(
-                    issue_id=OuterRef("id")).exclude(
-                    business_status__in=list(TERMINAL_STATUSES))
-            ),
+            **execution_activity_annotations(request.user.id),
             label_ids=Coalesce(
                 Subquery(
                     IssueLabel.objects.filter(issue_id=OuterRef("pk"))
@@ -1025,8 +1013,6 @@ class IssueDetailEndpoint(BaseAPIView):
     filterset_class = IssueFilterSet
 
     def apply_annotations(self, issues):
-        from plane.orchestration.models import WorkItemExecution
-        from plane.orchestration.state_machine import TERMINAL_STATUSES
         return (
             issues.annotate(
                 cycle_id=Subquery(
@@ -1034,11 +1020,7 @@ class IssueDetailEndpoint(BaseAPIView):
                 )
             )
             .annotate(
-                execution_active=Exists(
-                    WorkItemExecution.objects.filter(
-                        issue_id=OuterRef("id")).exclude(
-                        business_status__in=list(TERMINAL_STATUSES))
-                ))
+                **execution_activity_annotations(request.user.id))
             .annotate(
                 link_count=IssueLink.objects.filter(issue=OuterRef("id"))
                 .order_by()

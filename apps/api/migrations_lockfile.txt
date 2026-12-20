@@ -4,8 +4,8 @@
 # A merge conflict here means another PR added a migration to the same app first:
 # merge preview, delete your migration, and run makemigrations again.
 
-db: 0128_alter_cycle_timezone_alter_project_timezone_and_more
+db: 0129_state_lifecycle
 
 license: 0006_instance_is_current_version_deprecated
 
-orchestration: 0033_close_terminal_active_nodes
+orchestration: 0034_issuestatuschange

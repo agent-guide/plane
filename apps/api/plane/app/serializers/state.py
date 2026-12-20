@@ -11,6 +11,9 @@ from plane.db.models import State, StateGroup
 
 class StateSerializer(BaseSerializer):
     order = serializers.FloatField(required=False)
+    # The execution status this State carries for team workflows, if any. The UI
+    # explains "hand this status over" from it; the raw external tag stays internal.
+    workflow_role = serializers.SerializerMethodField()
 
     class Meta:
         model = State
@@ -24,10 +27,18 @@ class StateSerializer(BaseSerializer):
             "default",
             "description",
             "sequence",
+            "archived_at",
+            "is_archived",
+            "workflow_role",
             "order",
         ]
         # Defaults only change through mark_as_default, which also clears the old one
-        read_only_fields = ["workspace", "project", "default"]
+        read_only_fields = ["workspace", "project", "default", "archived_at", "is_archived", "workflow_role"]
+
+    def get_workflow_role(self, obj):
+        from plane.db.models.state import RUNTIME_STATE_ROLES
+
+        return obj.external_id if obj.external_id in RUNTIME_STATE_ROLES else None
 
     def validate(self, attrs):
         if attrs.get("group") == StateGroup.TRIAGE.value:

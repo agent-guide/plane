@@ -93,12 +93,17 @@ def start_publish(*, workflow: WorkflowDefinition, user_id, version_id=None,
     from django.core.exceptions import ValidationError
     try:
         valid_state_references = not state_ids or State.objects.filter(
-            project=workflow.project, id__in=state_ids).count() == len(state_ids)
+            project=workflow.project, id__in=state_ids, archived_at__isnull=True).count() == len(state_ids)
     except (ValueError, TypeError, ValidationError):
         valid_state_references = False
     if not valid_state_references:
         raise TeamDomainError(
             "workflow_definition_invalid", "Work item status references must belong to the current project")
+    # A project that relies on runtime status roles must still have every role assigned.
+    from .issue_state_sync import missing_state_roles
+    _missing_roles = missing_state_roles(workflow.project_id)
+    if _missing_roles:
+        raise TeamDomainError("state_role_missing", "Project status roles are not assigned: " + ", ".join(_missing_roles))
     # 成员收敛 §3.1（通用 Agent 取缔）：AI/条件节点的执行者必选——
     # 现状 worker 对空 expertId 直接报 no agent reference，发布期拦截属修复校验洞
     for node in ((draft_version.definition or {}).get("nodes") or []):
@@ -111,8 +116,17 @@ def start_publish(*, workflow: WorkflowDefinition, user_id, version_id=None,
             capability_validator(draft_version.definition)
         except ValueError as exc:
             raise TeamDomainError("workflow_definition_invalid", str(exc))
-    draft_version.status = WorkflowVersion.Status.PUBLISHING
-    draft_version.save(update_fields=["status", "updated_at"])
+    # Serialize publication with State archival. The state rows are locked only
+    # after external capability validation; archive_state takes the same lock.
+    with transaction.atomic():
+        valid_locked_references = not state_ids or State.objects.select_for_update().filter(
+            project=workflow.project, id__in=state_ids, archived_at__isnull=True,
+        ).count() == len(state_ids)
+        if not valid_locked_references:
+            raise TeamDomainError(
+                "workflow_definition_invalid", "Work item status references must be active in the current project")
+        draft_version.status = WorkflowVersion.Status.PUBLISHING
+        draft_version.save(update_fields=["status", "updated_at"])
     return draft_version
 
 

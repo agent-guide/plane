@@ -1936,6 +1936,41 @@ class ProjectRuntimeOverviewEndpoint(OrchestrationBaseView):
         })
 
 
+class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_MEMBER, PJ_MEMBER)
+
+    def get(self, request, slug, project_id, issue_id):
+        from plane.db.models import Issue
+        from .issue_status_actions import available_issue_actions
+        issue = Issue.objects.filter(project__workspace__slug=slug, project_id=project_id, id=issue_id).first()
+        if issue is None:
+            return Response({"error": "not found"}, status=404)
+        result = available_issue_actions(issue)
+        return Response({
+            "actions": result["actions"],
+            "executionId": str(result["execution"].id) if result["execution"] else None,
+        })
+
+    def post(self, request, slug, project_id, issue_id):
+        from plane.db.models import Issue
+        from .issue_status_actions import execute_issue_action
+        try:
+            with transaction.atomic():
+                # Serializes same-request retries and concurrent entry actions.
+                issue = Issue.objects.select_for_update().get(
+                    project__workspace__slug=slug, project_id=project_id, id=issue_id)
+                execution = execute_issue_action(
+                    issue=issue, user=request.user,
+                    action_id=str(request.data.get("actionId") or ""),
+                    request_key=str(request.data.get("requestKey") or ""),
+                )
+            return Response({"executionId": str(execution.id)}, status=201)
+        except Issue.DoesNotExist:
+            return Response({"error": "not found"}, status=404)
+        except TeamDomainError as exc:
+            return _error_response(exc)
+
+
 class WorkItemRuntimeEndpoint(OrchestrationBaseView):
     project_roles = (PJ_GUEST, PJ_GUEST)  # 授权声明（default-deny 基类）
     """工作项详情运行时面板（§12.3）：执行摘要 + 结构化时间线，一次给全。

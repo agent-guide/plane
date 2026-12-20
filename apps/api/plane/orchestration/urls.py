@@ -16,6 +16,7 @@ from .views import (
     EngineEventEndpoint, ProjectBindingsEndpoint, ProjectExecutionsEndpoint,
     StartExecutionEndpoint, TeamQuotaEndpoint, TeamProjectsEndpoint, TeamActiveTasksEndpoint, TeamMemberWorkloadEndpoint,
     TeamAgentCatalogEndpoint, ProjectTeamPanelEndpoint, WorkItemRuntimeEndpoint,
+    WorkItemStatusActionsEndpoint,
     ProjectRuntimeOverviewEndpoint,
     ProjectWorkflowDetailEndpoint, ProjectWorkflowsEndpoint, TeamDetailEndpoint,
     TeamLifecycleEndpoint, TeamMemberDetailEndpoint, TeamMembersEndpoint, TeamShareableIssuesEndpoint,
@@ -72,6 +73,7 @@ path("workspaces/<str:slug>/agent-teams/conversations/<str:conversation_id>/mess
     path("workspaces/<str:slug>/projects/<uuid:project_id>/runtime-overview/", ProjectRuntimeOverviewEndpoint.as_view(), name="orchestration-runtime-overview"),
     path("workspaces/<str:slug>/projects/<uuid:project_id>/executions/", ProjectExecutionsEndpoint.as_view(), name="orchestration-executions"),
     path("workspaces/<str:slug>/projects/<uuid:project_id>/executions/start/", StartExecutionEndpoint.as_view(), name="orchestration-execution-start"),
+    path("workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/status-actions/", WorkItemStatusActionsEndpoint.as_view(), name="orchestration-work-item-status-actions"),
     path("workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/runtime/", WorkItemRuntimeEndpoint.as_view(), name="orchestration-work-item-runtime"),
     path("internal/agent-teams/events/", EngineEventEndpoint.as_view(http_method_names=["post"]), name="orchestration-engine-events"),
 ]

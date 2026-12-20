@@ -23,15 +23,19 @@ def aggregated_status(*, current: str, engine_run_ref: str, node_statuses: list[
     return "running"
 
 
-def _sync_execution_projections(execution):
+def _sync_execution_projections(execution, event_id: str = ""):
     try:
         from .issue_state_sync import sync_issue_state
         from .execution_members import sync_execution_assignees
-        sync_issue_state(issue=execution.issue, business_status=execution.business_status, execution=execution)
+        sync_issue_state(issue=execution.issue, business_status=execution.business_status,
+                        execution=execution, event_id=event_id)
         sync_execution_assignees(execution)
     except Exception as exc:
         import logging
-        logging.getLogger("plane.orchestration").exception("execution projection failed: %s", exc)
+        # issue_state_projection_failed is a stable marker operators can alert on; execution
+        # facts are already committed, only the card/assignee projection is behind.
+        logging.getLogger("plane.orchestration").error(
+            "issue_state_projection_failed execution=%s error=%s", execution.id, exc, exc_info=True)
 
 
 def refresh_execution_status(execution, *, event_id: str):
@@ -45,7 +49,7 @@ def refresh_execution_status(execution, *, event_id: str):
         node_statuses=list(execution.node_records.values_list("status", flat=True)),
     )
     if target == execution.business_status:
-        _sync_execution_projections(execution)
+        _sync_execution_projections(execution, event_id)
         return execution
     if execution.business_status == "queued" and execution.engine_run_ref:
         # started 事件迟到/丢失但节点回调已证明引擎启动：先走法定 queued→running，
@@ -53,6 +57,6 @@ def refresh_execution_status(execution, *, event_id: str):
         execution = transition_execution(
             execution=execution, target="running", event_id=f"{event_id}:started")
     if target == execution.business_status:
-        _sync_execution_projections(execution)
+        _sync_execution_projections(execution, event_id)
         return execution
     return transition_execution(execution=execution, target=target, event_id=event_id)

@@ -8,6 +8,7 @@ from django.db import transaction
 # Module imports
 from .base import BaseSerializer
 from plane.db.models import State, StateGroup
+from plane.db.models.state import RUNTIME_STATE_ROLES
 from rest_framework import serializers
 
 
@@ -19,10 +20,19 @@ class StateSerializer(BaseSerializer):
     and automatic default state switching for workflow management.
     """
 
+    is_archived = serializers.SerializerMethodField()
+    workflow_role = serializers.SerializerMethodField()
+
     def validate(self, data):
         if data.get("group", None) == StateGroup.TRIAGE.value:
             raise serializers.ValidationError("Cannot create triage state")
         return data
+
+    def get_is_archived(self, obj):
+        return obj.archived_at is not None
+
+    def get_workflow_role(self, obj):
+        return obj.external_id if obj.external_id in RUNTIME_STATE_ROLES else None
 
     def save(self, **kwargs):
         # Clear the old default only once the new one is saved, so a failed save keeps it
@@ -44,6 +54,9 @@ class StateSerializer(BaseSerializer):
             "workspace",
             "project",
             "deleted_at",
+            "archived_at",
+            "is_archived",
+            "workflow_role",
             "slug",
         ]
 

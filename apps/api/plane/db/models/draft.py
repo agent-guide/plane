@@ -87,10 +87,12 @@ class DraftIssue(WorkspaceBaseModel):
                 from plane.db.models import State
 
                 default_state = State.objects.filter(
-                    ~models.Q(is_triage=True), project=self.project, default=True
+                    ~models.Q(is_triage=True), project=self.project, default=True, archived_at__isnull=True
                 ).first()
                 if default_state is None:
-                    random_state = State.objects.filter(~models.Q(is_triage=True), project=self.project).first()
+                    random_state = State.objects.filter(
+                        ~models.Q(is_triage=True), project=self.project, archived_at__isnull=True
+                    ).first()
                     self.state = random_state
                 else:
                     self.state = default_state

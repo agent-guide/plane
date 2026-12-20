@@ -14,7 +14,13 @@ from drf_spectacular.utils import OpenApiResponse, OpenApiRequest
 # Module imports
 from plane.api.serializers import StateSerializer
 from plane.app.permissions import ProjectAdminPermission, ProjectEntityPermission
-from plane.db.models import Issue, State
+from plane.db.models import State
+from plane.services.state import (
+    RUNTIME_STATE_ROLES,
+    StateConfigurationError,
+    delete_state,
+    update_state,
+)
 from .base import BaseAPIView
 from plane.utils.openapi import (
     state_docs,
@@ -92,6 +98,9 @@ class StateListCreateAPIEndpoint(BaseAPIView):
         try:
             serializer = StateSerializer(data=request.data)
             if serializer.is_valid():
+                if request.data.get("external_id") in RUNTIME_STATE_ROLES:
+                    exc = StateConfigurationError("state_role_reserved")
+                    return Response(exc.payload(), status=exc.status)
                 if (
                     request.data.get("external_id")
                     and request.data.get("external_source")
@@ -239,24 +248,11 @@ class StateDetailAPIEndpoint(BaseAPIView):
         Permanently remove a workflow state from a project.
         Default states and states with existing work items cannot be deleted.
         """
-        state = State.objects.get(is_triage=False, pk=state_id, project_id=project_id, workspace__slug=slug)
-
-        if state.default:
-            return Response(
-                {"error": "Default state cannot be deleted"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check for any issues in the state
-        issue_exist = Issue.objects.filter(state=state_id).exists()
-
-        if issue_exist:
-            return Response(
-                {"error": "The state is not empty, only empty states can be deleted"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        state.delete()
+        state = self.get_queryset().get(pk=state_id)
+        try:
+            delete_state(state=state)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @state_docs(
@@ -286,26 +282,16 @@ class StateDetailAPIEndpoint(BaseAPIView):
         Partially update an existing workflow state's properties like name, color, or group.
         Validates external ID uniqueness if provided.
         """
-        state = State.objects.get(workspace__slug=slug, project_id=project_id, pk=state_id)
+        state = self.get_queryset().get(pk=state_id)
         serializer = StateSerializer(state, data=request.data, partial=True)
         if serializer.is_valid():
-            if (
-                request.data.get("external_id")
-                and (state.external_id != str(request.data.get("external_id")))
-                and State.objects.filter(
-                    project_id=project_id,
-                    workspace__slug=slug,
-                    external_source=request.data.get("external_source", state.external_source),
-                    external_id=request.data.get("external_id"),
-                ).exists()
-            ):
-                return Response(
-                    {
-                        "error": "State with the same external id and external source already exists",
-                        "id": str(state.id),
-                    },
-                    status=status.HTTP_409_CONFLICT,
+            try:
+                state = update_state(
+                    state=state,
+                    data=serializer.validated_data,
+                    requested_fields=request.data.keys(),
                 )
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_200_OK)
+            except StateConfigurationError as exc:
+                return Response(exc.payload(), status=exc.status)
+            return Response(StateSerializer(state).data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

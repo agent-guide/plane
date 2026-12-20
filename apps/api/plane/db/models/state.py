@@ -100,6 +100,12 @@ DEFAULT_STATES = [
 
 EXTERNAL_STATE_SOURCE = "experts-runtime"
 
+# 承载编排域执行状态落点的标签全集：按 external_id 寻址的投影只认这些值，
+# 带这些标签的状态属于流程职责，不能被普通编辑/删除绕过。
+RUNTIME_STATE_ROLES = frozenset(
+    {"queued", "running", "waiting_human", "blocked", "completed", "failed", "cancelled"}
+)
+
 # 旧默认色（2026-11-30 新色板之前）：按 (group, color) 精确识别未被动过的
 # 存量状态行——回填命令 align_state_palette 只改这些，用户自定义色不碰。
 LEGACY_DEFAULT_STATE_COLORS = {
@@ -148,6 +154,10 @@ class State(ProjectBaseModel):
     default = models.BooleanField(default=False)
     external_source = models.CharField(max_length=255, null=True, blank=True)
     external_id = models.CharField(max_length=255, blank=True, null=True)
+    # Archival is independent from soft deletion: archived definitions remain
+    # addressable by historical Issues and board columns, but cannot be selected
+    # for new work or new workflow versions.
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     objects = StateManager()
     all_state_objects = models.Manager()
@@ -156,6 +166,10 @@ class State(ProjectBaseModel):
     def __str__(self):
         """Return name of the state"""
         return f"{self.name} <{self.project.name}>"
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
 
     class Meta:
         unique_together = ["name", "project", "deleted_at"]
@@ -168,7 +182,7 @@ class State(ProjectBaseModel):
             # 编排域寻址标签唯一（同项目同标签只允许一态，防脏数据导致打标随机命中）
             models.UniqueConstraint(
                 fields=["project", "external_id"],
-                condition=Q(deleted_at__isnull=True) & ~Q(external_id="") & Q(external_id__isnull=False),
+                condition=Q(deleted_at__isnull=True) & Q(archived_at__isnull=True) & ~Q(external_id="") & Q(external_id__isnull=False),
                 name="state_unique_external_id_per_project",
             ),
         ]
@@ -187,3 +201,22 @@ class State(ProjectBaseModel):
                 self.sequence = last_id + 15000
 
         return super().save(*args, **kwargs)
+
+
+class StateIssueMigration(ProjectBaseModel):
+    """Recoverable, explicit batch migration of Issue.state references.
+
+    The batch stores the exact selected Issue IDs. Rollback only restores cards
+    that still point at target_state; later user/runtime changes are never
+    overwritten.
+    """
+
+    source_state = models.ForeignKey(State, on_delete=models.PROTECT, related_name="outgoing_issue_migrations")
+    target_state = models.ForeignKey(State, on_delete=models.PROTECT, related_name="incoming_issue_migrations")
+    issue_ids = models.JSONField(default=list)
+    reverted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "state_issue_migrations"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["project", "source_state", "created_at"])]

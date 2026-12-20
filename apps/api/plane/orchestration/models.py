@@ -523,6 +523,42 @@ class OrchestrationInbox(OrchestrationBaseModel):
     processed_at = models.DateTimeField(null=True, blank=True)
 
 
+# ---------------------------------------------------------------- 工作卡状态审计
+
+
+class IssueStatusChange(OrchestrationBaseModel):
+    """工作卡状态变化审计（issue-workflow-status-design §11）。
+
+    只增不改。卡片当前状态的唯一事实源仍是 Issue.state；这里回答「这次变化由哪条
+    规则、基于哪个执行/节点/事件产生」，供排查与对账重建使用。状态与流程版本存
+    ID 而非外键：状态日后被归档或物理删除，历史记录必须原样保留。
+    """
+
+    class Rule(models.TextChoices):
+        DEFAULT = "default", "Default projection"
+        MAPPED = "mapped", "Node mapping"
+        MIGRATION = "migration", "State migration"
+
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="orchestration_status_changes")
+    execution = models.ForeignKey(
+        "WorkItemExecution", on_delete=models.CASCADE, null=True, blank=True, related_name="status_changes")
+    rule = models.CharField(max_length=16, choices=Rule.choices)
+    from_state_id = models.CharField(max_length=64, blank=True, default="")
+    to_state_id = models.CharField(max_length=64)
+    workflow_version_id = models.CharField(max_length=64, blank=True, default="")
+    node_key = models.CharField(max_length=200, blank=True, default="")
+    # 控制状态（running/waiting_human/…）或节点状态，说明规则为何命中
+    cause = models.CharField(max_length=32, blank=True, default="")
+    event_id = models.CharField(max_length=64, blank=True, default="")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["issue", "-created_at"]),
+            models.Index(fields=["execution"]),
+        ]
+
+
 # ---------------------------------------------------------------- 历史桥
 
 

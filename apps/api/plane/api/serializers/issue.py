@@ -154,7 +154,9 @@ class IssueSerializer(BaseSerializer):
         # Check state is from the project only else raise validation error
         if (
             data.get("state")
-            and not State.objects.filter(project_id=self.context.get("project_id"), pk=data.get("state").id).exists()
+            and not State.objects.filter(
+                project_id=self.context.get("project_id"), pk=data.get("state").id, archived_at__isnull=True
+            ).exists()
         ):
             raise serializers.ValidationError("State is not valid please pass a valid state_id")
 

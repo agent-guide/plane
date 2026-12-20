@@ -232,8 +232,12 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         try:
             from plane.db.models import State
 
-            default_state = State.objects.filter(~models.Q(is_triage=True), project=self.project, default=True).first()
-            self.state = default_state or State.objects.filter(~models.Q(is_triage=True), project=self.project).first()
+            default_state = State.objects.filter(
+                ~models.Q(is_triage=True), project=self.project, default=True, archived_at__isnull=True
+            ).first()
+            self.state = default_state or State.objects.filter(
+                ~models.Q(is_triage=True), project=self.project, archived_at__isnull=True
+            ).first()
         except ImportError as e:
             log_exception(e)
 

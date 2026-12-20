@@ -182,6 +182,7 @@ class IssueCreateSerializer(BaseSerializer):
             and not state_manager.filter(
                 project_id=self.context.get("project_id"),
                 pk=attrs.get("state").id,
+                archived_at__isnull=True,
             ).exists()
         ):
             raise serializers.ValidationError("State is not valid please pass a valid state_id")
@@ -959,6 +960,11 @@ class IssueDetailSerializer(IssueSerializer):
     # Agent Teams extension（编排域，2026-11-04）：执行中标记（queryset 注解；
     # 未注解场景回退单查）。前端用于状态只读提示/看板拖拽回弹（状态锁 #11）。
     execution_active = serializers.SerializerMethodField()
+    # 状态专项设计 §9 卡片标记：等待确认、是否等我确认、正在执行的步骤数。
+    # 三个字段一次读出，未注解场景回退单查。
+    execution_waiting = serializers.SerializerMethodField()
+    execution_waiting_for_user = serializers.SerializerMethodField()
+    execution_running_steps = serializers.SerializerMethodField()
 
     class Meta(IssueSerializer.Meta):
         fields = IssueSerializer.Meta.fields + [
@@ -966,17 +972,31 @@ class IssueDetailSerializer(IssueSerializer):
             "is_subscribed",
             "is_intake",
             "execution_active",
+            "execution_waiting",
+            "execution_waiting_for_user",
+            "execution_running_steps",
         ]
         read_only_fields = fields
 
+    def _execution_activity(self, obj) -> dict:
+        from plane.orchestration.issue_activity import execution_activity_json
+        if not hasattr(obj, "_execution_activity"):
+            user = self.context.get("request").user if self.context.get("request") else None
+            activity = execution_activity_json(obj, user.id if user and user.is_authenticated else None)
+            object.__setattr__(obj, "_execution_activity", activity)
+        return obj._execution_activity
+
     def get_execution_active(self, obj) -> bool:
-        annotated = getattr(obj, "execution_active", None)
-        if annotated is not None:
-            return bool(annotated)
-        from plane.orchestration.models import WorkItemExecution
-        from plane.orchestration.state_machine import TERMINAL_STATUSES
-        return WorkItemExecution.objects.filter(
-            issue_id=obj.id).exclude(business_status__in=list(TERMINAL_STATUSES)).exists()
+        return self._execution_activity(obj)["execution_active"]
+
+    def get_execution_waiting(self, obj) -> bool:
+        return self._execution_activity(obj)["execution_waiting"]
+
+    def get_execution_waiting_for_user(self, obj) -> bool:
+        return self._execution_activity(obj)["execution_waiting_for_user"]
+
+    def get_execution_running_steps(self, obj) -> int:
+        return self._execution_activity(obj)["execution_running_steps"]
 
 
 class IssuePublicSerializer(BaseSerializer):

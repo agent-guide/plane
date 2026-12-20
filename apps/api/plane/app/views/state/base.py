@@ -3,11 +3,11 @@
 # See the LICENSE file for details.
 
 # Python imports
+import json
 from itertools import groupby
 from collections import defaultdict
 
 # Django imports
-from django.db.models import Case, Value, When
 from django.db.utils import IntegrityError
 
 # Third party imports
@@ -18,7 +18,20 @@ from rest_framework import status
 from .. import BaseViewSet, BaseAPIView
 from plane.app.serializers import StateSerializer
 from plane.app.permissions import ROLE, allow_permission
-from plane.db.models import State, Issue
+from plane.db.models import State, StateIssueMigration
+from plane.services.state import (
+    RUNTIME_STATE_ROLES,
+    StateConfigurationError,
+    archive_state,
+    delete_state,
+    mark_state_default,
+    migrate_state_issues,
+    move_runtime_role,
+    rollback_state_issue_migration,
+    state_references,
+    state_work_items,
+    update_state,
+)
 from plane.utils.cache import invalidate_cache
 
 
@@ -59,6 +72,9 @@ class StateViewSet(BaseViewSet):
         try:
             serializer = StateSerializer(data=request.data)
             if serializer.is_valid():
+                if request.data.get("external_id") in RUNTIME_STATE_ROLES:
+                    exc = StateConfigurationError("state_role_reserved")
+                    return Response(exc.payload(), status=exc.status)
                 serializer.save(project_id=project_id)
                 return Response(serializer.data, status=status.HTTP_200_OK)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -76,9 +92,15 @@ class StateViewSet(BaseViewSet):
             state = self.get_queryset().get(pk=pk)
             serializer = StateSerializer(state, data=request.data, partial=True)
             if serializer.is_valid():
-                serializer.save()
-                return Response(serializer.data, status=status.HTTP_200_OK)
+                state = update_state(
+                    state=state,
+                    data=serializer.validated_data,
+                    requested_fields=request.data.keys(),
+                )
+                return Response(StateSerializer(state).data, status=status.HTTP_200_OK)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
         except IntegrityError as e:
             if "already exists" in str(e):
                 return Response(
@@ -118,41 +140,107 @@ class StateViewSet(BaseViewSet):
     @invalidate_cache(path="workspaces/:slug/states/", url_params=True, user=False)
     def mark_as_default(self, request, slug, project_id, pk):
         state = self.get_queryset().get(pk=pk)
-        # One UPDATE, so concurrent calls can't leave the project with zero or two defaults
-        State.objects.filter(project_id=project_id).update(
-            default=Case(When(pk=state.pk, then=Value(True)), default=Value(False))
-        )
+        try:
+            mark_state_default(state=state)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @allow_permission([ROLE.ADMIN])
+    def references(self, request, slug, project_id, pk):
+        state = self.get_queryset().get(pk=pk)
+        return Response(state_references(state), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN])
+    def work_items(self, request, slug, project_id, pk):
+        """One page of the cards a State still holds, for the explicit migration dialog."""
+        state = self.get_queryset().get(pk=pk)
+        after = request.query_params.get("after")
+        try:
+            cursor = json.loads(after) if after else None
+            if cursor is not None and not isinstance(cursor, dict):
+                raise TypeError
+            return Response(state_work_items(state=state, after=cursor), status=status.HTTP_200_OK)
+        except (ValueError, TypeError):
+            return Response(StateConfigurationError("state_issue_migration_batch_invalid").payload(), status=400)
+
+    @allow_permission([ROLE.ADMIN])
+    @invalidate_cache(path="workspaces/:slug/states/", url_params=True, user=False)
+    def move_role(self, request, slug, project_id, pk):
+        state = self.get_queryset().get(pk=pk)
+        replacement = self.get_queryset().filter(pk=request.data.get("replacement_state_id")).first()
+        if replacement is None:
+            return Response(
+                StateConfigurationError("state_replacement_invalid").payload(),
+                status=status.HTTP_409_CONFLICT,
+            )
+        try:
+            move_runtime_role(state=state, replacement=replacement)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
+        return Response({
+            "source_state": StateSerializer(state).data,
+            "replacement_state": StateSerializer(replacement).data,
+            "issues_migrated": 0,
+        })
+
+    @allow_permission([ROLE.ADMIN])
+    @invalidate_cache(path="workspaces/:slug/states/", url_params=True, user=False)
+    def archive(self, request, slug, project_id, pk):
+        state = self.get_queryset().get(pk=pk)
+        try:
+            archive_state(state=state)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
+        return Response(StateSerializer(state).data, status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN])
+    def migrate_issues(self, request, slug, project_id, pk):
+        source = self.get_queryset().get(pk=pk)
+        target = self.get_queryset().filter(pk=request.data.get("target_state_id")).first()
+        if target is None:
+            return Response(
+                StateConfigurationError("state_replacement_invalid").payload(),
+                status=status.HTTP_409_CONFLICT,
+            )
+        try:
+            migration = migrate_state_issues(
+                source=source,
+                target=target,
+                issue_ids=request.data.get("issue_ids") or [],
+                user_id=request.user.id,
+            )
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
+        return Response({
+            "id": str(migration.id),
+            "source_state_id": str(migration.source_state_id),
+            "target_state_id": str(migration.target_state_id),
+            "issue_ids": migration.issue_ids,
+            "rollback_url": f"/api/workspaces/{slug}/projects/{project_id}/state-migrations/{migration.id}/rollback/",
+        }, status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN])
+    def rollback_migration(self, request, slug, project_id, pk):
+        migration = StateIssueMigration.objects.filter(
+            pk=pk, project_id=project_id, workspace__slug=slug,
+        ).first()
+        if migration is None:
+            return Response({"error": "State migration not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            result = rollback_state_issue_migration(migration=migration, user_id=request.user.id)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
+        return Response(result, status=status.HTTP_200_OK)
 
     @allow_permission([ROLE.ADMIN])
     @invalidate_cache(path="workspaces/:slug/states/", url_params=True, user=False)
     def destroy(self, request, slug, project_id, pk):
-        state = State.objects.get(is_triage=False, pk=pk, project_id=project_id, workspace__slug=slug)
-
-        if state.default:
-            return Response(
-                {"error": "Default state cannot be deleted"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # 编排域运行时按 external_id 标签寻址此状态（执行状态落点），删除会
-        # 使团队执行的状态打标失去落点——同 Jira 禁删 workflow 引用态
-        if state.external_id:
-            return Response(
-                {"error": "This state is used by team execution and cannot be deleted"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check for any issues in the state
-        issue_exist = Issue.objects.filter(state=pk).exists()
-
-        if issue_exist:
-            return Response(
-                {"error": "The state is not empty, only empty states can be deleted"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        state.delete()
+        state = self.get_queryset().get(pk=pk)
+        try:
+            delete_state(state=state)
+        except StateConfigurationError as exc:
+            return Response(exc.payload(), status=exc.status)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

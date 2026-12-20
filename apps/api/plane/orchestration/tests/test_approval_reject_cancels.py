@@ -131,6 +131,11 @@ class ExecutionStateLockTests(ApprovalRejectCancelsTestBase):
             {"state": str(state.id)}, content_type="application/json")
         self.assertEqual(r.status_code, 409, r.content)
         self.assertEqual(r.json()["code"], "execution_state_locked")
+        r = client.patch(
+            f"/api/workspaces/arws-orch/projects/{self.project.id}/issues/{self.issue.id}/",
+            {"state_id": str(state.id)}, content_type="application/json")
+        self.assertEqual(r.status_code, 409, r.content)
+        self.assertEqual(r.json()["code"], "execution_state_locked")
 
     def test_patch_state_allowed_after_terminal(self):
         from django.test import Client

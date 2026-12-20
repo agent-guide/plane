@@ -50,7 +50,7 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
     try:
         from .issue_state_sync import sync_issue_state
         issue = execution.issue
-        sync_issue_state(issue=issue, business_status=target, execution=execution)
+        sync_issue_state(issue=issue, business_status=target, execution=execution, event_id=event_id)
         from .execution_members import sync_execution_assignees
         sync_execution_assignees(execution, terminal=terminal)
     except Exception as exc:
@@ -384,7 +384,8 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
     # 状态投影（2026-11-05 修）：取消也要打标——漏掉会让卡停在取消前的状态
     # （如 Waiting Confirmation），看板上成为可自由拖动的「假活跃」脏卡
     from .issue_state_sync import sync_issue_state
-    sync_issue_state(issue=execution.issue, business_status="cancelled", execution=execution)
+    sync_issue_state(issue=execution.issue, business_status="cancelled", execution=execution,
+                    event_id=event_id or "cancel")
     # 收口所有仍在活动态的节点：人工等待同样不是终态，漏掉会让已取消执行
     # 的侧边栏继续显示“某节点·等待确认”。
     from .node_runtime import NodeRuntimeRecord
@@ -511,7 +512,30 @@ def process_event(*, external_event_id: str, event_type: str, payload: dict) -> 
 # ---------------------------------------------------------------- 受控启动（校验链清单 §1 启动段）
 
 
-def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", mode: str = "resume") -> WorkItemExecution:
+def _resume_inherit(issue) -> dict | None:
+    """断点续跑的继承上下文：上一执行（时间最近）failed 终态时的成功节点与 frozen 版本。"""
+    from .models import NodeRuntimeRecord, WorkItemExecution
+    previous = WorkItemExecution.objects.filter(issue=issue).order_by("-created_at").first()
+    if previous is None or previous.business_status != "failed":
+        return None
+    version_id = (previous.frozen_context or {}).get("workflowVersionId")
+    records = list(previous.node_records.filter(
+        status=NodeRuntimeRecord.Status.SUCCESS).order_by("updated_at"))
+    return {"version_id": version_id, "records": records} if records and version_id else None
+
+
+def will_resume_incomplete_run(issue) -> bool:
+    """启动这张卡是否会沿用上次失败执行已完成的步骤（界面据此如实说明去向）。"""
+    inherit = _resume_inherit(issue)
+    if inherit is None:
+        return False
+    from .models import WorkflowVersion
+    return WorkflowVersion.objects.filter(
+        id=inherit["version_id"], status=WorkflowVersion.Status.PUBLISHED).exists()
+
+
+def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", mode: str = "resume",
+                    action_request_key: str | None = None) -> WorkItemExecution:
     """受控启动：校验链 + 冻结上下文 + outbox 启动命令（worker 触发引擎）。
 
     校验（顺序即暴露顺序）：
@@ -529,6 +553,11 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     mode=restart（显式全量）或首跑：现状语义，不做继承。
     """
     from .models import ProjectTeamBinding, WorkflowVersion, NodeRuntimeRecord
+    if action_request_key:
+        existing = WorkItemExecution.objects.filter(
+            issue=issue, frozen_context__contains={"statusActionKey": action_request_key}).first()
+        if existing is not None:
+            return existing
     if WorkItemExecution.objects.filter(
         issue=issue,
     ).exclude(business_status__in=list(TERMINAL_STATUSES)).exists():
@@ -542,15 +571,7 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
         raise TeamDomainError("agent_team_empty", "An active team requires at least one enabled member")
     version = binding.workflow_version
     # 断点续跑的继承上下文：上一执行（时间最近）failed 终态时的成功节点与 frozen 版本
-    _inherit = None
-    if mode == "resume" and not workflow_version_id:
-        prev = WorkItemExecution.objects.filter(issue=issue).order_by("-created_at").first()
-        if prev is not None and prev.business_status == "failed":
-            _prev_vid = (prev.frozen_context or {}).get("workflowVersionId")
-            _succ = list(prev.node_records.filter(
-                status=NodeRuntimeRecord.Status.SUCCESS).order_by("updated_at"))
-            if _succ and _prev_vid:
-                _inherit = {"version_id": _prev_vid, "records": _succ}
+    _inherit = None if (mode != "resume" or workflow_version_id) else _resume_inherit(issue)
     if _inherit is not None:
         # 钉死上一执行版本（重试=原定义，换新流程走卡片切流程入口）
         _pinned = WorkflowVersion.objects.filter(id=_inherit["version_id"]).first()
@@ -579,6 +600,11 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     # 成员收敛 §3.2 fail-closed 兜底：名册在绑定后可能漂移（禁用/移除），启动按当前名册复核
     from .services import _validate_version_roster
     _validate_version_roster(version, team)
+    # 发布后仍可能有人移走状态职责：启动时再核一次，避免执行起来才发现卡片无处落。
+    from .issue_state_sync import missing_state_roles
+    _missing_roles = missing_state_roles(binding.project_id)
+    if _missing_roles:
+        raise TeamDomainError("state_role_missing", "Project status roles are not assigned: " + ", ".join(_missing_roles))
     # 部署预检（错误面设计 §4.2 fail-fast，12-03 事故入口修复）：**只校验当前
     # 流程节点引用的 agent**（每卡流程可不同，团队里其它 agent 未部署不应阻断
     # 本流程）——名册校验已保证引用的 agent 在团队内。当场拦 not_deployed
@@ -617,6 +643,8 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
         ],
         "startedBy": str(user_id),
     }
+    if action_request_key:
+        frozen["statusActionKey"] = action_request_key
     try:
         with transaction.atomic():
             execution = WorkItemExecution.objects.create(

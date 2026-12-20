@@ -10,7 +10,7 @@
 缺失回退团队人类成员；agent 上牌见 bot_provisioning（AI 节点 start）。
 """
 
-from plane.db.models.state import State
+from plane.db.models.state import EXTERNAL_STATE_SOURCE, State
 
 
 ACTIVE_NODE_STATES = {"running", "retrying", "waiting_human"}
@@ -72,47 +72,119 @@ def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], recor
     return ("hold", None)
 
 
-def resolve_issue_state(*, issue, execution):
+def resolve_issue_state(*, issue, execution) -> State | None:
     """Resolve against immutable execution definition and current node facts."""
-    from .execution_context import frozen_definition
-    definition = frozen_definition(execution)
-    records = list(execution.node_records.values("node_key", "status"))
-    action, state_id = resolve_issue_state_policy(
-        business_status=execution.business_status,
-        nodes=definition.get("nodes") or [], records=records,
-    )
-    if action == "hold":
-        return None
-    if action == "default":
-        return _target_state(str(issue.project_id), execution.business_status)
-    state = State.objects.filter(id=state_id, project_id=issue.project_id).first()
-    if state is None:
-        raise ValueError(f"Configured work item state is unavailable: {state_id}")
+    state, _detail = resolve_issue_state_with_reason(issue=issue, execution=execution)
     return state
 
 
+def resolve_issue_state_with_reason(*, issue, execution) -> tuple[State | None, dict]:
+    """The target State plus why it applies, so every change can be audited."""
+    from .execution_context import frozen_definition
+    definition = frozen_definition(execution)
+    records = list(execution.node_records.values("node_key", "status"))
+    nodes = definition.get("nodes") or []
+    action, state_id = resolve_issue_state_policy(
+        business_status=execution.business_status, nodes=nodes, records=records,
+    )
+    if action == "hold":
+        return None, {}
+    if action == "default":
+        return _target_state(str(issue.project_id), execution.business_status), {
+            "rule": "default", "cause": execution.business_status,
+        }
+    state = State.objects.filter(id=state_id, project_id=issue.project_id, archived_at__isnull=True).first()
+    if state is None:
+        raise ValueError(f"Configured work item state is unavailable: {state_id}")
+    mapped = next((record for record in records if _mapped_target(
+        next((node for node in nodes if node.get("key") == record.get("node_key")), {}), record.get("status")) == state_id), None)
+    return state, {
+        "rule": "mapped",
+        "node_key": str((mapped or {}).get("node_key") or ""),
+        "cause": str((mapped or {}).get("status") or ""),
+    }
+
+
+def _mapped_target(node: dict, status: str | None) -> str | None:
+    if not status or not any(node.get(field) for field in STATUS_FIELDS):
+        return None
+    if status == "waiting_human":
+        return node.get("waitingIssueStateId") or node.get("issueStateId")
+    if status == "failed":
+        return node.get("failureIssueStateId") or node.get("issueStateId")
+    return node.get("issueStateId") if status in ACTIVE_NODE_STATES else None
+
+
+# The control statuses a workflow can reach and project onto a card. "blocked" is
+# reserved by the state machine and never assigned today, so it is not required.
+REQUIRED_STATE_ROLES = ("queued", "running", "waiting_human", "completed", "failed", "cancelled")
+
+
+def missing_state_roles(project_id) -> list[str]:
+    """Roles a project already uses but has no Status for.
+
+    A project that never adopted runtime roles keeps its legacy group-default
+    behaviour. Once it has any role tag, a missing one is a real gap: it means a
+    role was lost, and guessing another Status would silently misplace cards.
+    """
+    tagged = set(State.objects.filter(
+        project_id=project_id, external_source=EXTERNAL_STATE_SOURCE, archived_at__isnull=True, deleted_at__isnull=True,
+    ).exclude(external_id__isnull=True).exclude(external_id="").values_list("external_id", flat=True))
+    if not tagged:
+        return []
+    return [role for role in REQUIRED_STATE_ROLES if role not in tagged]
+
+
 def _target_state(project_id: str, business_status: str) -> State | None:
-    tagged = State.objects.filter(project_id=project_id, external_id=business_status).first()
+    tagged = State.objects.filter(project_id=project_id, external_id=business_status, archived_at__isnull=True).first()
     if tagged is not None:
         return tagged
-    # 边界回退：用户删除了带标签态 → 组默认（模板组语义）
+    if business_status in REQUIRED_STATE_ROLES and business_status in missing_state_roles(project_id):
+        # Fail closed: the project relies on role tags and this one is gone.
+        raise ValueError(f"Work item status role is not assigned in this project: {business_status}")
+    # Projects that never adopted role tags keep the original group-default behaviour.
     group = {
         "queued": "backlog", "running": "started", "waiting_human": "started",
         "completed": "completed", "failed": "cancelled", "cancelled": "cancelled",
     }.get(business_status)
     if group is None:
         return None
-    return State.objects.filter(project_id=project_id, group=group, default=True).first() or \
-        State.objects.filter(project_id=project_id, group=group).order_by("sequence").first()
+    return State.objects.filter(project_id=project_id, group=group, default=True, archived_at__isnull=True).first() or \
+        State.objects.filter(project_id=project_id, group=group, archived_at__isnull=True).order_by("sequence").first()
 
 
-def sync_issue_state(*, issue, business_status: str, execution=None) -> None:
+def sync_issue_state(*, issue, business_status: str, execution=None, event_id: str = "") -> None:
     """单一工作卡状态投影入口；旧调用无 execution 时保持原默认行为。"""
-    state = (resolve_issue_state(issue=issue, execution=execution) if execution is not None
-             else _target_state(str(issue.project_id), business_status))
-    if state is not None and issue.state_id != state.id:
-        issue.state = state
-        issue.save(update_fields=["state", "updated_at"])
+    if execution is not None:
+        state, reason = resolve_issue_state_with_reason(issue=issue, execution=execution)
+    else:
+        state, reason = _target_state(str(issue.project_id), business_status), {"rule": "default", "cause": business_status}
+    if state is None or issue.state_id == state.id:
+        return
+    previous_id = str(issue.state_id) if issue.state_id else ""
+    issue.state = state
+    issue.save(update_fields=["state", "updated_at"])
+    if execution is not None:
+        from .models import IssueStatusChange
+        IssueStatusChange.objects.create(
+            issue=issue, execution=execution, rule=reason.get("rule") or "default",
+            from_state_id=previous_id, to_state_id=str(state.id),
+            workflow_version_id=str((execution.frozen_context or {}).get("workflowVersionId") or ""),
+            node_key=reason.get("node_key") or "", cause=reason.get("cause") or "", event_id=(event_id or "")[:64],
+        )
+
+
+def record_status_migration(*, issues, previous_state_ids: dict, target, user_id, event_id: str = "") -> None:
+    """Audit one explicit migration batch from the administrator's point of view."""
+    from .models import IssueStatusChange
+    IssueStatusChange.objects.bulk_create([
+        IssueStatusChange(
+            issue=issue, rule=IssueStatusChange.Rule.MIGRATION,
+            from_state_id=str(previous_state_ids.get(str(issue.id)) or ""), to_state_id=str(target.id),
+            event_id=(event_id or "")[:64], actor_id=user_id,
+        )
+        for issue in issues
+    ])
 
 
 def approver_user_ids_of(node: dict) -> list[str]:
