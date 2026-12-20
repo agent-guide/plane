@@ -128,6 +128,15 @@ def issue_on_results(
         "archived_at",
         "state__group",
     ]
+    # Agent Teams extension（状态专项设计 §9）：卡片上的流程活动标记。只有带这些
+    # 注解的列表才取（项目工作项列表），其余列表不受影响。
+    activity_fields = [
+        name for name in (
+            "execution_active", "execution_waiting", "execution_waiting_for_user",
+            "execution_running_steps", "execution_managed_active",
+        ) if name in issues.query.annotations
+    ]
+    required_fields.extend(activity_fields)
 
     if group_by in FIELD_MAPPER:
         original_list.remove(FIELD_MAPPER[group_by])

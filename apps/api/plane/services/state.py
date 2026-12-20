@@ -292,9 +292,11 @@ def _reject_executions_in_progress(issue_ids: list) -> None:
     from plane.orchestration.models import WorkItemExecution
     from plane.orchestration.state_machine import TERMINAL_STATUSES
 
-    locked = sorted(str(value) for value in WorkItemExecution.objects.filter(
+    from plane.orchestration.child_issues import active_child_issue_ids
+    locked = sorted(str(value) for value in (WorkItemExecution.objects.filter(
         issue_id__in=[str(value) for value in issue_ids],
-    ).exclude(business_status__in=list(TERMINAL_STATUSES)).values_list("issue_id", flat=True))
+    ).exclude(business_status__in=list(TERMINAL_STATUSES)).values_list("issue_id", flat=True).union(
+        active_child_issue_ids().filter(issue_id__in=[str(value) for value in issue_ids]))))
     if locked:
         raise StateConfigurationError(
             "execution_state_locked",

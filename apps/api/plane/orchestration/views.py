@@ -24,6 +24,7 @@ from plane.db.models.workspace import Workspace
 from rest_framework.response import Response
 
 from . import services, workflows
+from .issue_activity import child_cards_json
 from .execution_context import answer_attachment_results
 from .models import (
     AgentTeam, AgentTeamMember, BusinessApproval, ProjectTeamBinding,
@@ -1982,6 +1983,10 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
     def get(self, request, slug, project_id, issue_id):
         from .state_machine import TERMINAL_STATUSES
         from django.utils import timezone as dj_tz
+        from .models import ExecutionIssueLink
+        if ExecutionIssueLink.objects.filter(issue_id=issue_id).exists():
+            # 流程创建的子卡没有自己的流程：详情页回到普通评论视图，进度在主工作项里。
+            return Response(status=204)
         executions = list(WorkItemExecution.objects.filter(
             binding__project__workspace__slug=slug, binding__project_id=project_id,
             issue_id=issue_id,
@@ -2099,6 +2104,7 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
             # 叙事流「排队中」的未来步骤（#3）：流程定义中尚未开始的节点名，
             # 剪枝感知——条件已选淘汰的分支不出现
             "upcomingSteps": _upcoming_steps(execution),
+            "childIssues": child_cards_json(execution),
         })
 
     def post(self, request, slug, project_id, issue_id):
@@ -2130,6 +2136,10 @@ class StartExecutionEndpoint(OrchestrationBaseView):
             status=ProjectTeamBinding.Status.ACTIVE).first()
         if not issue or not binding:
             return Response({"error": "issue or binding not found"}, status=404)
+        from .child_issues import managed_link
+        if managed_link(issue) is not None:
+            # 执行绑定子卡不启动独立主流程：它跟着所属节点走（状态专项设计 §8.2）。
+            return Response(error_payload("execution_state_locked"), status=409)
         try:
             # mode：缺省 resume（断点续跑，12-02 定案）；restart=从头执行全部步骤
             # （确认弹窗次要选项）。校验非法值不放大面——非 restart 一律 resume。

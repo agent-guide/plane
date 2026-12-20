@@ -736,9 +736,15 @@ def reconcile_runs_once() -> dict:
         workflow_version__isnull=False,  # 未挂版本：建卡已被闸门拦，对账也只补已配置流程的
     ).select_related("workflow_version")}
     if bindings:
-        recent = Issue.objects.filter(
-            project_id__in=list(bindings), created_at__gte=dj_tz.now() - dj_tz.timedelta(days=7),
-        ).exclude(executions__isnull=False).select_related("project").order_by("created_at")[:50]
+        recent = (
+            Issue.objects.filter(
+                project_id__in=list(bindings), created_at__gte=dj_tz.now() - dj_tz.timedelta(days=7),
+            )
+            .exclude(executions__isnull=False)
+            # 执行绑定子卡不再启动一套独立主流程（状态专项设计 §8.2）：它的状态跟着所属节点走。
+            .exclude(execution_link__isnull=False)
+            .select_related("project").order_by("created_at")[:50]
+        )
         for issue in recent:
             try:
                 execution_svc.start_execution(

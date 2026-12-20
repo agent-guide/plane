@@ -30,6 +30,8 @@ def _sync_execution_projections(execution, event_id: str = ""):
         sync_issue_state(issue=execution.issue, business_status=execution.business_status,
                         execution=execution, event_id=event_id)
         sync_execution_assignees(execution)
+        from .child_issues import sync_child_issues
+        sync_child_issues(execution, event_id)
     except Exception as exc:
         import logging
         # issue_state_projection_failed is a stable marker operators can alert on; execution

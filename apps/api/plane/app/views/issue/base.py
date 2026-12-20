@@ -879,6 +879,7 @@ class IssuePaginatedViewSet(BaseViewSet):
                     .values("count")
                 )
             )
+            .annotate(**execution_activity_annotations(self.request.user.id))
         )
 
     def process_paginated_result(self, fields, results, timezone):
@@ -931,6 +932,8 @@ class IssuePaginatedViewSet(BaseViewSet):
             "execution_waiting",
             "execution_waiting_for_user",
             "execution_running_steps",
+            # 执行绑定子卡：流程托管期间卡片显示「由流程管理」，不能手工改状态
+            "execution_managed_active",
         ]
 
         if str(is_description_required).lower() == "true":

@@ -30,6 +30,9 @@ def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], recor
     for record in records:
         status = record.get("status")
         node = by_key.get(record.get("node_key")) or {}
+        if node.get("childIssue"):
+            # 执行绑定子卡节点只写自己的子卡，主卡保持整体执行状态（§8.2）。
+            continue
         if status in ACTIVE_NODE_STATES or status == "failed":
             if status == "failed":
                 if any(node.get(field) for field in STATUS_FIELDS):
@@ -103,6 +106,29 @@ def resolve_issue_state_with_reason(*, issue, execution) -> tuple[State | None, 
         "node_key": str((mapped or {}).get("node_key") or ""),
         "cause": str((mapped or {}).get("status") or ""),
     }
+
+
+# 子卡只看所属节点：节点状态直接决定子卡在哪个阶段。
+CHILD_NODE_STATE_ROLES = {
+    "running": "running", "retrying": "running", "pending": "queued",
+    "waiting_human": "waiting_human", "success": "completed", "failed": "failed",
+    "cancelled": "cancelled", "skipped": "cancelled",
+}
+
+
+def resolve_child_state(*, node: dict, node_status: str, execution_status: str, project_id: str) -> State | None:
+    """子卡的目标状态：节点上配置的状态优先，没配置时用节点状态对应的默认状态。"""
+    mapped = _mapped_target(node, node_status) if node_status in (
+        "running", "retrying", "waiting_human", "failed") else None
+    if mapped:
+        state = State.objects.filter(id=mapped, project_id=project_id, archived_at__isnull=True).first()
+        if state is not None:
+            return state
+    # 执行整体结束时，没收口的子卡跟随整体的终态（取消的执行不留下执行中的子卡）。
+    role = CHILD_NODE_STATE_ROLES.get(node_status) or CHILD_NODE_STATE_ROLES.get(execution_status)
+    if role is None:
+        return None
+    return _target_state(project_id, role)
 
 
 def _mapped_target(node: dict, status: str | None) -> str | None:

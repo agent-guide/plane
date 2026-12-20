@@ -40,6 +40,26 @@ def ensure_bot_for_agent(*, agent_definition_id: str, workspace_id: str, display
     return user
 
 
+def ensure_workflow_bot(workspace_id: str):
+    """团队助手的系统账号：流程自己创建的内容（如执行绑定子卡）以它为创建者。
+
+    与 agent bot 同一套幂等锚点；系统账号不冒用任何真人身份。
+    """
+    User = get_user_model()
+    digest = hashlib.sha256(f"workflow:{workspace_id}".encode()).hexdigest()[:12]
+    email = f"workflow-{digest}@runtime.local"
+    user = User.objects.filter(email=email).first()
+    if user is None:
+        user = User.objects.create(
+            email=email, username=f"workflow-{digest}", display_name="团队助手",
+            first_name="团队助手", last_name="", is_bot=True, is_active=True,
+            is_password_autoset=True,
+        )
+    if not WorkspaceMember.objects.filter(workspace_id=workspace_id, member=user).exists():
+        WorkspaceMember.objects.create(workspace_id=workspace_id, member=user, role=15)
+    return user
+
+
 def _directory_name(agent_definition_id: str, workspace_id: str | None = None) -> str | None:
     from .agent_directory import resolve_agent_names
     return resolve_agent_names([agent_definition_id], workspace_id).get(agent_definition_id)

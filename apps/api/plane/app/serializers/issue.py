@@ -965,6 +965,8 @@ class IssueDetailSerializer(IssueSerializer):
     execution_waiting = serializers.SerializerMethodField()
     execution_waiting_for_user = serializers.SerializerMethodField()
     execution_running_steps = serializers.SerializerMethodField()
+    execution_managed = serializers.SerializerMethodField()
+    execution_managed_active = serializers.SerializerMethodField()
 
     class Meta(IssueSerializer.Meta):
         fields = IssueSerializer.Meta.fields + [
@@ -975,6 +977,8 @@ class IssueDetailSerializer(IssueSerializer):
             "execution_waiting",
             "execution_waiting_for_user",
             "execution_running_steps",
+            "execution_managed",
+            "execution_managed_active",
         ]
         read_only_fields = fields
 
@@ -995,6 +999,14 @@ class IssueDetailSerializer(IssueSerializer):
 
     def get_execution_waiting_for_user(self, obj) -> bool:
         return self._execution_activity(obj)["execution_waiting_for_user"]
+
+    def get_execution_managed(self, obj) -> dict | None:
+        from plane.orchestration.issue_activity import execution_managed_json
+        return execution_managed_json(obj)
+
+    def get_execution_managed_active(self, obj) -> bool:
+        """Cheap list marker: is this card still owned by a workflow step."""
+        return bool(getattr(obj, "execution_managed_active", None))
 
     def get_execution_running_steps(self, obj) -> int:
         return self._execution_activity(obj)["execution_running_steps"]

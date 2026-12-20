@@ -57,12 +57,26 @@ def handoff_confirmation_required(issue, data) -> bool:
     from .issue_state_sync import _target_state
     default_running = _target_state(str(issue.project_id), "running")
     default_id = str(default_running.id) if default_running else None
-    return any((node.get("issueStateId") or default_id) == target_id for node in _entry_nodes(binding))
+    # A step that creates its own child card puts that Status on the child, not on
+    # this card: only the overall running Status starts the run from here.
+    return any(((default_id if node.get("childIssue") else node.get("issueStateId")) or default_id) == target_id
+               for node in _entry_nodes(binding))
 
 
 def available_issue_actions(issue):
     if issue.archived_at is not None:
         return {"binding": None, "execution": None, "actions": []}
+    from .child_issues import managed_link
+    link = managed_link(issue)
+    if link is not None:
+        # A workflow-managed child card has no start action of its own: it moves
+        # with its step, and people advance it by answering that step's approval.
+        approvals = link.execution.approvals.filter(
+            result="pending", node_ref=link.node_key).order_by("created_at")
+        return {"binding": None, "execution": link.execution, "actions": [{
+            "id": f"approval:{approval.id}", "kind": "approval",
+            "approvalId": str(approval.id), "nodeKey": approval.node_ref, "label": "Answer approval",
+        } for approval in approvals]}
     binding = _binding_for(issue)
     if binding is None:
         return {"binding": None, "execution": None, "actions": []}
@@ -111,6 +125,9 @@ def native_state_update_error(issue, data) -> str | None:
     workflow entry may only be entered through its confirmed action.
     """
     if active_execution_state_update_locked(issue, data):
+        return "execution_state_locked"
+    from .child_issues import managed_child_error
+    if managed_child_error(issue, data):
         return "execution_state_locked"
     if handoff_confirmation_required(issue, data):
         return "handoff_confirmation_required"

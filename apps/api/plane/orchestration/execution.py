@@ -53,6 +53,8 @@ def transition_execution(*, execution: WorkItemExecution, target: str, event_id:
         sync_issue_state(issue=issue, business_status=target, execution=execution, event_id=event_id)
         from .execution_members import sync_execution_assignees
         sync_execution_assignees(execution, terminal=terminal)
+        from .child_issues import sync_child_issues
+        sync_child_issues(execution, event_id)
     except Exception as exc:
         import logging
         logging.getLogger("plane.orchestration").exception("issue projection failed: %s", exc)
@@ -393,6 +395,9 @@ def cancel_execution(*, execution: WorkItemExecution, event_id: str = "") -> Wor
         status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING,
                     NodeRuntimeRecord.Status.WAITING_HUMAN],
     ).update(status=NodeRuntimeRecord.Status.CANCELLED)
+    # 活动子卡随父执行一起收口（§8.2）；已完成的子卡保持不动。
+    from .child_issues import sync_child_issues
+    sync_child_issues(execution, event_id or "cancel")
     # 作废待审批（收件箱不残留已取消执行的待办）+ 回收未认领挂载附件（C7）
     for stale in execution.approvals.filter(result=BusinessApproval.Result.PENDING):
         stale.result = BusinessApproval.Result.CANCELLED
@@ -433,6 +438,9 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
         status__in=[NodeRuntimeRecord.Status.RUNNING, NodeRuntimeRecord.Status.RETRYING,
                     NodeRuntimeRecord.Status.WAITING_HUMAN],
     ).update(status=NodeRuntimeRecord.Status.CANCELLED)
+    # 子卡随所属节点收口：没收口的子卡跟随执行的终态。
+    from .child_issues import sync_child_issues
+    sync_child_issues(settled, event_id)
     # C5 补口（2026-11-17）：agent 失败耗尽后由对账收终态的路径不经过
     # DagNodeFailView——失败原因上卡片改在终态收口统一触发（按最近
     # FAILED 节点的 error 文本，幂等标记防重）

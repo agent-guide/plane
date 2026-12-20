@@ -94,7 +94,9 @@ def active_execution_issue_ids():
     """流程还在跑的工作项：它们的状态由流程维护，自动关闭不得改写（状态专项设计 §6）。"""
     from plane.orchestration.models import WorkItemExecution
     from plane.orchestration.state_machine import TERMINAL_STATUSES
-    return WorkItemExecution.objects.exclude(business_status__in=list(TERMINAL_STATUSES)).values("issue_id")
+    from plane.orchestration.child_issues import active_child_issue_ids
+    return WorkItemExecution.objects.exclude(
+        business_status__in=list(TERMINAL_STATUSES)).values("issue_id").union(active_child_issue_ids())
 
 
 def close_old_issues():

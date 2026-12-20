@@ -16,7 +16,7 @@ from plane.orchestration.models import (
     WorkflowDefinition, WorkflowVersion,
 )
 
-LATEST = ("orchestration", "0034_issuestatuschange")
+LATEST = ("orchestration", "0035_executionissuelink")
 OLD = ("orchestration", "0026_directcallcredential_shared_per_application")
 TARGET = LATEST
 

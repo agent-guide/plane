@@ -258,6 +258,14 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
     if retries is not None and retries < 0:
         raise TeamDomainError("workflow_node_invalid", "retries must be >= 0")
 
+    # 执行绑定子卡（状态专项设计 §8.2）：该步骤为自己创建一张真实的子工作项，
+    # 状态字段这时作用于子卡而不是主卡。内部 condition 与工具不建子卡。
+    if data.get("childIssue"):
+        if node_type not in ("ai", "human_approval"):
+            raise TeamDomainError(
+                "workflow_node_invalid", f"Step '{name}' cannot create a child work item: only agent and human steps can")
+        compiled["childIssue"] = True
+
     # None 值键剔除——保持与旧「未设置不入序列化」的规范形一致，等值定义哈希稳定
     return {k: v for k, v in compiled.items() if v is not None}
 
@@ -287,7 +295,8 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
 def _validate_status_writers(nodes: list, edges: list) -> None:
     """Only statically exclusive/ordered nodes may write the root Issue State."""
     fields = ("issueStateId", "waitingIssueStateId", "failureIssueStateId")
-    writers = [n for n in nodes if any(n.get(field) for field in fields)]
+    # 子卡节点写的是自己的子卡，不参与主卡写者互斥（状态专项设计 §5）。
+    writers = [n for n in nodes if not n.get("childIssue") and any(n.get(field) for field in fields)]
     if len(writers) < 2:
         return
     outgoing = {n["key"]: [] for n in nodes}
