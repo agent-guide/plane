@@ -12,6 +12,7 @@ import { EUserPermissionsLevel } from "@plane/constants";
 import type { IState, TStateOperationsCallbacks } from "@plane/types";
 import { EUserProjectRoles } from "@plane/types";
 import { ProjectStateLoader, GroupList } from "@/components/project-states";
+import { MissingStateRolesBanner } from "@/components/project-states/missing-state-roles-banner";
 // hooks
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUserPermissions } from "@/hooks/store/user";
@@ -67,10 +68,14 @@ export const ProjectStateRoot = observer(function ProjectStateRoot(props: TProje
   if (!groupedProjectStates) return <ProjectStateLoader />;
 
   return (
-    <GroupList
+    <>
+      {/* 缺了流程需要的默认状态时，流程不能发布和启动：说清楚缺什么，并当场指定。 */}
+      <MissingStateRolesBanner workspaceSlug={workspaceSlug} projectId={projectId} canAssign={isEditable} />
+      <GroupList
       groupedStates={groupedProjectStates}
       stateOperationsCallbacks={stateOperationsCallbacks}
       isEditable={isEditable}
-    />
+      />
+    </>
   );
 });

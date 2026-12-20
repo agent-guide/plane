@@ -24,6 +24,7 @@ import { cn, generateWorkItemLink } from "@plane/utils";
 // components
 import { MultipleSelectEntityAction } from "@/components/core/multiple-select";
 import { IssueProperties } from "@/components/issues/issue-layouts/properties";
+import { RowActivity } from "@/components/issues/issue-layouts/row-activity";
 import { IssueIdentifier } from "@/components/issues/issue-detail/issue-identifier";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
@@ -281,6 +282,7 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
             <Tooltip label={issue.name} layout="stacked" align="start" disabled={isCurrentBlockDragging || isMobile}>
               <p className="list-issue-title cursor-pointer truncate text-13 text-primary">{issue.name}</p>
             </Tooltip>
+            {issue.execution_active || issue.execution_managed_active ? <RowActivity issue={issue} /> : null}
           </div>
           {!issue?.tempId && (
             <div

@@ -81,6 +81,21 @@ export const StateItemTitle = observer(function StateItemTitle(props: TStateItem
           <div className={cn({ "opacity-60": state.is_archived })}>
             <h6 className="text-body-sm-medium">{state.name}</h6>
             {hasDescription && <p className="text-caption-sm-regular text-secondary">{state.description}</p>}
+            {/* 状态专项设计 §3.1：改状态前先看清「哪些流程、多少工作卡正在使用」。 */}
+            {state.usage ? (
+              <p className="text-caption-sm-regular text-tertiary" data-testid="state-usage">
+                {state.usage.issue_count > 0 || state.usage.workflow_count > 0
+                  ? [
+                      state.usage.issue_count > 0 ? t("agent_teams_state_usage_issues", { count: state.usage.issue_count }) : "",
+                      state.usage.workflow_count > 0
+                        ? t("agent_teams_state_usage_flows", { flows: state.usage.workflow_count, steps: state.usage.step_count })
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : t("agent_teams_state_usage_none")}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className={cn("flex shrink-0 items-center gap-2", { "mt-1": hasDescription })}>

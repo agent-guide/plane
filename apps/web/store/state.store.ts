@@ -54,6 +54,8 @@ export interface IStateStore {
   markStateAsDefault: (workspaceSlug: string, projectId: string, stateId: string) => Promise<void>;
   // lifecycle actions
   archiveState: (workspaceSlug: string, projectId: string, stateId: string) => Promise<IState>;
+  /** 把缺失的流程职责指定给一个普通状态（缺职责时的显式修复）。 */
+  assignStateRole: (workspaceSlug: string, projectId: string, stateId: string, role: string) => Promise<IState>;
   moveStateRole: (
     workspaceSlug: string,
     projectId: string,
@@ -402,6 +404,17 @@ export class StateStore implements IStateStore {
       set(this.stateMap, [stateId], archived);
     });
     return archived;
+  };
+
+  /**
+   * Gives a missing execution status role to an ordinary Status: the explicit repair for a lost role.
+   */
+  assignStateRole = async (workspaceSlug: string, projectId: string, stateId: string, role: string) => {
+    const updated = await this.stateService.assignStateRole(workspaceSlug, projectId, stateId, role);
+    runInAction(() => {
+      set(this.stateMap, [stateId], updated);
+    });
+    return updated;
   };
 
   /**

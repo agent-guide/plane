@@ -89,6 +89,15 @@ export class ProjectStateService extends APIService {
       });
   }
 
+  /** Give a missing execution status role to an ordinary Status (the explicit repair for a lost role). */
+  async assignStateRole(workspaceSlug: string, projectId: string, stateId: string, role: string): Promise<IState> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/states/${stateId}/assign-role/`, { role })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response;
+      });
+  }
+
   /** Hand the execution status role to another State of the same lifecycle group. Cards stay put. */
   async moveStateRole(
     workspaceSlug: string,
