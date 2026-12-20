@@ -760,7 +760,7 @@ export async function getWorkItemRuntime(
 
 export type OrchestrationIssueStatusAction = {
   id: string;
-  kind: "start_execution" | "approval";
+  kind: "start_execution" | "approval" | "handoff";
   label: string;
   targetNodeKey?: string;
   /** 节点名称，供界面说明「将启动哪一步」；界面不解析 label。 */

@@ -20,6 +20,8 @@ export type WorkItemHandoffRequest = {
   targetStateName?: string | null;
   /** 上次执行失败且已有完成的步骤：启动会沿用续跑语义，卡片不会停在入口栏。 */
   resumesIncompleteRun?: boolean;
+  /** 有活动执行：确认后会停止当前流程，并从这一步继续。 */
+  active?: boolean;
   /** 同一个状态对应多个可启动的步骤时，让用户选一个（状态专项设计 §10）。 */
   choices?: { actionId: string; stepName: string; agentName?: string | null }[];
 };
@@ -48,10 +50,10 @@ export function WorkItemHandoffModal({ handoff, submitting, onClose, onConfirm }
       isSubmitting={submitting}
       isOpen={handoff !== null}
       variant="primary"
-      title={t("agent_teams_handoff_confirm_title")}
+      title={handoff?.active ? t("agent_teams_handoff_active_title") : t("agent_teams_handoff_confirm_title")}
       primaryButtonText={{
         loading: t("agent_teams_handoff_starting"),
-        default: t("agent_teams_handoff_confirm_button"),
+        default: handoff?.active ? t("agent_teams_handoff_active_button") : t("agent_teams_handoff_confirm_button"),
       }}
       secondaryButtonText={t("cancel")}
       content={
@@ -77,7 +79,12 @@ export function WorkItemHandoffModal({ handoff, submitting, onClose, onConfirm }
               ))}
             </fieldset>
           ) : null}
-          {handoff?.resumesIncompleteRun ? (
+          {handoff?.active ? (
+            <>
+              <span>{t("agent_teams_handoff_active_stop")}</span>
+              <span>{t("agent_teams_handoff_confirm_step", { step: stepName ?? "" })}</span>
+            </>
+          ) : handoff?.resumesIncompleteRun ? (
             // Resume keeps finished steps: the card lands on the unfinished step,
             // not on the entry column, so the entry step and its owner are not promised.
             <span>{t("agent_teams_handoff_confirm_resume")}</span>

@@ -77,11 +77,8 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
         return { kind: "blocked" };
       }
 
-      // 列表已经带了执行标记：在跑的流程直接拦下，不多发一次请求。
-      if (issue.execution_active === true) {
-        notifyExecutionStateLocked();
-        return { kind: "blocked" };
-      }
+      // 执行中的卡片不在这里提前拦下：服务端会判断它能不能进入下游已开放的手工入口，
+      // 不能时同样返回「被流程锁定」的结论（状态专项设计 §10）。
 
       let result;
       try {
@@ -96,6 +93,24 @@ export function useWorkItemHandoff({ workspaceSlug, getIssueById, refreshIssue, 
       }
 
       if (result.executionId) {
+        // 执行中（状态专项设计 §10）：只能进入下游已开放的手工入口——确认后停止当前流程并从那里继续。
+        const forward = result.actions.filter(
+          (item) => item.kind === "handoff" && item.targetStateId === targetStateId
+        );
+        if (forward.length > 0) {
+          const [action] = forward;
+          setHandoff({
+            issueId: issue.id,
+            projectId: issue.project_id,
+            actionId: action.id,
+            stepName: action.stepName ?? "",
+            agentName: action.agentName,
+            targetStateName: targetStateName ?? null,
+            previousStateId: issue.state_id ?? undefined,
+            active: true,
+          });
+          return { kind: "confirm" };
+        }
         if (result.actions.some((item) => item.kind === "approval"))
           notify(TOAST_TYPE.INFO, "agent_teams_handoff_approval_required");
         else notifyExecutionStateLocked();
