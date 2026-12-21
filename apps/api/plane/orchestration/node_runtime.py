@@ -165,6 +165,12 @@ class NodeRuntimeRecord(models.Model):
     # 推导（trace 缺失的失败重试轮没有可靠开始时刻，曾致轮次错位）。
     round_started_at = models.DateTimeField(null=True, blank=True)
     engine_token = models.CharField(max_length=250, blank=True, default="")
+    # 这个步骤属于哪张执行绑定子卡（issue-workflow-status-design §8.2）：一张子卡管一条
+    # 分支上的几个步骤，子卡的托管、等待、进度都按它名下的步骤算。由 child_issues
+    # 在步骤开始时打上；不属于子卡的步骤为空。
+    issue_link = models.ForeignKey(
+        "orchestration.ExecutionIssueLink", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="step_records")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

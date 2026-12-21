@@ -17,12 +17,20 @@ ACTIVE_NODE_STATES = {"running", "retrying", "waiting_human"}
 STATUS_FIELDS = ("issueStateId", "waitingIssueStateId", "failureIssueStateId")
 
 
-def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], records: list[dict]) -> tuple[str, str | None]:
-    """Pure root-card policy: mapped override, default fallback, or transient hold."""
+def resolve_issue_state_policy(
+    *, business_status: str, nodes: list[dict], records: list[dict], edges: list[dict] | None = None,
+) -> tuple[str, str | None]:
+    """Pure root-card policy: mapped override, default fallback, or transient hold.
+
+    ``edges`` 给出时按子卡范围判断哪些步骤写的是子卡而不是主卡；只传节点时
+    沿用旧的"只有起点自己"口径（直接调用方与历史测试）。
+    """
+    from .child_scopes import child_cards
     from .state_machine import TERMINAL_STATUSES
     if business_status in TERMINAL_STATUSES or business_status == "blocked":
         return ("default", None)
     by_key = {node.get("key"): node for node in nodes}
+    cards = child_cards({"nodes": nodes, "edges": edges or []}).owner if edges else {}
     mapped_active = []
     mapped_failed = []
     business_active = False
@@ -31,7 +39,7 @@ def resolve_issue_state_policy(*, business_status: str, nodes: list[dict], recor
     for record in records:
         status = record.get("status")
         node = by_key.get(record.get("node_key")) or {}
-        if node.get("childIssue"):
+        if record.get("node_key") in cards or node.get("childIssue"):
             # 执行绑定子卡节点只写自己的子卡，不替主卡选状态；但只要它还在跑，
             # 主卡就按整体执行状态显示（执行中 / 等待确认），而不是停在原处（§8.2）。
             if status in ACTIVE_NODE_STATES:
@@ -95,6 +103,7 @@ def resolve_issue_state_with_reason(*, issue, execution) -> tuple[State | None, 
     nodes = definition.get("nodes") or []
     action, state_id = resolve_issue_state_policy(
         business_status=execution.business_status, nodes=nodes, records=records,
+        edges=definition.get("edges") or [],
     )
     if action == "hold":
         return None, {}
@@ -114,7 +123,7 @@ def resolve_issue_state_with_reason(*, issue, execution) -> tuple[State | None, 
     }
 
 
-# 子卡只看所属节点：节点状态直接决定子卡在哪个阶段。
+# 子卡跟当前步骤：步骤状态直接决定子卡在哪个阶段。
 CHILD_NODE_STATE_ROLES = {
     "running": "running", "retrying": "running", "pending": "queued",
     "waiting_human": "waiting_human", "success": "completed", "failed": "failed",
@@ -122,20 +131,43 @@ CHILD_NODE_STATE_ROLES = {
 }
 
 
-def resolve_child_state(*, node: dict, node_status: str, execution_status: str, project_id: str) -> State | None:
-    """子卡的目标状态：节点上配置的状态优先，没配置时用节点状态对应的默认状态。"""
-    # 失败只有显式配置的失败状态才算映射；不能把子卡留在「处理中」冒充还在进行。
-    mapped = (node.get("failureIssueStateId") if node_status == "failed" else _mapped_target(node, node_status)
-              ) if node_status in ("running", "retrying", "waiting_human", "failed") else None
+CHILD_ACTIVE_STATUSES = ("running", "retrying", "waiting_human", "failed")
+CHILD_SETTLED_STATUSES = ("success", "skipped", "cancelled")
+
+
+def resolve_child_state(
+    *, steps: list[dict], statuses: dict[str, str], execution_status: str, project_id: str,
+) -> State | None:
+    """子卡的目标状态，None 表示不改（issue-workflow-status-design §8.2）。
+
+    跟范围内正在执行或刚结束的那个步骤：用它自己的看板状态设置；进行中的步骤
+    没设置时不改状态，等待和失败一定显示；整张子卡都没设置过时按范围整体显示。范围内的步骤全部完成，子卡才完成。
+    """
+    from .state_machine import TERMINAL_STATUSES
+    started = [(node, statuses[node["key"]]) for node in steps
+               if statuses.get(node["key"], "pending") != "pending"]
+    if not started:
+        return None
+    active = [(node, status) for node, status in started if status in CHILD_ACTIVE_STATUSES]
+    node, status = active[0] if active else started[-1]
+    mapped = (_mapped_target(node, status) if status in CHILD_ACTIVE_STATUSES else None)
     if mapped:
         state = State.objects.filter(id=mapped, project_id=project_id, archived_at__isnull=True).first()
         if state is not None:
             return state
+    # 等待和失败一定要看得见：步骤没设置时用项目默认的等待 / 失败状态。
+    if status in ("waiting_human", "failed"):
+        return _target_state(project_id, CHILD_NODE_STATE_ROLES[status])
+    if all(statuses.get(step["key"], "pending") in ("success", "skipped") for step in steps):
+        return _target_state(project_id, "completed")
     # 执行整体结束时，没收口的子卡跟随整体的终态（取消的执行不留下执行中的子卡）。
-    role = CHILD_NODE_STATE_ROLES.get(node_status) or CHILD_NODE_STATE_ROLES.get(execution_status)
-    if role is None:
-        return None
-    return _target_state(project_id, role)
+    if status == "cancelled":
+        return _target_state(project_id, "cancelled")
+    if execution_status in CHILD_NODE_STATE_ROLES and execution_status in TERMINAL_STATUSES:
+        return _target_state(project_id, execution_status)
+    if any(step.get(field) for step in steps for field in STATUS_FIELDS):
+        return None  # 这张子卡用过指定状态，当前步骤没设置：保持原位
+    return _target_state(project_id, CHILD_NODE_STATE_ROLES[status])
 
 
 def _mapped_target(node: dict, status: str | None) -> str | None:

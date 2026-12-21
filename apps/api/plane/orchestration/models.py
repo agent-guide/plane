@@ -565,7 +565,8 @@ class IssueStatusChange(OrchestrationBaseModel):
 class ExecutionIssueLink(OrchestrationBaseModel):
     """执行绑定子卡与「哪次执行的哪个节点」的对应关系（issue-workflow-status-design §8.2）。
 
-    子卡是一张真实的子工作项，状态只看所属节点。链接存续且节点未收口期间，
+    一张子卡管一条分支上的几个步骤（node_key 是起点步骤），状态跟当前步骤。
+    链接存续且名下步骤未全部收口期间，
     子卡的状态、父项和所属项目由流程托管；执行终态后链接保留作历史，子卡恢复为普通卡片。
     """
 
@@ -575,6 +576,9 @@ class ExecutionIssueLink(OrchestrationBaseModel):
     issue = models.OneToOneField(Issue, on_delete=models.CASCADE, related_name="execution_link")
     # 发起执行的人；真实创建者是团队助手系统账号（见 bot_provisioning）。
     initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    # 这张子卡管几个步骤（分支上的起点和它往下的步骤）。步骤记录按需创建，
+    # 记录数追上它、且都在完成状态，子卡才算完成。
+    step_count = models.PositiveIntegerField(default=0)
     # 流程给这张子卡指派的负责人；只清理这些，不接管用户手工指派的人。
     projected_assignee_ids = models.JSONField(default=list, blank=True)
 
@@ -586,14 +590,12 @@ class ExecutionIssueLink(OrchestrationBaseModel):
 
     @property
     def is_managed(self) -> bool:
-        """流程仍托管这张子卡：执行未到终态，且所属节点还没收口。"""
+        """流程仍托管这张子卡：执行未到终态，且它名下的步骤还没全部收口。"""
+        from .child_issues import child_steps_active
         from .state_machine import TERMINAL_STATUSES
         if self.execution.business_status in TERMINAL_STATUSES:
             return False
-        record = self.execution.node_records.filter(node_key=self.node_key).first()
-        if record is None:
-            return True
-        return record.status not in ("success", "skipped", "cancelled")
+        return child_steps_active(self.execution, self.node_key)
 
 
 # ---------------------------------------------------------------- 历史桥

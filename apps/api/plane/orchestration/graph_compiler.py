@@ -84,6 +84,8 @@ def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict
         }.items() if v is not None}
         for e in edges
     ]
+    # 子工作项只在并行分支上提供（状态专项设计 §8.2）：步骤不再并行时开关不生效。
+    _drop_child_issue_outside_branches(compiled, compiled_edges)
     _validate_condition_branches(compiled, compiled_edges)
     _validate_edge_labels(compiled, compiled_edges)
     _validate_status_writers(compiled, compiled_edges)
@@ -272,8 +274,8 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             **({"roles": roles} if roles else {}),
         }
 
-    # 执行绑定子卡（状态专项设计 §8.2）：该步骤为自己创建一张真实的子工作项，
-    # 状态字段这时作用于子卡而不是主卡。内部 condition 与工具不建子卡。
+    # 执行绑定子卡（状态专项设计 §8.2）：从该步骤起创建一张真实的子工作项，
+    # 覆盖这条并行分支往下的步骤，状态字段这时作用于子卡而不是主卡。
     if data.get("childIssue"):
         if node_type not in ("ai", "human_approval"):
             raise TeamDomainError(
@@ -306,16 +308,40 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
             raise TeamDomainError("workflow_node_invalid", f"Condition node '{node['key']}' requires an agent")
 
 
+def _drop_child_issue_outside_branches(nodes: list, edges: list) -> None:
+    """串行步骤和汇合节点没有子工作项：留在定义里的开关在这里摘掉。"""
+    from .child_scopes import parallel_regions
+    nodes = sorted(nodes, key=lambda node: node["order"])
+    regions = parallel_regions(nodes, edges)
+    in_branch = {key for region, _join in regions for key in region}
+    for node in nodes:
+        if node.get("childIssue") and node["key"] not in in_branch:
+            del node["childIssue"]
+
+
 def _validate_status_writers(nodes: list, edges: list) -> None:
-    """Only statically exclusive/ordered nodes may write the root Issue State."""
+    """Only statically exclusive/ordered nodes may write the root Issue State.
+
+    几条分支同时跑的范围里，设了看板状态的步骤必须属于一张子工作项（状态专项
+    设计 §5、§8.2）：主卡同时只能在一列。冲突步骤一次列全。
+    """
     fields = ("issueStateId", "waitingIssueStateId", "failureIssueStateId")
-    # 子卡节点写的是自己的子卡，不参与主卡写者互斥（状态专项设计 §5）。
-    writers = [n for n in nodes if not n.get("childIssue") and any(n.get(field) for field in fields)]
+    from .child_scopes import child_cards
+    cards = child_cards({"nodes": nodes, "edges": edges})
+    # 子卡名下的步骤写的是子卡，不参与主卡写者互斥。
+    writers = [n for n in nodes if n["key"] not in cards.owner and any(n.get(field) for field in fields)]
+    names = {n["key"]: str(n.get("name") or n["key"]) for n in writers}
+    loose = sorted((n["key"] for n in writers if n["key"] in cards.regions), key=names.__getitem__)
+    if loose:
+        raise TeamDomainError(
+            "workflow_graph_invalid",
+            "Steps that run in parallel need a child work item before they may set the work item status: "
+            + ", ".join(names[key] for key in loose),
+        )
     if len(writers) < 2:
         return
     outgoing = {n["key"]: [] for n in nodes}
     ancestors = {n["key"]: set() for n in nodes}
-    by_key = {n["key"]: n for n in nodes}
     for edge in edges:
         outgoing[edge["source"]].append(edge["target"])
     for node in sorted(nodes, key=lambda n: n["order"]):
@@ -344,6 +370,7 @@ def _validate_status_writers(nodes: list, edges: list) -> None:
                     "Too many status routing paths; simplify exclusive branches before publishing",
                 )
 
+    clashing: set[str] = set()
     for index, left in enumerate(writers):
         for right in writers[index + 1:]:
             a, b = left["key"], right["key"]
@@ -355,11 +382,13 @@ def _validate_status_writers(nodes: list, edges: list) -> None:
                 for key in pa.keys() & pb.keys()
             )
             if not exclusive:
-                raise TeamDomainError(
-                    "workflow_graph_invalid",
-                    f"Nodes '{left.get('name') or a}' and '{right.get('name') or b}' may run in parallel; "
-                    "only one parallel step may change the work item status",
-                )
+                clashing.update((a, b))
+    if clashing:
+        raise TeamDomainError(
+            "workflow_graph_invalid",
+            "Only one step of a sequential flow may set the work item status at a time; these may run in "
+            "parallel: " + ", ".join(names[key] for key in sorted(clashing, key=names.__getitem__)),
+        )
 
 
 def _validate_edge_labels(nodes: list, edges: list) -> None:

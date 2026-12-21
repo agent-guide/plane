@@ -12,7 +12,7 @@ from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, 
 
 from django.db.models.functions import Coalesce
 
-from .child_issues import SETTLED_NODE_STATUSES
+from .child_issues import card_complete, managed_card_links
 from .models import BusinessApproval, ExecutionIssueLink, NodeRuntimeRecord, WorkItemExecution
 from .state_machine import TERMINAL_STATUSES
 
@@ -37,19 +37,15 @@ def execution_activity_annotations(user_id) -> dict:
         .annotate(count=Count("id", distinct=True))
         .values("count")[:1]
     )
-    from .models import ExecutionIssueLink
-    settled = NodeRuntimeRecord.objects.filter(
-        execution_id=OuterRef("execution_id"), node_key=OuterRef("node_key"), status__in=SETTLED_NODE_STATUSES)
-    # Managed = the run is live and the card's own step has not closed yet.
-    managed = ExecutionIssueLink.objects.filter(issue_id=OuterRef("id")).exclude(
-        execution__business_status__in=list(TERMINAL_STATUSES)).exclude(Exists(settled))
+    # Managed = the run is live and at least one of the card's steps has not closed yet.
+    managed = managed_card_links().filter(issue_id=OuterRef("id"))
     child_pending = BusinessApproval.objects.filter(
-        execution__issue_links__issue_id=OuterRef("id"), result=BusinessApproval.Result.PENDING,
-        node_ref=F("execution__issue_links__node_key"),
+        result=BusinessApproval.Result.PENDING,
+        node_ref=F("execution__node_records__node_key"),
+        execution__node_records__issue_link__issue_id=OuterRef("id"),
     ).exclude(execution__business_status__in=list(TERMINAL_STATUSES))
     running = NodeRuntimeRecord.objects.filter(
-        execution__issue_links__issue_id=OuterRef("id"), node_key=F("execution__issue_links__node_key"),
-        status__in=RUNNING_NODE_STATUSES,
+        issue_link__issue_id=OuterRef("id"), status__in=RUNNING_NODE_STATUSES,
     ).exclude(execution__business_status__in=list(TERMINAL_STATUSES))
     return {
         "execution_active": Exists(active) | Exists(managed),
@@ -69,7 +65,7 @@ def child_progress_annotations() -> dict:
     """For a main card: how many child cards its run creates and where they are.
 
     Counted over the links of the card's latest run, by the status of each child's
-    own step, so the numbers always match the children on the board. The latest run
+    own steps, so the numbers always match the children on the board. The latest run
     is used whether or not it has ended: once a run finishes, the main card still
     shows "4 of 4" and the way in to its child cards.
     """
@@ -77,42 +73,42 @@ def child_progress_annotations() -> dict:
         "-created_at").values("id")[:1]
     live_links = ExecutionIssueLink.objects.filter(execution_id__in=latest_run)
 
-    def step_count(statuses: list[str]):
+    def card_count(links):
         return Coalesce(Subquery(
-            live_links.filter(Exists(NodeRuntimeRecord.objects.filter(
-                execution_id=OuterRef("execution_id"), node_key=OuterRef("node_key"),
-                status__in=statuses,
-            ))).order_by().values("execution_id").annotate(total=Count("id")).values("total")[:1],
-                output_field=IntegerField()), 0)
+            links.order_by().values("execution_id").annotate(total=Count("id")).values("total")[:1],
+            output_field=IntegerField()), 0)
+
+    def step_in(statuses: list[str]):
+        return Exists(NodeRuntimeRecord.objects.filter(issue_link_id=OuterRef("pk"), status__in=statuses))
+
+    # Done = every step of the card started and finished (skipped steps count as finished).
+    done = card_complete(("success", "skipped"))
 
     return {
-        "child_total": Coalesce(Subquery(
-            live_links.order_by().values("execution_id").annotate(total=Count("id")).values("total")[:1],
-            output_field=IntegerField()), 0),
-        "child_done": step_count(["success", "skipped"]),
-        "child_waiting": step_count(["waiting_human"]),
-        "child_failed": step_count(["failed"]),
+        "child_total": card_count(live_links),
+        "child_done": card_count(live_links.filter(done)),
+        "child_waiting": card_count(live_links.filter(step_in(["waiting_human"]))),
+        "child_failed": card_count(live_links.filter(step_in(["failed"]))),
     }
 
 
 def child_progress_json(issue) -> dict:
     """Child progress for a single card that was not loaded with the list annotations."""
-    from .child_issues import SETTLED_NODE_STATUSES
     from .models import ExecutionIssueLink
     latest = WorkItemExecution.objects.filter(issue_id=issue.id).order_by("-created_at").first()
-    links = ExecutionIssueLink.objects.select_related("execution", "execution__issue").filter(
-        execution_id=latest.id) if latest else []
+    links = ExecutionIssueLink.objects.filter(execution_id=latest.id).annotate(
+        waiting=Exists(NodeRuntimeRecord.objects.filter(issue_link_id=OuterRef("pk"), status="waiting_human")),
+        failed=Exists(NodeRuntimeRecord.objects.filter(issue_link_id=OuterRef("pk"), status="failed")),
+        finished=card_complete(("success", "skipped")),
+    ) if latest else []
     total = done = waiting = failed = 0
     for link in links:
         total += 1
-        record = link.execution.node_records.filter(node_key=link.node_key).first()
-        if record is None:
-            continue
-        if record.status in SETTLED_NODE_STATUSES:
+        if link.finished:
             done += 1
-        elif record.status == "waiting_human":
+        elif link.waiting:
             waiting += 1
-        elif record.status == "failed":
+        elif link.failed:
             failed += 1
     return {"child_total": total, "child_done": done, "child_waiting": waiting, "child_failed": failed}
 
@@ -124,12 +120,19 @@ def execution_managed_json(issue) -> dict | None:
         issue_id=issue.id).first()
     if link is None:
         return None
-    definition = (link.execution.binding.workflow_version.definition or {}) if link.execution.binding_id else {}
-    node = next((n for n in (definition.get("nodes") or []) if n.get("key") == link.node_key), {})
+    from .child_issues import current_step, link_step_keys
+    from .execution_context import frozen_definition
+    definition = frozen_definition(link.execution)
+    by_key = {node.get("key"): node for node in definition.get("nodes") or []}
+    records = {record.node_key: record for record in link.execution.node_records.all()}
+    node, record = current_step(by_key, records, link_step_keys(link))
     return {
         "executionId": str(link.execution_id), "rootIssueId": str(link.execution.issue_id),
         "rootIssueName": link.execution.issue.name, "nodeKey": link.node_key,
-        "nodeName": node.get("name") or link.node_key, "managed": link.is_managed,
+        "nodeName": by_key.get(link.node_key, {}).get("name") or link.node_key, "managed": link.is_managed,
+        # 当前步骤：子卡的状态和负责人跟它走
+        "stepKey": record.node_key if record else None,
+        "stepName": node.get("name") if node else None,
     }
 
 
@@ -153,14 +156,15 @@ def execution_activity_json(obj, user_id) -> dict:
             "execution_waiting_for_user": bool(annotated[2]),
             "execution_running_steps": annotated[3],
         }
-    from .models import ExecutionIssueLink
-    link = (ExecutionIssueLink.objects.select_related("execution").filter(issue_id=obj.id).exclude(
-        execution__business_status__in=list(TERMINAL_STATUSES)).first())
+    from .child_issues import managed_link, pending_card_approvals
+    link = managed_link(obj)
     if link is not None:
-        # A managed child card reports its own step, not the whole run.
-        record = link.execution.node_records.filter(node_key=link.node_key).first()
-        running = 1 if record is not None and record.status in RUNNING_NODE_STATUSES else 0
-        return {"execution_active": True, "execution_waiting": running == 0, "execution_waiting_for_user": False,
+        # A managed child card reports its own steps, not the whole run. A card whose every
+        # step has settled is an ordinary card again, even while the rest of the run goes on.
+        running = link.execution.node_records.filter(issue_link=link, status__in=RUNNING_NODE_STATUSES).count()
+        mine = pending_card_approvals(link).filter(Q(candidates__user_id=user_id) | Q(candidates__isnull=True))
+        return {"execution_active": True, "execution_waiting": mine.exists() if user_id else not running,
+                "execution_waiting_for_user": mine.exists() if user_id else False,
                 "execution_running_steps": running}
     execution = WorkItemExecution.objects.filter(issue_id=obj.id).exclude(
         business_status__in=list(TERMINAL_STATUSES)).first()

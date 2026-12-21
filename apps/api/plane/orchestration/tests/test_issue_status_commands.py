@@ -6,9 +6,22 @@ from unittest import mock
 from django.test import TestCase
 
 from plane.db.models import Issue, ProjectMember, State, WorkspaceMember
-from .test_child_issues import child_graph
 from .test_issue_state_policy import BoundWorkflowStateFixture
 
+
+
+def two_step_graph(*, custom=None, waiting=None):
+    """An entry review step that sets the work item Status, then a plain agent step."""
+    data = {"name": "dept review", "message": "please review"}
+    if custom:
+        data["issueStateId"] = str(custom.id)
+    if waiting:
+        data["waitingIssueStateId"] = str(waiting.id)
+    return {"version": 1, "nodes": [
+        {"id": "review", "type": "human_confirm", "position": {"x": 100, "y": 100}, "data": data},
+        {"id": "work", "type": "agent", "position": {"x": 240, "y": 200},
+         "data": {"name": "work", "prompt": "do the work", "expertId": "agent:t1:analyst"}},
+    ], "edges": [{"id": "e1", "source": "review", "target": "work"}]}
 
 class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
     def setUp(self):
@@ -58,14 +71,14 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
 
     # #73 可配置的流程动作
     def test_action_name_and_roles_are_frozen_in_the_definition(self):
-        draft = child_graph(custom=self.custom)
+        draft = two_step_graph(custom=self.custom)
         draft["nodes"][0]["data"].update({"actionName": "提交主管审核", "actionRoles": ["admin"]})
         version = self.republish(draft)
         node = next(n for n in version.definition["nodes"] if n["key"] == "review_0")
         self.assertEqual(node["action"], {"name": "提交主管审核", "roles": ["admin"]})
 
     def test_action_name_is_shown_and_admin_only_actions_are_hidden_from_members(self):
-        draft = child_graph(custom=self.custom)
+        draft = two_step_graph(custom=self.custom)
         draft["nodes"][0]["data"].update({"actionName": "提交主管审核", "actionRoles": ["admin"]})
         self.republish(draft)
         admin_actions = self.client_for(self.admin).get(self.url).json()["actions"]
@@ -76,7 +89,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
     def test_a_member_cannot_run_an_admin_only_action_even_if_they_know_its_id(self):
         from plane.orchestration.issue_status_actions import execute_issue_action
         from plane.orchestration.services import TeamDomainError
-        draft = child_graph(custom=self.custom)
+        draft = two_step_graph(custom=self.custom)
         draft["nodes"][0]["data"]["actionRoles"] = ["admin"]
         self.republish(draft)
         with self.assertRaises(TeamDomainError) as raised:
@@ -86,7 +99,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
     def test_unknown_action_role_is_rejected_at_compile_time(self):
         from plane.orchestration.graph_compiler import compile_graph
         from plane.orchestration.services import TeamDomainError
-        draft = child_graph(custom=self.custom)
+        draft = two_step_graph(custom=self.custom)
         draft["nodes"][0]["data"]["actionRoles"] = ["everyone"]
         with self.assertRaises(TeamDomainError):
             compile_graph(draft)
@@ -96,7 +109,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
         from plane.orchestration.node_runtime import NodeRuntimeRecord
         # Not configured: only the first step is startable.
         self.assertEqual([item["id"] for item in self.client.get(self.url).json()["actions"]], ["start:analyze_0"])
-        draft = child_graph(custom=self.custom)
+        draft = two_step_graph(custom=self.custom)
         draft["nodes"][1]["data"].update({"actionName": "直接开始后续处理", "issueStateId": str(self.waiting.id)})
         self.republish(draft)
         actions = self.client.get(self.url).json()["actions"]
@@ -110,12 +123,22 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
 
     # #74 目标不唯一时不能只传状态
     def test_a_status_shared_by_two_entry_steps_requires_choosing(self):
-        draft = child_graph(custom=self.custom)
+        # Two mutually exclusive routes both land on the same Status, and both may be started by hand.
+        draft = two_step_graph(custom=self.custom)
+        first, work = draft["nodes"]
         second = {"id": "review_b", "type": "human_confirm", "position": {"x": 100, "y": 300},
-                  "data": {"name": "dept review b", "message": "b", "issueStateId": str(self.custom.id)}}
+                  "data": {"name": "dept review b", "message": "b", "issueStateId": str(self.custom.id),
+                           "actionName": "B 线"}}
+        first["data"]["actionName"] = "A 线"
         draft["nodes"].append(second)
-        draft["edges"].append({"id": "e2", "source": "review_b", "target": "work"})
-        self.republish(draft)
+        dispatch = {"mode": "single", "prompt": "choose the route"}
+        draft["edges"] = [
+            {"id": "e1", "source": "work", "target": "review", "label": "A", "dispatch": dispatch},
+            {"id": "e2", "source": "work", "target": "review_b", "label": "B", "dispatch": dispatch},
+        ]
+        with mock.patch("plane.orchestration.agent_directory.internal_router_id", return_value="agent:t1:router"):
+            version = self.republish(draft)
+        keys = {node["name"]: node["key"] for node in version.definition["nodes"]}
         response = self.client.patch(
             f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{self.issue.id}/",
             {"state": str(self.custom.id)}, content_type="application/json")
@@ -123,7 +146,9 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
         self.assertEqual(response.json()["code"], "transition_target_required")
         # 两步都可启动，由用户在确认框里选。
         actions = self.client.get(self.url).json()["actions"]
-        self.assertEqual(sorted(item["id"] for item in actions), ["start:review_0", "start:review_b_1"])
+        self.assertEqual(
+            [item["id"] for item in actions],
+            ["start:work_0", f"start:{keys['dept review']}", f"start:{keys['dept review b']}"])
 
     # #75 预期版本
     def test_a_stale_confirmation_starts_nothing(self):
@@ -153,7 +178,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
             archive_state(state=self.custom)
         self.assertEqual(raised.exception.code, "state_workflow_referenced")
         # Remove it from the flow and publish; the old version keeps its own definition.
-        draft = child_graph()
+        draft = two_step_graph()
         draft["nodes"][0]["data"].pop("issueStateId", None)
         draft["nodes"][0]["data"].pop("waitingIssueStateId", None)
         self.republish(draft)
@@ -170,7 +195,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
         from plane.orchestration.services import TeamDomainError
         from plane.services.state import StateConfigurationError, archive_state, migrate_state_issues
         original_version_id = self.binding.workflow_version_id
-        draft = child_graph()
+        draft = two_step_graph()
         self.republish(draft)
         Issue.objects.filter(id=self.issue.id).update(state=self.custom)
         migrate_state_issues(source=self.custom, target=self.parked, issue_ids=[str(self.issue.id)], user_id=self.user.id)
@@ -183,7 +208,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
 
     # #72 有活动执行：只能进入下游已开放的手工入口，原流程停止
     def _three_step_flow(self):
-        draft = child_graph()
+        draft = two_step_graph()
         draft["nodes"].append({"id": "finish", "type": "human_confirm", "position": {"x": 300, "y": 300},
                                "data": {"name": "结案", "message": "请结案", "approverUserIds": [str(self.user.id)],
                                         "actionName": "直接结案", "issueStateId": str(self.completed.id)}})
@@ -399,24 +424,30 @@ class SkippedStepWorkerTests(BoundWorkflowStateFixture, TestCase):
         from plane.orchestration.execution import on_engine_started, start_execution
         from plane.orchestration.execution_status import refresh_execution_status
         from plane.orchestration.execution import on_engine_terminal
-        draft = child_graph(custom=self.custom, waiting=self.waiting)
+        from .test_child_issues import branch_graph
         self.user = self.binding.team.created_by
-        self.republish(draft)
+        definition = self.republish(branch_graph(custom=self.custom, waiting=self.waiting)).definition
+        key = {node["name"]: node["key"] for node in definition["nodes"]}
         execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.binding.team.created_by_id)
         on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
-        NodeRuntimeRecord.objects.create(execution=execution, node_key="review_0", status=NodeRuntimeRecord.Status.RUNNING)
+        NodeRuntimeRecord.objects.create(execution=execution, node_key=key["provide"], status=NodeRuntimeRecord.Status.RUNNING)
         refresh_execution_status(execution, event_id="start")
         sync_child_issues(execution, event_id="start")
         during = child_progress_json(self.issue)
-        finish_node(execution=execution, node_key="review_0", attempt=1, result={})
+        for name in ("provide", "confirm", "other"):
+            NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=key[name])
+            NodeRuntimeRecord.objects.filter(execution=execution, node_key=key[name]).update(
+                status=NodeRuntimeRecord.Status.RUNNING)
+            refresh_execution_status(execution, event_id=f"start-{name}")
+            finish_node(execution=execution, node_key=key[name], attempt=1, result={})
         on_engine_terminal(execution_id=execution.id, event_id="done", engine_status="success")
         after = child_progress_json(self.issue)
         self.assertEqual((during["child_total"], during["child_done"]), (1, 0))
-        self.assertEqual((after["child_total"], after["child_done"]), (1, 1), "the main card keeps showing its child cards")
+        self.assertEqual((after["child_total"], after["child_done"]), (2, 2), "the main card keeps showing its child cards")
         self.issue.refresh_from_db()
         annotated = type(self.issue).objects.filter(id=self.issue.id).annotate(
             **{k: v for k, v in __import__("plane.orchestration.issue_activity", fromlist=["x"]).child_progress_annotations().items()}).first()
-        self.assertEqual((annotated.child_total, annotated.child_done), (1, 1))
+        self.assertEqual((annotated.child_total, annotated.child_done), (2, 2))
 
 
 class MissingRoleRepairTests(BoundWorkflowStateFixture, TestCase):

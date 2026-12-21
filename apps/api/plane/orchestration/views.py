@@ -1966,12 +1966,11 @@ class WorkItemStatusActionsEndpoint(OrchestrationBaseView):
             "actions": result["actions"],
             "executionId": str(result["execution"].id) if result["execution"] else None,
         }
-        from .child_issues import managed_link
+        from .child_issues import managed_link, pending_card_approvals
         link = managed_link(issue)
         if link is not None:
-            # 流程托管的子卡：本步骤的待确认直接给全，子卡页面就地答复（§8.2）。
-            approval = link.execution.approvals.filter(
-                result="pending", node_ref=link.node_key).order_by("created_at").first()
+            # 流程托管的子卡：名下步骤的待确认直接给全，子卡页面就地答复（§8.2）。
+            approval = pending_card_approvals(link).order_by("created_at").first()
             payload["pendingApproval"] = _pending_approval_json(approval, request.user) if approval else None
         return Response(payload)
 

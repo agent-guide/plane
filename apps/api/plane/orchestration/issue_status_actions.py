@@ -49,17 +49,19 @@ def _startable_nodes(binding) -> list[dict]:
 def entry_actions_targeting(issue, target_id: str) -> list[dict]:
     """Entry steps a card lands on when it moves to ``target_id``.
 
-    A step that creates its own child card puts that Status on the child, not on
-    this card: only the overall running Status starts the run from here.
+    A step inside a child card puts that Status on the child, not on this card:
+    only the overall running Status starts the run from here.
     """
     binding = _binding_for(issue)
     if binding is None:
         return []
+    from .child_issues import covered_step_keys
     from .issue_state_sync import _target_state
     default_running = _target_state(str(issue.project_id), "running")
     default_id = str(default_running.id) if default_running else None
+    covered = covered_step_keys(binding)
     return [node for node in _startable_nodes(binding)
-            if ((default_id if node.get("childIssue") else node.get("issueStateId")) or default_id) == target_id]
+            if ((default_id if node.get("key") in covered else node.get("issueStateId")) or default_id) == target_id]
 
 
 def handoff_confirmation_required(issue, data) -> bool:
@@ -156,13 +158,12 @@ def _start_action(node, default_id: str | None, agent_name, resumes: bool, bindi
 def available_issue_actions(issue, user=None):
     if issue.archived_at is not None:
         return {"binding": None, "execution": None, "actions": []}
-    from .child_issues import managed_link
+    from .child_issues import managed_link, pending_card_approvals
     link = managed_link(issue)
     if link is not None:
         # A workflow-managed child card has no start action of its own: it moves
-        # with its step, and people advance it by answering that step's approval.
-        approvals = link.execution.approvals.filter(
-            result="pending", node_ref=link.node_key).order_by("created_at")
+        # with its steps, and people advance it by answering their approvals.
+        approvals = pending_card_approvals(link).order_by("created_at")
         return {"binding": None, "execution": link.execution, "actions": [{
             "id": f"approval:{approval.id}", "kind": "approval",
             "approvalId": str(approval.id), "nodeKey": approval.node_ref, "label": "Answer approval",

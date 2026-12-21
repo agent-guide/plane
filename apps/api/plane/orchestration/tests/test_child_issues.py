@@ -9,20 +9,35 @@ from plane.db.models import Issue, Project, ProjectMember, State, Workspace, Wor
 from .canvas import CANVAS_SINGLE
 
 
-def child_graph(*, custom=None, waiting=None, child_only=True):
-    """entry review step creates its own child card, then a plain agent step."""
-    data = {"name": "dept review", "message": "please review", "childIssue": True}
+def branch_graph(*, approver=None, custom=None, waiting=None):
+    """一条分支两个步骤、另一条一个步骤：
+
+    entry ─┬ provide（人工，起点，设了看板状态）→ confirm（人工，没设状态）┬ summary
+           └ other（数字员工，起点）                                    ┘
+    """
+    data = {"name": "provide", "message": "please provide", "childIssue": True}
     if custom:
         data["issueStateId"] = str(custom.id)
     if waiting:
         data["waitingIssueStateId"] = str(waiting.id)
-    worker = {"id": "work", "type": "agent", "position": {"x": 240, "y": 200},
-              "data": {"name": "work", "prompt": "do the work", "expertId": "agent:t1:analyst"}}
-    if not child_only:
-        worker["data"].update({"issueStateId": str(custom.id) if custom else None})
     return {"version": 1, "nodes": [
-        {"id": "review", "type": "human_confirm", "position": {"x": 100, "y": 100}, "data": data}, worker,
-    ], "edges": [{"id": "e1", "source": "review", "target": "work"}]}
+        {"id": "entry", "type": "agent", "position": {"x": 100, "y": 0},
+         "data": {"name": "entry", "prompt": "intake", "expertId": "agent:t1:analyst"}},
+        {"id": "provide", "type": "human_confirm", "position": {"x": 0, "y": 100}, "data": data},
+        {"id": "confirm", "type": "human_confirm", "position": {"x": 0, "y": 200},
+         "data": {"name": "confirm", "message": "confirm it",
+                  "approverUserIds": [str(approver.id)] if approver else []}},
+        {"id": "other", "type": "agent", "position": {"x": 200, "y": 100},
+         "data": {"name": "other", "prompt": "do the other", "expertId": "agent:t1:analyst", "childIssue": True}},
+        {"id": "summary", "type": "agent", "position": {"x": 100, "y": 300},
+         "data": {"name": "summary", "prompt": "wrap up", "expertId": "agent:t1:analyst"}},
+    ], "edges": [
+        {"id": "e1", "source": "entry", "target": "provide"},
+        {"id": "e2", "source": "entry", "target": "other"},
+        {"id": "e3", "source": "provide", "target": "confirm"},
+        {"id": "e4", "source": "confirm", "target": "summary"},
+        {"id": "e5", "source": "other", "target": "summary"},
+    ]}
 
 
 class ChildIssueCompileTests(SimpleTestCase):
@@ -30,21 +45,66 @@ class ChildIssueCompileTests(SimpleTestCase):
         from plane.orchestration.graph_compiler import compile_graph
         return compile_graph(graph)
 
-    def test_child_marker_is_frozen_and_the_node_leaves_the_root_alone(self):
-        class Ref:
-            id = "state-a"
-
-        definition = self.compile(child_graph(custom=Ref, child_only=False))
+    def test_a_switch_marks_where_a_card_starts_and_covers_the_rest_of_its_branch(self):
+        from plane.orchestration.child_scopes import child_cards
+        definition = self.compile(branch_graph())
         nodes = {node["key"]: node for node in definition["nodes"]}
-        self.assertTrue(nodes["review_0"]["childIssue"])
-        # Two status writers, but only one of them writes the root card.
-        self.assertEqual(nodes["review_0"]["issueStateId"], "state-a")
-        self.assertTrue(nodes["work_1"].get("issueStateId"))
+        self.assertTrue(nodes["provide_1"]["childIssue"])
+        self.assertTrue(nodes["other_2"]["childIssue"])
+        self.assertNotIn("childIssue", nodes["confirm_3"], "the later step needs no switch of its own")
+        cards = child_cards(definition)
+        self.assertEqual(cards.steps, {"provide_1": ["provide_1", "confirm_3"], "other_2": ["other_2"]})
+        self.assertEqual(cards.owner["confirm_3"], "provide_1")
+        self.assertNotIn("summary_4", cards.owner, "the join belongs to the main card")
+
+    def test_steps_after_the_join_and_serial_steps_have_no_child_card(self):
+        from plane.orchestration.child_scopes import child_cards
+        graph = branch_graph()
+        # A switch left on the join step (it stopped being a branch step) is dropped.
+        graph["nodes"][4]["data"]["childIssue"] = True
+        cards = child_cards(self.compile(graph))
+        self.assertNotIn("summary_4", cards.steps)
+        serial = {"nodes": [{"id": "solo", "type": "human_confirm", "position": {"x": 0, "y": 0},
+                            "data": {"name": "solo", "childIssue": True}}], "edges": []}
+        definition = self.compile(serial)
+        self.assertNotIn("childIssue", definition["nodes"][0])
+        self.assertEqual(child_cards(definition).steps, {})
+
+    def test_a_switch_in_the_middle_of_a_branch_starts_a_second_card(self):
+        from plane.orchestration.child_scopes import child_cards
+        graph = branch_graph()
+        graph["nodes"][2]["data"]["childIssue"] = True
+        cards = child_cards(self.compile(graph))
+        self.assertEqual(cards.steps, {"provide_1": ["provide_1"], "confirm_3": ["confirm_3"], "other_2": ["other_2"]})
+
+    def test_a_nested_branch_without_a_switch_belongs_to_the_outer_card(self):
+        from plane.orchestration.child_scopes import child_cards
+        graph = branch_graph()
+        graph["nodes"][2]["data"]["childIssue"] = True
+        graph["nodes"].append({"id": "split", "type": "agent", "position": {"x": 0, "y": 250},
+                               "data": {"name": "split", "prompt": "s", "expertId": "agent:t1:analyst"}})
+        graph["nodes"].append({"id": "sub", "type": "agent", "position": {"x": -100, "y": 300},
+                               "data": {"name": "sub", "prompt": "s", "expertId": "agent:t1:analyst"}})
+        # confirm → split → {sub → summary, summary}; the card of "confirm" stops at this join.
+        graph["nodes"].append({"id": "tail", "type": "agent", "position": {"x": 50, "y": 350},
+                               "data": {"name": "tail", "prompt": "t", "expertId": "agent:t1:analyst"}})
+        graph["edges"] = [
+            {"id": "e1", "source": "entry", "target": "provide"}, {"id": "e2", "source": "entry", "target": "other"},
+            {"id": "e3", "source": "provide", "target": "confirm"}, {"id": "e3b", "source": "other", "target": "summary"},
+            {"id": "e3c", "source": "confirm", "target": "split"}, {"id": "e3d", "source": "split", "target": "sub"},
+            {"id": "e3e", "source": "split", "target": "tail"}, {"id": "e3f", "source": "sub", "target": "tail"},
+            {"id": "e3g", "source": "tail", "target": "summary"},
+        ]
+        cards = child_cards(self.compile(graph))
+        key = {node["name"]: node["key"] for node in self.compile(graph)["nodes"]}
+        self.assertEqual(cards.owner[key["tail"]], key["confirm"], "past the small join the work is the outer card's again")
+        self.assertEqual(cards.owner[key["sub"]], key["confirm"])
+        self.assertNotIn(key["summary"], cards.owner)
 
     def test_internal_steps_cannot_create_a_child_card(self):
-        graph = child_graph()
-        graph["nodes"][0]["type"] = "tool"
-        graph["nodes"][0]["data"] = {"name": "tool", "toolName": "t", "childIssue": True}
+        graph = branch_graph()
+        graph["nodes"][3]["type"] = "tool"
+        graph["nodes"][3]["data"] = {"name": "tool", "toolName": "t", "childIssue": True}
         from plane.orchestration.services import TeamDomainError
         with self.assertRaises(TeamDomainError):
             self.compile(graph)
@@ -52,6 +112,33 @@ class ChildIssueCompileTests(SimpleTestCase):
     def test_untouched_definitions_keep_their_shape(self):
         definition = self.compile(dict(CANVAS_SINGLE))
         self.assertNotIn("childIssue", definition["nodes"][0])
+
+
+class BranchStatusWriterTests(SimpleTestCase):
+    """发布校验：并行范围里设了看板状态的步骤必须属于一张子工作项。"""
+
+    def test_a_branch_step_with_a_status_needs_a_child_card_and_all_are_listed(self):
+        from plane.orchestration.graph_compiler import compile_graph
+        from plane.orchestration.services import TeamDomainError
+        graph = branch_graph()
+        # Neither branch starts a card, but both set the work item status.
+        graph["nodes"][1]["data"].pop("childIssue")
+        graph["nodes"][3]["data"].pop("childIssue")
+        graph["nodes"][2]["data"]["issueStateId"] = "state-a"
+        graph["nodes"][3]["data"]["issueStateId"] = "state-b"
+        with self.assertRaises(TeamDomainError) as caught:
+            compile_graph(graph)
+        self.assertEqual(caught.exception.code, "workflow_graph_invalid")
+        self.assertNotIn("provide", caught.exception.message, "a step with no Status of its own is fine")
+        self.assertIn("confirm", caught.exception.message)
+        self.assertIn("other", caught.exception.message)
+
+    def test_a_status_on_a_later_branch_step_lands_on_its_branch_card(self):
+        from plane.orchestration.graph_compiler import compile_graph
+        graph = branch_graph()
+        graph["nodes"][2]["data"]["issueStateId"] = "state-a"
+        nodes = {node["key"]: node for node in compile_graph(graph)["nodes"]}
+        self.assertEqual(nodes["confirm_3"]["issueStateId"], "state-a")
 
 
 class ChildIssueTests(TestCase):
@@ -90,7 +177,7 @@ class ChildIssueTests(TestCase):
         services.activate_team(team=team, user_id=user.id, is_admin=True)
         workflow = WorkflowDefinition.objects.create(project=self.project, name="child", created_by=user)
         workflows.update_draft(workflow=workflow, user_id=user.id,
-                               draft=child_graph(custom=self.custom, waiting=self.waiting))
+                               draft=branch_graph(approver=user, custom=self.custom, waiting=self.waiting))
         workflows.save_draft_version(workflow=workflow, user_id=user.id)
         self.version = workflows.finish_publish(
             version=workflows.start_publish(workflow=workflow, user_id=user.id), engine_deploy_ref={})
@@ -108,60 +195,101 @@ class ChildIssueTests(TestCase):
         from plane.orchestration.execution import on_engine_started, start_execution
         execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
         on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
-        # The engine reports the step as started (what the node start callback does).
-        from plane.orchestration.execution_status import refresh_execution_status
-        from plane.orchestration.node_runtime import NodeRuntimeRecord
-        NodeRuntimeRecord.objects.create(
-            execution=execution, node_key="review_0", status=NodeRuntimeRecord.Status.RUNNING)
-        refresh_execution_status(execution, event_id="node-start")
+        self.step(execution, "provide_1", "running", event="provide-start")
         return execution
 
-    def handoff(self, execution):
+    def step(self, execution, node_key, status, event="step"):
+        """The engine reports a step as started / waiting / finished / failed."""
+        from plane.orchestration.execution_status import refresh_execution_status
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        record, _created = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
+        record.status = status
+        record.save(update_fields=["status"])
+        refresh_execution_status(execution, event_id=f"{event}-{node_key}")
+        return record
+
+    def handoff(self, execution, node_ref="provide_1"):
         from plane.orchestration.execution import on_human_handoff
-        return on_human_handoff(execution_id=execution.id, event_id="handoff", member=None, node_ref="review_0")
+        return on_human_handoff(execution_id=execution.id, event_id=f"handoff-{node_ref}", member=None, node_ref=node_ref)
 
-    def child(self, execution):
+    def child(self, execution, start="provide_1"):
         from plane.orchestration.models import ExecutionIssueLink
-        return ExecutionIssueLink.objects.select_related("issue", "execution").get(
-            execution=execution, node_key="review_0")
+        return ExecutionIssueLink.objects.select_related("issue", "execution").get(execution=execution, node_key=start)
 
-    # 节点开始：同一事务内创建一张真实子卡，创建者是系统账号
+    def children(self):
+        from plane.orchestration.models import ExecutionIssueLink
+        return ExecutionIssueLink.objects.select_related("issue")
+
+    def handoff_confirm(self, execution):
+        """The first step is done; the later step of the same branch now waits for a person."""
+        self.step(execution, "provide_1", "success")
+        return self.handoff(execution, node_ref="confirm_3")
+
+    # 起点步骤开始：同一事务内创建一张真实子卡，标题取起点步骤，创建者是系统账号
     def test_step_start_creates_one_real_child_card(self):
-        from plane.orchestration.models import ExecutionIssueLink
+        from plane.orchestration.models import WorkItemExecution
         execution = self.start()
         link = self.child(execution)
         child = link.issue
         self.assertEqual(child.parent_id, self.issue.id)
         self.assertEqual(child.project_id, self.project.id)
-        self.assertEqual(child.name, "dept review")
+        self.assertEqual(child.name, "provide")
         self.assertTrue(child.created_by.is_bot)
         self.assertEqual(link.initiated_by_id, self.user.id)
-        self.assertEqual(ExecutionIssueLink.objects.count(), 1)
+        self.assertEqual(self.children().count(), 1)
         # The child maps to its own Status; the root stays on the overall running Status.
         self.assertEqual(child.state_id, self.custom.id)
         self.issue.refresh_from_db()
         self.assertEqual(self.issue.state_id, self.running.id)
-        from plane.orchestration.models import WorkItemExecution
         self.assertFalse(WorkItemExecution.objects.filter(issue=child).exists(), "no second run is started")
 
+    def test_a_later_step_of_the_branch_stays_on_the_same_card(self):
+        """§8.2：后面的步骤不用再开开关，归这张子工作项；状态和负责人跟当前步骤。"""
+        execution = self.start()
+        self.step(execution, "provide_1", "success")
+        self.step(execution, "confirm_3", "running")
+        self.assertEqual(self.children().count(), 1, "one card for the whole branch")
+        card = self.child(execution).issue
+        card.refresh_from_db()
+        self.assertEqual(card.name, "provide", "the title is set once, when the card is created")
+        self.assertEqual(card.state_id, self.custom.id, "a step without a Status of its own leaves the card where it is")
+        self.handoff(execution, node_ref="confirm_3")
+        card.refresh_from_db()
+        waiting = State.objects.get(project=self.project, external_id="waiting_human")
+        self.assertEqual(card.state_id, waiting.id, "waiting is always shown, with or without a configured Status")
+        self.assertEqual(list(card.assignees.values_list("id", flat=True)), [self.user.id])
+
+        # List and detail agree on a card whose branch is still running.
+        detail = self.client.get(
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{card.id}/").json()
+        self.assertTrue(detail["execution_active"] and detail["execution_waiting"] and detail["execution_waiting_for_user"])
+        self.assertEqual(detail["execution_managed"]["stepName"], "confirm")
+
     def test_waiting_then_finish_then_managed_release(self):
-        from plane.orchestration.node_lifecycle import finish_node
         execution = self.start()
         self.handoff(execution)
         link = self.child(execution)
         self.assertEqual(link.issue.state_id, self.waiting.id)
         self.issue.refresh_from_db()
-        self.assertNotEqual(self.issue.state_id, self.waiting.id, "a child step never moves the root card")
-        # While the step is open the card is workflow-managed.
+        self.assertNotEqual(self.issue.state_id, self.waiting.id, "a branch step never moves the root card")
+        # While a step of the card is open the card is workflow-managed.
         response = self.client.patch(
             f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{link.issue_id}/",
             {"state": str(self.done.id)}, content_type="application/json")
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(response.json()["code"], "execution_state_locked")
-        finish_node(execution=execution, node_key="review_0", attempt=1, result={})
+        self.step(execution, "provide_1", "success", event="finish")
+        self.assertTrue(self.child(execution).is_managed, "the branch still has a step to run")
+        self.step(execution, "confirm_3", "success", event="finish")
         link = self.child(execution)
-        self.assertEqual(link.issue.state_id, self.done.id)
+        self.assertEqual(link.issue.state_id, self.done.id, "the card is done only once every step is")
         self.assertFalse(link.is_managed)
+        # The rest of the run is still going: the finished card is an ordinary card again, in the
+        # detail view as well as in lists.
+        detail = self.client.get(
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{link.issue_id}/").json()
+        self.assertFalse(detail["execution_active"], "a finished child card is not shown as running")
+        self.assertFalse(detail["execution_waiting"])
         released = State.objects.create(
             project=self.project, workspace=self.workspace, name="Released", color="#636B9E",
             group="unstarted", sequence=26000)
@@ -170,16 +298,15 @@ class ChildIssueTests(TestCase):
             {"state": str(released.id)}, content_type="application/json")
         self.assertIn(response.status_code, (200, 204), response.content)
         link.issue.refresh_from_db()
-        self.assertEqual(link.issue.state_id, released.id, "a closed step leaves an ordinary, editable card")
+        self.assertEqual(link.issue.state_id, released.id, "a closed card is an ordinary, editable card")
 
-    def test_a_failed_step_puts_its_child_card_in_the_failed_status(self):
-        """步骤失败时子卡要显示失败，不能留在「处理中」冒充还在进行。"""
-        from plane.orchestration.node_lifecycle import fail_node
+    def test_a_failed_step_puts_its_card_in_the_failed_status(self):
+        """步骤失败时子卡要显示失败，不能留在之前的栏目冒充还在进行。"""
         execution = self.start()
-        fail_node(execution=execution, node_key="review_0", attempt=1, result={"error": "x"}, event_id="fail")
-        link = self.child(execution)
+        self.step(execution, "provide_1", "success")
+        self.step(execution, "confirm_3", "failed")
         failed = State.objects.get(project=self.project, external_id="failed")
-        self.assertEqual(link.issue.state_id, failed.id)
+        self.assertEqual(self.child(execution).issue.state_id, failed.id)
 
     def test_cancelling_the_run_cancels_open_child_cards(self):
         from plane.orchestration.execution import cancel_execution
@@ -194,8 +321,7 @@ class ChildIssueTests(TestCase):
 
     def test_a_new_run_reopens_the_same_child_card(self):
         from plane.orchestration.execution import cancel_execution
-        from plane.orchestration.models import WorkItemExecution
-        from plane.orchestration.models import ExecutionIssueLink
+        from plane.orchestration.models import ExecutionIssueLink, WorkItemExecution
         first = self.start()
         cancel_execution(execution=WorkItemExecution.objects.get(id=first.id), event_id="cancel")
         original = self.child(first).issue_id
@@ -204,23 +330,55 @@ class ChildIssueTests(TestCase):
         self.assertEqual(ExecutionIssueLink.objects.count(), 1)
         self.assertEqual(self.child(second).issue.state_id, self.custom.id)
 
+    def test_a_card_skipped_before_it_starts_is_never_created(self):
+        """「提前进入下一步」把整条分支跳过去：没有开始过的子工作项不创建。"""
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.execution_status import refresh_execution_status
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
+        on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        for key in ("provide_1", "confirm_3"):
+            NodeRuntimeRecord.objects.create(execution=execution, node_key=key, status="skipped")
+        refresh_execution_status(execution, event_id="skipped")
+        self.assertEqual(self.children().count(), 0)
+
+    def test_main_card_progress_counts_cards_not_steps(self):
+        execution = self.start()
+        self.step(execution, "other_2", "running")
+        self.handoff(execution)
+        self.step(execution, "provide_1", "waiting_human")
+        from plane.orchestration.issue_activity import child_progress_json
+        self.issue.refresh_from_db()
+        self.assertEqual(child_progress_json(self.issue), {"child_total": 2, "child_done": 0, "child_waiting": 1, "child_failed": 0})
+        self.step(execution, "confirm_3", "success")
+        self.step(execution, "other_2", "success")
+        self.step(execution, "provide_1", "success")
+        self.assertEqual(
+            {key: child_progress_json(self.issue)[key] for key in ("child_total", "child_done")},
+            {"child_total": 2, "child_done": 2})
+
     def test_main_card_follows_the_overall_run_while_child_steps_are_active(self):
-        """§8.2：只有子卡节点在跑时，主卡按整体执行状态显示——执行中 / 等待确认，而不是停在原处。"""
+        """§8.2：只有子卡步骤在跑时，主卡按整体执行状态显示——执行中 / 等待确认，而不是停在原处。"""
         from plane.orchestration.issue_state_sync import resolve_issue_state
-        self.start()
         from plane.orchestration.models import WorkItemExecution
+        self.start()
         execution = WorkItemExecution.objects.get(issue_id=self.issue.id)
         self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, self.running.id)
         self.handoff(execution)
         execution = WorkItemExecution.objects.get(id=execution.id)
-        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id,
-                         State.objects.get(project=self.project, external_id="waiting_human").id)
+        waiting = State.objects.get(project=self.project, external_id="waiting_human")
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, waiting.id)
         self.issue.refresh_from_db()
-        self.assertEqual(self.issue.state_id, State.objects.get(project=self.project, external_id="waiting_human").id)
+        self.assertEqual(self.issue.state_id, waiting.id)
+        # A later step of the card is a child step too: it never competes for the root card.
+        self.step(execution, "provide_1", "success")
+        self.handoff(execution, node_ref="confirm_3")
+        execution = WorkItemExecution.objects.get(id=execution.id)
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, waiting.id)
 
     def test_child_cards_are_marked_active_in_lists_and_offer_no_start(self):
         execution = self.start()
-        self.handoff(execution)
+        self.handoff_confirm(execution)
         link = self.child(execution)
         url = (f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}"
                f"/work-items/{link.issue_id}/status-actions/")
@@ -232,6 +390,7 @@ class ChildIssueTests(TestCase):
         self.assertTrue(detail["execution_active"])
         self.assertTrue(detail["execution_waiting"])
         self.assertEqual(detail["execution_managed"]["managed"], True)
+        self.assertEqual(detail["execution_managed"]["stepName"], "confirm", "the card says which step it is on")
         # The board list carries the same markers, so cards show them on first load.
         listing = self.client.get(
             f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/",

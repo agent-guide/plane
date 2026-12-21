@@ -1,33 +1,69 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""执行绑定子卡（issue-workflow-status-design §8.2）。
+"""执行绑定子卡（issue-workflow-status-design §8.2，2026-12-21 子卡划分）。
 
-发布了「为此步骤创建子工作项」的节点，一开始就得到一张真实的子工作项：
-标题、状态、负责人、评论、附件都独立，挂在主卡下面。子卡的状态只看所属节点，
-不看整体执行；汇合与否仍由节点记录决定，用户怎么拖显示状态都不影响。
+并行分支上开了「为此步骤创建子工作项」的步骤是一张子卡的起点，子卡管这条分支
+往下的步骤，直到下一个起点或分支汇合（范围见 child_scopes）。子卡是一张真实的
+子工作项：标题、状态、负责人、评论、附件都独立，挂在主卡下面。子卡的状态跟它
+范围内正在执行或刚结束的那个步骤，全部步骤完成子卡才完成；汇合与否仍由节点
+记录决定，用户怎么拖显示状态都不影响。
 
-托管期间（执行未结束且节点没收口）子卡的状态、父项和所属项目由流程维护。
+托管期间（执行未结束且名下步骤未全部收口）子卡的状态、父项和所属项目由流程维护。
 """
 
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Exists, F, IntegerField, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.html import escape
-
-from django.db.models import Exists, OuterRef
 
 from plane.db.models.issue import Issue, IssueAssignee
 from plane.db.models.project import ProjectMember
 
+from .child_scopes import child_cards
 from .models import ExecutionIssueLink, IssueStatusChange
 from .node_runtime import NodeRuntimeRecord
 
 MANAGED_FIELDS = ("state", "state_id", "parent", "parent_id", "project", "project_id")
-# 节点收口的状态：此后子卡恢复为普通卡片，可以自由编辑。
+# 步骤收口的状态：此后这个步骤不再影响子卡。
 SETTLED_NODE_STATUSES = ("success", "skipped", "cancelled")
+# 步骤算完成的收口状态（被取消的步骤不算完成）。
+DONE_NODE_STATUSES = ("success", "skipped")
 
 
-def child_nodes(definition: dict) -> dict[str, dict]:
-    return {node.get("key"): node for node in (definition.get("nodes") or []) if node.get("childIssue")}
+def link_step_keys(link) -> list[str]:
+    """Keys of the steps a child card covers."""
+    return list(link.execution.node_records.filter(issue_link=link).values_list("node_key", flat=True))
+
+
+def current_step(by_key: dict, records: dict, step_keys: list[str]):
+    """The step the card follows: the one running now, else the last one that ended.
+
+    Nothing has started in this card yet → (None, None).
+    """
+    started = [(by_key[key], records[key]) for key in step_keys
+               if key in records and records[key].status != NodeRuntimeRecord.Status.PENDING]
+    if not started:
+        return None, None
+    active = [(node, record) for node, record in started
+              if record.status in ("running", "retrying", "waiting_human", "failed")]
+    return active[0] if active else started[-1]
+
+
+def child_steps_active(execution, start_key: str) -> bool:
+    """True while the run is live and at least one step of this card has not settled."""
+    steps = NodeRuntimeRecord.objects.filter(
+        execution=execution, issue_link__execution=execution, issue_link__node_key=start_key)
+    first = steps.select_related("issue_link").first()
+    if first is None:
+        return True  # no step has been attached yet: the workflow still owns the card
+    return steps.count() < first.issue_link.step_count or steps.exclude(status__in=SETTLED_NODE_STATUSES).exists()
+
+
+def covered_step_keys(binding) -> set[str]:
+    """Keys of the steps that write a child card rather than the main card."""
+    definition = (binding.workflow_version.definition or {}) if binding and binding.workflow_version_id else {}
+    return set(child_cards(definition).owner)
 
 
 def managed_link(issue) -> ExecutionIssueLink | None:
@@ -44,26 +80,45 @@ def managed_child_error(issue, data) -> str | None:
 
 
 def sync_child_issues(execution, event_id: str = "") -> None:
-    """Bring every child card of this execution in line with its own node.
+    """Bring every child card of this execution in line with its own steps.
 
     Called from the single projection entry, so node start, waiting, finish,
     failure, retry and cancellation all land here exactly once per change.
     """
     from .execution_context import frozen_definition
-    nodes = child_nodes(frozen_definition(execution))
-    if not nodes:
+    definition = frozen_definition(execution)
+    cards = child_cards(definition)
+    if not cards.steps:
         return
-    records = {record.node_key: record for record in execution.node_records.filter(node_key__in=nodes)}
+    by_key = {node["key"]: node for node in definition.get("nodes") or []}
+    records = {record.node_key: record for record in execution.node_records.filter(node_key__in=cards.owner)}
     links = {link.node_key: link for link in execution.issue_links.select_related("issue", "execution__issue")}
-    for node_key, node in nodes.items():
-        record = records.get(node_key)
-        if record is None or record.status == NodeRuntimeRecord.Status.PENDING:
-            continue  # the step has not started yet: no card to create
-        link = links.get(node_key) or _create_child(execution, node, record)
+    for start, step_keys in cards.steps.items():
+        node, record = current_step(by_key, records, step_keys)
+        if node is None:
+            continue  # nothing in this card has started yet: no card to create
+        link = links.get(start)
         if link is None:
-            continue
-        _project(execution, link, node, record, event_id)
+            link = _create_child(execution, by_key[start], step_keys, node, record, by_key)
+            if link is None:
+                continue
+            links[start] = link
+        # 把这张子卡名下的步骤挂到它上面：托管、等待和进度都按这些步骤算。
+        execution.node_records.filter(node_key__in=step_keys).exclude(issue_link=link).update(issue_link=link)
+        if link.step_count != len(step_keys):
+            ExecutionIssueLink.objects.filter(id=link.id).update(step_count=len(step_keys))
+            link.step_count = len(step_keys)
+        _project(execution, link, by_key, records, step_keys, event_id)
         _sync_assignees(execution, link, node, record)
+
+
+def _resolve(execution, by_key: dict, step_keys: list[str], records: dict):
+    """The State the child card should be in, or None to leave it where it is."""
+    from .issue_state_sync import resolve_child_state
+    return resolve_child_state(
+        steps=[by_key[key] for key in step_keys],
+        statuses={key: records[key].status for key in step_keys if key in records},
+        execution_status=execution.business_status, project_id=str(execution.issue.project_id))
 
 
 def _bot_for(execution, node):
@@ -77,22 +132,21 @@ def _bot_for(execution, node):
     return ensure_workflow_bot(workspace_id)
 
 
-def _create_child(execution, node, record) -> ExecutionIssueLink | None:
-    from .issue_state_sync import resolve_child_state
+def _create_child(execution, start, step_keys, node, record, by_key: dict) -> ExecutionIssueLink | None:
+    """The card is created when the first step in its range starts; its title is the start step's."""
+    from .issue_state_sync import CHILD_NODE_STATE_ROLES, _target_state
     from .signals import suppress_auto_start
     root = execution.issue
-    state = resolve_child_state(
-        node=node, node_status=record.status, execution_status=execution.business_status,
-        project_id=str(root.project_id))
+    state = _resolve(execution, by_key, step_keys, {record.node_key: record}) or _target_state(
+        str(root.project_id), CHILD_NODE_STATE_ROLES.get(record.status, "running"))
     text = str(node.get("message") or node.get("prompt") or "").strip()
-    name = str(node.get("name") or record.node_key)
     initiator_id = None
     if execution.frozen_context:
         raw = (execution.frozen_context or {}).get("startedBy")
         initiator_id = str(raw) if raw else None
     # A retried or redone run reopens the step's original card instead of adding another one.
     earlier = ExecutionIssueLink.objects.filter(
-        execution__issue_id=root.id, node_key=record.node_key).exclude(execution=execution).first()
+        execution__issue_id=root.id, node_key=start["key"]).exclude(execution=execution).first()
     if earlier is not None:
         ExecutionIssueLink.objects.filter(id=earlier.id).update(
             execution=execution, initiated_by_id=initiator_id, projected_assignee_ids=[])
@@ -100,30 +154,27 @@ def _create_child(execution, node, record) -> ExecutionIssueLink | None:
     try:
         with transaction.atomic():
             with suppress_auto_start():
-                # A settled step (for example one cancelled before its card was ever
-                # created) gets no card at all.
+                # A range that was skipped or cancelled before its card was ever
+                # created gets no card at all.
                 if record.status in SETTLED_NODE_STATUSES:
                     return None
                 child = Issue(
-                    project=root.project, workspace=root.workspace, name=name,
+                    project=root.project, workspace=root.workspace, name=start.get("name") or start["key"],
                     description_html=f"<p>{escape(text)}</p>" if text else "<p></p>",
                     parent=root, state=state, priority="medium", created_by=_bot_for(execution, node))
                 # The real creator is the system account, whatever the current request user is.
                 child.save(disable_auto_set_user=True)
                 return ExecutionIssueLink.objects.create(
-                    execution=execution, node_key=record.node_key, issue=child, initiated_by_id=initiator_id)
+                    execution=execution, node_key=start["key"], issue=child, initiated_by_id=initiator_id)
     except IntegrityError:
-        # Another writer created the same step's card first; adopt theirs.
+        # Another writer created the same card first; adopt theirs.
         return ExecutionIssueLink.objects.select_related("issue").filter(
-            execution=execution, node_key=record.node_key).first()
+            execution=execution, node_key=start["key"]).first()
 
 
-def _project(execution, link, node, record, event_id: str) -> None:
-    from .issue_state_sync import resolve_child_state
+def _project(execution, link, by_key: dict, records: dict, step_keys: list[str], event_id: str) -> None:
     child = link.issue
-    state = resolve_child_state(
-        node=node, node_status=record.status, execution_status=execution.business_status,
-        project_id=str(child.project_id))
+    state = _resolve(execution, by_key, step_keys, records)
     if state is None or child.state_id == state.id:
         return
     previous_id = str(child.state_id) if child.state_id else ""
@@ -133,12 +184,13 @@ def _project(execution, link, node, record, event_id: str) -> None:
         issue=child, execution=execution, rule=IssueStatusChange.Rule.MAPPED,
         from_state_id=previous_id, to_state_id=str(state.id),
         workflow_version_id=str((execution.frozen_context or {}).get("workflowVersionId") or ""),
-        node_key=record.node_key, cause=record.status, event_id=(event_id or "")[:64],
+        node_key=link.node_key, cause=current_step(by_key, records, step_keys)[1].status,
+        event_id=(event_id or "")[:64],
     )
 
 
 def _sync_assignees(execution, link, node, record) -> None:
-    """The step's owner is the child card's owner: its digital employee, or the people it waits on."""
+    """The current step's owner is the child card's owner: its digital employee, or the people it waits on."""
     from django.contrib.auth import get_user_model
     from .bot_provisioning import ensure_bot_for_agent
     from .issue_state_sync import approver_user_ids_of
@@ -167,11 +219,39 @@ def _sync_assignees(execution, link, node, record) -> None:
         ExecutionIssueLink.objects.filter(id=link.id).update(projected_assignee_ids=sorted(managed))
 
 
+def _steps_in(statuses) -> object:
+    """Correlated: a step of *this* child card in one of the given statuses."""
+    return Exists(NodeRuntimeRecord.objects.filter(issue_link_id=OuterRef("pk"), status__in=statuses))
+
+
+def _steps_attached() -> object:
+    """Correlated: how many step records this child card has so far."""
+    return Coalesce(Subquery(
+        NodeRuntimeRecord.objects.filter(issue_link_id=OuterRef("pk")).order_by()
+        .values("issue_link_id").annotate(total=Count("id")).values("total")[:1],
+        output_field=IntegerField()), 0)
+
+
+def card_complete(done_statuses) -> object:
+    """Correlated: every step of this child card has started and reached a done Status."""
+    others = [status for status in NodeRuntimeRecord.Status.values if status not in done_statuses]
+    return Exists(ExecutionIssueLink.objects.filter(pk=OuterRef("pk")).annotate(
+        attached=_steps_attached()).filter(step_count=F("attached")).filter(
+        _steps_in(done_statuses)).exclude(_steps_in(others)))
+
+
 def active_child_issue_ids():
     """Cards the workflow still owns; automation and bulk edits must leave them alone."""
+    return managed_card_links().values("issue_id")
+
+
+def pending_card_approvals(link):
+    """The open approvals of a child card's own steps."""
+    return link.execution.approvals.filter(result="pending").filter(node_ref__in=link_step_keys(link))
+
+
+def managed_card_links():
+    """Links whose card the workflow still owns, for list annotations."""
     from .state_machine import TERMINAL_STATUSES
-    settled = NodeRuntimeRecord.objects.filter(
-        execution_id=OuterRef("execution_id"), node_key=OuterRef("node_key"),
-        status__in=SETTLED_NODE_STATUSES)
-    return ExecutionIssueLink.objects.exclude(
-        execution__business_status__in=list(TERMINAL_STATUSES)).exclude(Exists(settled)).values("issue_id")
+    return ExecutionIssueLink.objects.annotate(settled=card_complete(SETTLED_NODE_STATUSES)).exclude(
+        settled=True).exclude(execution__business_status__in=list(TERMINAL_STATUSES))
