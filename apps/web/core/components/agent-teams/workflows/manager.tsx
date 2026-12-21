@@ -8,6 +8,7 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
+import { enableBranchCards, unownedStatusSteps, type BranchEdge, type BranchNode } from "../workflow-parallel";
 import { useParams } from "react-router";
 import { EmptyStateDetailed } from "@/plane-compat/empty-state";
 import { Table } from "@/core/ui-compat";
@@ -28,6 +29,12 @@ export type WorkflowsManagerHandle = {
   openCreate: () => void;
 };
 
+/** The canvas graph of a workflow draft, in the canvas' own shape. */
+function draftOf(workflow: OrchestrationWorkflow) {
+  const draft = (workflow.draft ?? {}) as { nodes?: BranchNode[]; edges?: BranchEdge[] };
+  return { nodes: draft.nodes ?? [], edges: draft.edges ?? [] };
+}
+
 export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { projectId: string }>(
   function ProjectWorkflowsManager({ projectId }, ref) {
     const { t } = useTranslation();
@@ -40,7 +47,7 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
     const [failure, setFailure] = useState<RuntimeFailureKind | null>(null);
 
     // 目录（弹层打开时取一次——agent 目录经编排域代理 agwmngr）
-    
+
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editing, setEditing] = useState<OrchestrationWorkflow | null>(null);
     const [form, setForm] = useState<WorkflowForm>(EMPTY_WORKFLOW_FORM);
@@ -149,16 +156,20 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
       }
     }
 
+    // 发布被拦下时待修复的流程：并行步骤设了看板状态但还没有子工作项（状态专项设计 §5、§8.2）。
+    const [branchFix, setBranchFix] = useState<{ workflow: OrchestrationWorkflow; nodes: BranchNode[] } | null>(null);
+
     async function handlePublish(workflow: OrchestrationWorkflow) {
       setPublishingId(workflow.id);
       setMessage("");
+      setBranchFix(null);
       try {
         const version = await orchestrationService.saveDraftVersion(workspaceSlug!, projectId, workflow.id);
         const published = await orchestrationService.publishVersion(workspaceSlug!, projectId, workflow.id, version.id);
-        // 发布预览（状态专项设计 §8.2）：告诉用户有几个步骤会各创建一张子工作项。
-        const draftNodes = (workflow.draft as { nodes?: { data?: { childIssue?: boolean } }[] } | null)?.nodes ?? [];
-        const childSteps = draftNodes.filter((node) => node.data?.childIssue === true).length;
-        const childNote = childSteps > 0 ? ` ${t("agent_teams_workflows_publish_children", { count: childSteps })}` : "";
+        // 发布预览（状态专项设计 §8.2）：告诉用户有几张子工作项（一条分支一张）。
+        const childSteps = draftOf(workflow).nodes.filter((node) => node.data?.childIssue === true).length;
+        const childNote =
+          childSteps > 0 ? ` ${t("agent_teams_workflows_publish_children", { count: childSteps })}` : "";
         setMessage(
           published.status === "published"
             ? `${t("agent_teams_workflows_publish_ok", { version: String(published.version) })}${childNote}`
@@ -168,11 +179,44 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
       } catch (err) {
         // 错误面契约：按结构化 code 匹配（不再正则解析消息文本）
         const code = (err as { code?: string }).code;
-        setMessage(
-          code === "workflow_draft_not_found" || code === "workflow_draft_empty"
-            ? t("agent_teams_workflows_publish_no_draft")
-            : t("agent_teams_workflows_publish_failed")
-        );
+        if (code === "workflow_graph_invalid") {
+          // 并行分支里设了看板状态的步骤必须属于子工作项：用用户的语言说明，并给一键修复。
+          const { nodes: draftNodes, edges: draftEdges } = draftOf(workflow);
+          const unowned = unownedStatusSteps(draftNodes, draftEdges);
+          const fixed = enableBranchCards(draftNodes, draftEdges, unowned);
+          if (unowned.length > 0 && fixed.some((node, index) => node !== draftNodes[index])) {
+            setMessage(t("agent_teams_workflows_publish_branch_status"));
+            setBranchFix({ workflow, nodes: fixed });
+            return;
+          }
+        }
+        setMessage(publishFailure(code));
+      } finally {
+        setPublishingId("");
+      }
+    }
+
+    /** Why publishing was refused, in the user's language: every code has its own line of copy. */
+    function publishFailure(code?: string) {
+      return t(code ? `agent_teams_error_${code}` : "agent_teams_workflows_publish_failed");
+    }
+
+    // 一键修复：把分支的子工作项打开、保存草稿，再按原流程发布。
+    async function handleBranchFix() {
+      if (!branchFix) return;
+      const { workflow, nodes } = branchFix;
+      setPublishingId(workflow.id);
+      setBranchFix(null);
+      try {
+        await orchestrationService.saveDraft(workspaceSlug!, projectId!, workflow.id, {
+          ...(workflow.draft as Record<string, unknown>),
+          nodes,
+        });
+        const fresh = { ...workflow, draft: { ...(workflow.draft as Record<string, unknown>), nodes } };
+        await load();
+        await handlePublish(fresh);
+      } catch (err) {
+        setMessage(publishFailure((err as { code?: string }).code));
       } finally {
         setPublishingId("");
       }
@@ -206,7 +250,20 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
 
     return (
       <>
-        {message ? <span className="text-caption-sm-regular text-tertiary">{message}</span> : null}
+        {message ? (
+          <span className="inline-flex flex-wrap items-center gap-x-3 text-caption-sm-regular text-tertiary">
+            {message}
+            {branchFix ? (
+              <button
+                type="button"
+                onClick={handleBranchFix}
+                className="text-custom-primary-100 underline-offset-2 hover:underline"
+              >
+                {t("agent_teams_workflows_publish_branch_fix")}
+              </button>
+            ) : null}
+          </span>
+        ) : null}
         {loading ? (
           <div className="rounded-lg border border-subtle px-4 py-6 text-center text-body-sm-regular text-tertiary">
             {t("agent_teams_inbox_loading")}

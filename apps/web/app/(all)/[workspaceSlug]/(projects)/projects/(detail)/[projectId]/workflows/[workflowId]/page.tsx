@@ -26,6 +26,7 @@ import {
 } from "@/services/agent-teams/orchestration.service";
 // components
 import { WorkflowCanvasEditor } from "@/components/agent-teams/workflow-canvas";
+import { unownedStatusSteps, type BranchEdge, type BranchNode } from "@/components/agent-teams/workflow-parallel";
 // 画布 graph 形状（编辑态契约）仍在 workflow.service 导出——纯类型引用，不触发旧数据链
 import type { WorkflowGraph } from "@/services/agent-teams/workflow.service";
 // hooks
@@ -79,10 +80,7 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   // 画布里刚新建、还没被列表读取覆盖到的状态。
   const [createdStates, setCreatedStates] = useState<IState[]>([]);
   const knownStateIds = new Set(projectStates.map((state) => state.id));
-  const canvasStates = [
-    ...projectStates,
-    ...createdStates.filter((state) => !knownStateIds.has(state.id)),
-  ];
+  const canvasStates = [...projectStates, ...createdStates.filter((state) => !knownStateIds.has(state.id))];
 
   const [workflow, setWorkflow] = useState<OrchestrationWorkflow | null>(null);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -218,6 +216,12 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
     }
   }
 
+  /** Branch steps of the saved draft that set the work item status but belong to no child work item. */
+  function unownedBranchSteps() {
+    const draft = (workflow?.draft ?? {}) as { nodes?: BranchNode[]; edges?: BranchEdge[] };
+    return unownedStatusSteps(draft.nodes ?? [], draft.edges ?? []);
+  }
+
   async function publish() {
     if (publishing) return;
     setPublishing(true);
@@ -248,12 +252,15 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
         setActionError(t("agent_teams_workflows_publish_incomplete", { status: outcome }));
       }
     } catch (err) {
-      const message = (err as Error).message ?? "";
-      setActionError(
-        /\[WORKFLOW_DRAFT_NOT_FOUND\]|\[WORKFLOW_DRAFT_EMPTY\]/.test(message)
-          ? t("agent_teams_workflows_publish_no_draft")
-          : t("agent_teams_workflows_publish_failed")
-      );
+      // 错误面契约：按结构化 code 匹配（不再正则解析消息文本）
+      const code = (err as { code?: string }).code;
+      if (code === "workflow_graph_invalid" && unownedBranchSteps().length > 0) {
+        // 并行分支里设了看板状态的步骤必须属于子工作项：画布上这些步骤已标红并说明怎么改。
+        setActionError(t("agent_teams_workflows_publish_branch_status"));
+      } else {
+        // 每个错误码都有自己的文案（agent_teams_error_{code}），不把英文机制文案透给用户。
+        setActionError(t(code ? `agent_teams_error_${code}` : "agent_teams_workflows_publish_failed"));
+      }
     } finally {
       setPublishing(false);
     }

@@ -29,7 +29,7 @@ export function ManagedWorkItemBanner({ issue, workspaceSlug }: { issue: TIssue;
     >
       <span>
         {managed.managed
-          ? t("agent_teams_managed_banner", { step: managed.nodeName, root: managed.rootIssueName })
+          ? t("agent_teams_managed_banner", { step: managed.stepName || managed.nodeName, root: managed.rootIssueName })
           : t("agent_teams_managed_created", { step: managed.nodeName, root: managed.rootIssueName })}
       </span>
       <a

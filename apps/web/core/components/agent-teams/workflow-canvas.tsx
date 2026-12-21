@@ -8,7 +8,7 @@
 // Node types (§5): agent (autonomous LLM work), tool (deterministic MCP call,
 // connection-resolved credentials), human_confirm (pauses the run for a person).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import {
   Background,
@@ -39,7 +39,7 @@ import { FormSelect } from "./form-select";
 import { MemberMultiSelect } from "./member-multi-select";
 import { AgentAssignmentFields } from "./agent-assignment-fields";
 import { DispatchConfig, type DispatchValue } from "./dispatch-config";
-import { canCreateChildItem, parallelStepIds } from "./workflow-parallel";
+import { branchCards, canCreateChildItem, parallelStepIds } from "./workflow-parallel";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 // 控件统一（规范定案）：主表单文本框迁 propel Input（2xl=输入件 40px 档 +
@@ -164,9 +164,27 @@ const TYPE_ACCENTS: Record<string, string> = {
   human_confirm: "#f59e0b",
 };
 
+// Which child work item each step belongs to (状态专项设计 §8.2): computed once per graph
+// change and read by every node card, so cards never each recompute it.
+const EMPTY_CARDS: BranchCardView = { regions: new Set(), starts: new Set(), names: new Map() };
+const BranchCardsContext = createContext<BranchCardView>(EMPTY_CARDS);
+type BranchCardView = {
+  regions: Set<string>;
+  starts: Set<string>;
+  /** Step → name of the child work item it belongs to. */
+  names: Map<string, string>;
+};
+
+function setsWorkItemStatus(data: Record<string, unknown>): boolean {
+  return ["issueStateId", "waitingIssueStateId", "failureIssueStateId"].some((field) =>
+    String(data[field] ?? "").trim()
+  );
+}
+
 export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>) {
   const { t } = useTranslation();
   const edges = useEdges();
+  const cards = useContext(BranchCardsContext);
   const routed = edges.some((e) => e.source === id && e.data?.dispatch);
   const outgoingCount = edges.filter((edge) => edge.source === id).length;
   const incomingCount = edges.filter((edge) => edge.target === id).length;
@@ -205,8 +223,16 @@ export function GraphNodeCard({ data, selected, type, id }: NodeProps<FlowNode>)
         <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_parallel_out", { count: outgoingCount })}</p>
       ) : null}
       {incomingCount > 1 ? <p className="mt-1 text-11 text-secondary">{t("agent_teams_canvas_join_in")}</p> : null}
-      {data.childIssue === true ? (
+      {cards.starts.has(id) ? (
         <p className="mt-1 text-11 text-accent-primary">{t("agent_teams_canvas_child_badge")}</p>
+      ) : cards.names.has(id) ? (
+        <p className="mt-1 truncate text-11 text-secondary">
+          {t("agent_teams_canvas_child_belongs", { name: cards.names.get(id) })}
+        </p>
+      ) : cards.regions.has(id) && setsWorkItemStatus(data) ? (
+        // Sets the work item status inside a parallel branch but belongs to no child work
+        // item: publishing is refused until it does.
+        <p className="mt-1 text-11 text-danger-primary">{t("agent_teams_canvas_child_missing")}</p>
       ) : null}
       {routed ? <ConditionBranchLine nodeId={id} /> : null}
       <Handle
@@ -266,7 +292,9 @@ export function graphToFlow(graph: WorkflowGraph | null | undefined): {
   };
 }
 
-function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
+function flowToGraphNodes(nodes: FlowNode[], edges: Edge[]): WorkflowGraphNode[] {
+  // 子工作项只在并行分支上提供：步骤不再并行时，留在它上面的开关不保存。
+  const { regions } = branchCards(nodes as unknown as Parameters<typeof branchCards>[0], edges as unknown as Edge[]);
   return nodes.map((n) => {
     const data: Record<string, unknown> = { name: (n.data.name || "").trim() };
     if (n.type === "agent") {
@@ -307,7 +335,7 @@ function flowToGraphNodes(nodes: FlowNode[]): WorkflowGraphNode[] {
       if (value) data[field] = value;
     }
     // 由用户显式开启；工具节点的开关不展示，也不会带上。
-    if (n.type !== "tool" && n.data.childIssue === true) data.childIssue = true;
+    if (n.type !== "tool" && n.data.childIssue === true && regions.has(n.id)) data.childIssue = true;
     const actionName = String(n.data.actionName || "").trim();
     if (actionName) data.actionName = actionName;
     if (Array.isArray(n.data.actionRoles) && n.data.actionRoles.includes("admin")) data.actionRoles = ["admin"];
@@ -416,14 +444,22 @@ export function WorkflowCanvasEditor({
   const [newStateFor, setNewStateFor] = useState<StatusField | null>(null);
   const [newStateName, setNewStateName] = useState("");
   const [newStateBusy, setNewStateBusy] = useState(false);
+  // The "new status" box takes focus when it opens, the way a dialog would (without autoFocus).
+  const newStateBoxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (newStateFor) newStateBoxRef.current?.querySelector("input")?.focus();
+  }, [newStateFor]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   useEffect(() => setDispatchPreviews({}), [nodes, edges]);
 
-  // 并行步骤默认创建子工作项（状态专项设计 §8.2）：一个步骤刚变成"和别的步骤同时运行"时，
-  // 开关自动打开；用户手动改过就以用户为准。不再并行时，自动打开的开关跟着关掉。
-  // 打开已有流程时不触发——只有这次编辑里新变成并行的步骤才套用默认值。
-  const parallelIds = useMemo(() => parallelStepIds(edges as unknown as Parameters<typeof parallelStepIds>[0]), [edges]);
+  // 子工作项只在并行分支上提供（状态专项设计 §8.2）：一个步骤刚成为并行分支的起点时，
+  // 开关自动打开；用户手动改过就以用户为准。步骤不再并行时，开关跟着关掉——串行步骤没有子工作项。
+  // 打开已有流程时不触发——只有这次编辑里新成为分支起点的步骤才套用默认值。
+  const parallelIds = useMemo(
+    () => parallelStepIds(edges as unknown as Parameters<typeof parallelStepIds>[0]),
+    [edges]
+  );
   const knownParallelRef = useRef<Set<string> | null>(null);
   if (knownParallelRef.current === null) knownParallelRef.current = parallelIds;
   useEffect(() => {
@@ -434,12 +470,13 @@ export function WorkflowCanvasEditor({
     if (entered.length === 0 && left.length === 0) return;
     setNodes((current) =>
       current.map((node) => {
-        const auto = node.data.childIssueAuto === true;
-        if (entered.includes(node.id) && canCreateChildItem(node.type) && node.data.childIssue === undefined)
-          return { ...node, data: { ...node.data, childIssue: true, childIssueAuto: true } };
-        if (left.includes(node.id) && auto) {
-          const { childIssueAuto: _auto, childIssue: _child, ...rest } = node.data;
-          return { ...node, data: rest };
+        if (entered.includes(node.id) && canCreateChildItem(node.type) && node.data.childIssue === undefined) {
+          const { childIssueAuto, ...data } = node.data;
+          return { ...node, data: { ...data, childIssue: true, childIssueAuto: true } };
+        }
+        if (left.includes(node.id) && node.data.childIssue !== undefined) {
+          const { childIssueAuto, childIssue, ...data } = node.data;
+          return { ...node, data };
         }
         return node;
       })
@@ -449,6 +486,19 @@ export function WorkflowCanvasEditor({
   }, [parallelIds]);
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId]);
+  // 哪些步骤属于哪张子工作项（§8.2）：节点卡片和右侧设置面板共用。
+  const cardView = useMemo(() => {
+    const cards = branchCards(
+      nodes as unknown as Parameters<typeof branchCards>[0],
+      edges as unknown as Parameters<typeof branchCards>[1]
+    );
+    const names = new Map<string, string>();
+    for (const node of nodes) {
+      const start = cards.owner.get(node.id);
+      if (start && start !== node.id) names.set(node.id, nodes.find((item) => item.id === start)?.data.name || start);
+    }
+    return { regions: cards.regions, starts: cards.starts, names };
+  }, [nodes, edges]);
   const selectedEdges = useMemo(() => edges.filter((e) => e.source === selectedId), [edges, selectedId]);
   const selectedDispatch = selectedEdges[0]?.data?.dispatch as DispatchValue | undefined;
   const updateSelectedDispatch = (dispatch?: DispatchValue) => {
@@ -591,7 +641,7 @@ export function WorkflowCanvasEditor({
       setError(t("agent_teams_canvas_branch_validation"));
       return;
     }
-    const graphNodes = flowToGraphNodes(nodes);
+    const graphNodes = flowToGraphNodes(nodes, edges);
     const nodeIds = new Set(graphNodes.map((n) => n.id));
     const graph: WorkflowGraph = {
       version: 1,
@@ -672,34 +722,42 @@ export function WorkflowCanvasEditor({
       <div className="flex min-h-0 flex-1">
         {/* Canvas */}
         <div className="min-w-0 flex-1 bg-canvas">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedId(node.id)}
-            onPaneClick={() => setSelectedId(null)}
-            nodeTypes={nodeTypes}
-            deleteKeyCode={["Backspace", "Delete"]}
-            fitView
-            fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
-            minZoom={0.2}
-            maxZoom={1.75}
-            panOnScroll
-            zoomOnScroll={false}
-            selectionOnDrag
-            panOnDrag={[1, 2]}
-            snapToGrid
-            snapGrid={[20, 20]}
-            connectionRadius={32}
-            defaultEdgeOptions={{ type: "smoothstep" }}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background variant={BackgroundVariant.Dots} gap={20} color="#cbd5e1" />
-            <Controls position="bottom-left" showInteractive={false} showFitView />
-            <MiniMap position="bottom-right" pannable zoomable nodeColor="#cbd5e1" maskColor="rgba(250,250,251,0.75)" />
-          </ReactFlow>
+          <BranchCardsContext.Provider value={cardView}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              onNodeClick={(_, node) => setSelectedId(node.id)}
+              onPaneClick={() => setSelectedId(null)}
+              nodeTypes={nodeTypes}
+              deleteKeyCode={["Backspace", "Delete"]}
+              fitView
+              fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+              minZoom={0.2}
+              maxZoom={1.75}
+              panOnScroll
+              zoomOnScroll={false}
+              selectionOnDrag
+              panOnDrag={[1, 2]}
+              snapToGrid
+              snapGrid={[20, 20]}
+              connectionRadius={32}
+              defaultEdgeOptions={{ type: "smoothstep" }}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={20} color="#cbd5e1" />
+              <Controls position="bottom-left" showInteractive={false} showFitView />
+              <MiniMap
+                position="bottom-right"
+                pannable
+                zoomable
+                nodeColor="#cbd5e1"
+                maskColor="rgba(250,250,251,0.75)"
+              />
+            </ReactFlow>
+          </BranchCardsContext.Provider>
         </div>
 
         {/* Property panel */}
@@ -922,25 +980,46 @@ export function WorkflowCanvasEditor({
                   <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_issue_status")}</p>
                   <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_issue_status_hint")}</p>
                 </div>
-                {selectedNode.type !== "tool" ? (
-                  <div className="grid gap-1">
-                    <div className="flex items-center gap-2 text-12 text-secondary">
-                      <Checkbox
-                        checked={selectedNode.data.childIssue === true}
-                        onChange={(e) =>
-                          patchSelected({ childIssue: e.target.checked, childIssueAuto: false } as Partial<NodeData>)
-                        }
-                      />
-                      {t("agent_teams_canvas_create_child")}
-                    </div>
-                    {selectedNode.data.childIssue === true ? (
+                {/* 子工作项只在并行分支上提供（状态专项设计 §8.2）。 */}
+                {selectedNode.type !== "tool" && cardView.regions.has(selectedNode.id) ? (
+                  cardView.names.has(selectedNode.id) ? (
+                    <div className="grid gap-1">
                       <p className={FIELD_HINT_CLASS}>
-                        {selectedNode.data.childIssueAuto === true
-                          ? `${t("agent_teams_canvas_child_auto_hint")} ${t("agent_teams_canvas_child_hint")}`
-                          : t("agent_teams_canvas_child_hint")}
+                        {t("agent_teams_canvas_child_belongs", { name: cardView.names.get(selectedNode.id) })}
                       </p>
-                    ) : null}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => patchSelected({ childIssue: true, childIssueAuto: false } as Partial<NodeData>)}
+                        className="text-custom-primary-100 text-left text-12 underline-offset-2 hover:underline"
+                      >
+                        {t("agent_teams_canvas_child_start_here")}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-1">
+                      <div className="flex items-center gap-2 text-12 text-secondary">
+                        <Checkbox
+                          checked={selectedNode.data.childIssue === true}
+                          onChange={(e) =>
+                            patchSelected({ childIssue: e.target.checked, childIssueAuto: false } as Partial<NodeData>)
+                          }
+                        />
+                        {t("agent_teams_canvas_create_child")}
+                      </div>
+                      {selectedNode.data.childIssue === true ? (
+                        <p className={FIELD_HINT_CLASS}>
+                          {selectedNode.data.childIssueAuto === true
+                            ? `${t("agent_teams_canvas_child_auto_hint")} `
+                            : ""}
+                          {parallelIds.has(selectedNode.id)
+                            ? t("agent_teams_canvas_child_branch_hint")
+                            : t("agent_teams_canvas_child_hint")}
+                        </p>
+                      ) : setsWorkItemStatus(selectedNode.data) ? (
+                        <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_child_missing")}</p>
+                      ) : null}
+                    </div>
+                  )
                 ) : null}
                 {STATUS_FIELDS.map(([field, labelKey]) => (
                   <div className="grid gap-1.5" key={field}>
@@ -965,14 +1044,13 @@ export function WorkflowCanvasEditor({
                       }}
                     />
                     {newStateFor === field && onCreateState ? (
-                      <div className="grid gap-1.5">
+                      <div className="grid gap-1.5" ref={newStateBoxRef}>
                         <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_state_create_hint")}</p>
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 flex-1 [&_input]:text-body-sm-regular">
                             <InputGroup size="2xl">
                               <PropelInput
                                 size="2xl"
-                                autoFocus
                                 value={newStateName}
                                 placeholder={t("agent_teams_canvas_state_create")}
                                 onChange={(e) => setNewStateName(e.target.value)}
@@ -1008,7 +1086,10 @@ export function WorkflowCanvasEditor({
               {/* 手动启动（状态专项设计 §10）：流程的第一步可以由人从卡片上启动，
                   这里给这个动作起名、限定谁可以启动。 */}
               {selectedNode.type !== "tool" ? (
-                <section className="grid gap-3 border-t border-subtle pt-3" aria-label={t("agent_teams_canvas_action_section")}>
+                <section
+                  className="grid gap-3 border-t border-subtle pt-3"
+                  aria-label={t("agent_teams_canvas_action_section")}
+                >
                   <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_action_section")}</p>
                   {!isEntry ? <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_action_skip_hint")}</p> : null}
                   <div className="grid gap-1.5">
@@ -1027,7 +1108,9 @@ export function WorkflowCanvasEditor({
                   <div className="grid gap-1.5">
                     <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_action_roles")}</span>
                     <FormSelect
-                      value={(selectedNode.data.actionRoles as string[] | undefined)?.includes("admin") ? "admin" : "member"}
+                      value={
+                        (selectedNode.data.actionRoles as string[] | undefined)?.includes("admin") ? "admin" : "member"
+                      }
                       placeholder={t("agent_teams_canvas_action_roles")}
                       options={[
                         { id: "member", name: t("agent_teams_canvas_action_roles_member") },

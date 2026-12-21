@@ -98,6 +98,9 @@ export type TBaseIssue = {
     nodeKey: string;
     nodeName: string;
     managed: boolean;
+    /** The step the card is on right now; its status and owner follow this step. */
+    stepKey?: string | null;
+    stepName?: string | null;
   } | null;
 };
 
