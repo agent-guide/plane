@@ -346,8 +346,15 @@ def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: s
 def on_ask_answered(*, execution_id: str, event_id: str) -> WorkItemExecution:
     """agent 求助已答复：waiting_human→running（节点保持 RUNNING，区别于
     human_resume 的「人工节点收口 success」）。节点重跑由作答端点发
-    agent.invoke（attempt+1，payload 带答复）驱动，不在此处。"""
+    agent.invoke（attempt+1，payload 带答复）驱动，不在此处。
+
+    同一次执行里几个步骤先后提问时，答完第一个执行已回到 running：再答第二个
+    不需要切换状态，执行仍在进行（12-21 生产回归实证：此前按冲突抛错，
+    第二个答复 500 且步骤留在 waiting_human，再无入口可推进）。
+    """
     ex = _load_active(execution_id)
+    if ex.business_status == "running":
+        return ex
     if ex.business_status != "waiting_human":
         raise TeamDomainError("execution_resume_conflict", "Execution is not waiting for a human")
     # member 不传：agent 求助答复后原 agent 继续执行，牌不换

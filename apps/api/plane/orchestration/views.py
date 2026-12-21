@@ -1498,8 +1498,14 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 except Exception:
                     pass
                 return Response({"id": str(approval.id), "result": decision})
-            execution_svc.on_ask_answered(
-                execution_id=approval.execution_id, event_id=f"approval:{approval.id}")
+            try:
+                execution_svc.on_ask_answered(
+                    execution_id=approval.execution_id, event_id=f"approval:{approval.id}")
+            except execution_svc.TeamDomainError as exc:
+                # 这次执行接不下这个答复（已结束等）：问题保持待答复，而不是记成已答复却没人推进。
+                BusinessApproval.objects.filter(id=approval.id, result=BusinessApproval.Result.APPROVED).update(
+                    result=BusinessApproval.Result.PENDING, reason="", answered_at=None, answered_by=None)
+                return _error_response(exc)
             from .node_runtime import AttemptReason, NodeRuntimeRecord, snapshot_attempt
             record = NodeRuntimeRecord.objects.filter(
                 execution=approval.execution, node_key=approval.node_ref).first()

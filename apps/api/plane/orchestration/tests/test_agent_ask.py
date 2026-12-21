@@ -202,6 +202,58 @@ class AskAnsweredTests(AgentAskTestBase):
         self.assertEqual(p["attempt"], 2)
         self.assertIn("gross weight 96 KGM", p["humanAnswer"])
 
+    def test_two_steps_asking_at_once_can_both_be_answered(self):
+        """12-21 生产回归实证：两个数字员工同时提问，答完第一个后执行回到 running，
+        再答第二个不能报错——两个步骤都要带着答复重跑。"""
+        from django.test import Client
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        step = lambda key, x: {"id": key, "type": "agent", "position": {"x": x, "y": 0},
+                               "data": {"name": key, "prompt": key, "expertId": "agent:t1:analyst"}}
+        workflows.update_draft(workflow=self.workflow, user_id=self.owner.id, draft={"version": 1, "nodes": [
+            step("analyze", 0), step("report", 240)],
+            "edges": [{"id": "e1", "source": "analyze", "target": "report"}]})
+        workflows.save_draft_version(workflow=self.workflow, user_id=self.owner.id)
+        version = workflows.finish_publish(
+            version=workflows.start_publish(workflow=self.workflow, user_id=self.owner.id), engine_deploy_ref={"dag": "x"})
+        self.binding.workflow_version = version
+        self.binding.save(update_fields=["workflow_version", "updated_at"])
+        ex = self._running_execution()
+        on_agent_ask(execution_id=ex.id, event_id="ask:1", node_ref="analyze_0", question="缺毛重")
+        on_agent_ask(execution_id=ex.id, event_id="ask:2", node_ref="report_1", question="缺目的港")
+        client = Client()
+        client.force_login(self.owner)
+        answers = {"analyze_0": "毛重 96 KGM", "report_1": "目的港汉堡"}
+        for node_ref, text in answers.items():
+            approval = BusinessApproval.objects.get(execution=ex, node_ref=node_ref)
+            r = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                            {"decision": "approved", "reason": text}, content_type="application/json")
+            self.assertEqual(r.status_code, 200, r.content)
+            approval.refresh_from_db()
+            self.assertEqual(approval.result, BusinessApproval.Result.APPROVED, node_ref)
+            ex.refresh_from_db()
+            self.assertEqual(ex.business_status, "running")
+        from .conftest import DEFERRED
+        reruns = {v[1]["nodeKey"]: v[1]["attempt"] for v in DEFERRED.values() if v[0] == "orchestration.agent_invoke"}
+        self.assertEqual(reruns, {"analyze_0": 2, "report_1": 2}, reruns)
+        for node_ref in answers:
+            self.assertEqual(NodeRuntimeRecord.objects.get(execution=ex, node_key=node_ref).attempt, 2)
+
+    def test_an_answer_on_a_finished_run_is_refused_and_the_question_stays_open(self):
+        from django.test import Client
+        ex = self._running_execution()
+        on_agent_ask(execution_id=ex.id, event_id="ask:1", node_ref="analyze_0", question="缺毛重")
+        approval = BusinessApproval.objects.get(execution=ex, node_ref="analyze_0")
+        ex.business_status = "cancelled"
+        ex.save(update_fields=["business_status"])
+        client = Client()
+        client.force_login(self.owner)
+        r = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                        {"decision": "approved", "reason": "毛重 96 KGM"}, content_type="application/json")
+        self.assertEqual(r.status_code, 409, r.content)
+        self.assertEqual(r.json()["code"], "execution_resume_conflict")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING, "a refused answer must not close the question")
+
     def test_answer_reject_cancels_execution(self):
         from django.test import Client
         from plane.orchestration.state_machine import TERMINAL_STATUSES
