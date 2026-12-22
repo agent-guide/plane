@@ -188,15 +188,23 @@ def _validate_version_roster(version: "WorkflowVersion", team: AgentTeam) -> Non
     human_ids = set(
         team.members.filter(kind=AgentTeamMember.Kind.HUMAN, enabled=True)
         .values_list("user_id", flat=True))
+    from .issue_state_sync import approver_user_ids_of
     for node in nodes:
         if node.get("type") in ("ai", "condition"):
+            dispatch_approvers = approver_user_ids_of(node) if node.get("type") == "condition" else []
+            if any(str(u) not in {str(v) for v in human_ids} for u in dispatch_approvers):
+                raise TeamDomainError(
+                    "workflow_approver_not_in_team",
+                    f"Node '{node.get('name') or node.get('key')}' references an approver outside the team roster")
+            if node.get("type") == "condition" and node.get("byHuman"):
+                # 由审批人选下一步：不调模型，没有判断员工可校验。
+                continue
             expert = node.get("expertId") or ""
             if node.get("type") == "condition" and not expert and not node.get("internalRouter"):
                 raise TeamDomainError("workflow_node_invalid", f"Condition node '{node.get('name') or node.get('key')}' requires an agent")
             if expert and expert not in agent_ids and not node.get("internalRouter"):
                 raise TeamDomainError("workflow_agent_not_in_team", f"Node '{node.get('name') or node.get('key')}' references an agent outside the team roster")
         elif node.get("type") == "human_approval":
-            from .issue_state_sync import approver_user_ids_of
             approvers = approver_user_ids_of(node)
             if any(str(u) not in {str(v) for v in human_ids} for u in approvers):
                 raise TeamDomainError("workflow_approver_not_in_team", f"Node '{node.get('name') or node.get('key')}' references an approver outside the team roster")

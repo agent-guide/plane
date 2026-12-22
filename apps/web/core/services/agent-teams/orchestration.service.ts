@@ -652,6 +652,10 @@ export interface OrchestrationTimelineEvent {
   /** 实际作答人 id/显示名（12-08 answered_by：决策气泡显成员名、判「我 vs 他人」）。 */
   answeredById?: string | null;
   answeredByName?: string | null;
+  /** 审批事件：这个人在确认单上选的下一步（分支名称）。 */
+  chosenBranches?: string[] | null;
+  /** 审批事件：这个人在画布自定义表态选项里点到的哪一项。 */
+  chosenOption?: { value: string; label: string } | null;
   /** 节点类型（definition 快照：ai / human_approval / condition…）。
    * 消息流只对 ai 节点铺 agent 气泡；人工节点由审批卡+决策承载。 */
   nodeType?: string | null;
@@ -781,9 +785,7 @@ export async function getWorkItemStatusActions(workspace: string, projectId: str
     executionId: string | null;
     /** 流程托管的子卡：它那一步的待确认，可在子卡上直接答复。 */
     pendingApproval?: (OrchestrationApproval & { canAnswer: boolean }) | null;
-  }>(
-    `${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`
-  );
+  }>(`${PJ(workspace, projectId)}/work-items/${issueId}/status-actions/`);
 }
 
 export async function executeWorkItemStatusAction(
@@ -860,15 +862,39 @@ export interface OrchestrationApprovalOption {
   terminal?: boolean;
 }
 
+export type ApprovalDecision = "approved" | "rejected";
+
+/** 一次作答：决定固定，其余按确认单的形态带上的内容。 */
+export interface ApprovalAnswer {
+  decision: ApprovalDecision;
+  reason?: string;
+  attachmentIds?: string[];
+  /** 驳回时退回哪一步（多候选时必带）。 */
+  targetNodeRef?: string;
+  redoAction?: "redo_content" | "redispatch";
+  /** 所选下一步（由审批人选下一步、系统判断失败后兜底）。 */
+  selectedBranches?: string[];
+  /** 兜底选路单上要求系统重新判断。 */
+  retryRouting?: boolean;
+  /** 画布自定义表态选项里点到的那一项。 */
+  optionValue?: string;
+}
+
 export interface OrchestrationApproval {
   id: string;
   executionId: string;
   nodeRef: string;
   kind?: "human" | "branch_selection";
   selectionMode?: "single" | "multiple";
+  /** 兜底选路单所挂的分派节点由审批人选：从不调模型，没有「让系统重新判断」。 */
+  humanDecided?: boolean;
+  /** 人工确认节点勾选了「由审批人选下一步」：通过前必须选一项。 */
+  nextSteps?: { options: OrchestrationApprovalOption[]; selectionMode: "single" | "multiple" } | null;
   question: string;
   options: OrchestrationApprovalOption[];
   freeText: boolean;
+  /** 人工确认节点勾选了「通过前需要确认人补充内容」。 */
+  contentRequired?: boolean;
   result: "pending" | "approved" | "rejected" | "expired" | "cancelled" | "superseded";
   candidates?: Array<{ id: string; name: string }>;
   canAnswer?: boolean;
@@ -994,14 +1020,10 @@ export async function previewApprovalRedo(
 export async function answerApproval(
   workspace: string,
   approvalId: string,
-  decision: "approved" | "rejected",
-  reason?: string,
-  attachmentIds?: string[],
-  targetNodeRef?: string,
-  redoAction?: "redo_content" | "redispatch",
-  selectedBranches?: string[],
-  retryRouting?: boolean
+  answer: ApprovalAnswer
 ): Promise<{ id: string; result: string; attachmentResults?: TAnswerAttachmentResult[]; rerunCount?: number }> {
+  const { decision, reason, attachmentIds, targetNodeRef, redoAction, selectedBranches, retryRouting, optionValue } =
+    answer;
   return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
     method: "POST",
     body: JSON.stringify({
@@ -1012,6 +1034,7 @@ export async function answerApproval(
       redoAction,
       selectedBranches,
       retryRouting,
+      optionValue,
     }),
     headers: csrfHeaders(),
   });

@@ -16,6 +16,7 @@ import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 // services
 import {
   orchestrationService,
+  type ApprovalAnswer,
   type OrchestrationTimelineEvent,
   type OrchestrationWorkItemRuntime,
 } from "@/services/agent-teams/orchestration.service";
@@ -155,31 +156,16 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
   }, [mutateSummary]);
 
   const handleAnswer = useCallback(
-    async (
-      approvalId: string,
-      decision: "approved" | "rejected",
-      reason: string,
-      attachmentIds: string[] = [],
-      targetNodeRef?: string,
-      redoAction?: "redo_content" | "redispatch",
-      selectedBranches?: string[],
-      retryRouting?: boolean
-    ) => {
+    async (approvalId: string, answer: ApprovalAnswer) => {
       const approval = summary?.pendingApprovals?.find((item) => item.id === approvalId);
       if (!approval) return;
-      setAnsweringById((prev) => ({ ...prev, [approvalId]: decision }));
+      setAnsweringById((prev) => ({ ...prev, [approvalId]: answer.optionValue ?? answer.decision }));
       try {
-        const resp = await orchestrationService.answerApproval(
-          workspaceSlug,
-          approval.id,
-          decision,
-          reason || undefined,
-          attachmentIds.length ? attachmentIds : undefined,
-          targetNodeRef,
-          redoAction,
-          selectedBranches,
-          retryRouting
-        );
+        const resp = await orchestrationService.answerApproval(workspaceSlug, approval.id, {
+          ...answer,
+          reason: answer.reason?.trim() || undefined,
+          attachmentIds: answer.attachmentIds?.length ? answer.attachmentIds : undefined,
+        });
         // C4：附件解析结果汇总回告（提交了附件才提示，避免无附件时噪音）
         const results = resp?.attachmentResults;
         if (results?.length) {

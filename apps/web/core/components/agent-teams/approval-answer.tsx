@@ -3,28 +3,49 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file in the repository root for more details.
  *
- * Agent Teams extension — 审批作答区（收件箱详情/工作卡执行面板共用）。
- * 三形态：自由文本补录 / 自定义选项 / 批准-驳回。
+ * Agent Teams extension — 审批作答区（收件箱详情/工作卡执行面板/流内审批卡共用）。
+ *
+ * 形态：
+ * - 只选下一步：系统判断不了时的兜底单，以及人工决定的分派节点补发的确认单；
+ * - 批准 / 驳回，或画布自定义表态选项，可带备注与附件；
+ * - 由审批人选下一步的人工确认单：先选下一步再批准；
+ * - 员工求助（纯自由文本）：答复任意内容，同一轮继续。
  *
  * 交互对标 HITL 确认区成熟实践（GitHub Actions 审批 / n8n 手动审批）：
- * - 通过=主按钮、驳回/终止=危险描边按钮（权重分层）
- * - 驳回/终止必填理由（防误触、可审计）；通过可不填
+ * - 批准=主按钮、驳回/终止=危险描边按钮（权重分层）
+ * - 驳回/终止必填理由（防误触、可审计）
  * - 作答进行中走按钮 spinner（非「…」占位）
- * - 文本域最小高度 3 行、Enter 提交（仅无选项的自由文本形态）/ Shift+Enter 换行
+ * - 文本域最小高度 3 行；仅员工求助的自由文本形态 Enter 提交 / Shift+Enter 换行
  */
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
 import { TextArea } from "@/core/ui-compat";
+import type { ApprovalAnswer, ApprovalDecision } from "@/services/agent-teams/orchestration.service";
+import { NextStepPicker } from "@/components/agent-teams/next-step-picker";
+
+export type ApprovalAnswerOption = { label: string; value: string; terminal?: boolean };
 
 export interface ApprovalAnswerPayload {
   freeText: boolean;
-  options: { label: string; value: string; terminal?: boolean }[];
-  /** 人工审批节点（通过/驳回）：纯按钮，文字/附件无下游消费不加输入区 */
+  options: ApprovalAnswerOption[];
+  /** 人工确认节点（批准/驳回）：默认形态驳回=退回重做，可附备注/附件。 */
   humanNode?: boolean;
-  /** 画布自定义选项（按画布渲染，驳回=终止） */
+  /** 画布自定义表态选项的人工节点：选项即表态，选了哪一项会记下来。 */
   customOptions?: boolean;
+  /** 人工确认节点勾选了「通过前需要确认人补充内容」。 */
+  contentRequired?: boolean;
+  /** 人工确认节点勾选了「由审批人选下一步」：批准前必须选一项。 */
+  nextSteps?: { options: ApprovalAnswerOption[]; selectionMode: "single" | "multiple" } | null;
+  /** 只选下一步的确认单；humanDecided 的节点从不调模型，没有「让系统重新判断」。 */
+  nextStepOnly?: { selectionMode: "single" | "multiple"; humanDecided: boolean };
 }
+
+const DEFAULT_ACTIONS = [
+  { label: "approve", value: "approve" },
+  { label: "reject", value: "reject", terminal: true },
+];
 
 export function ApprovalAnswerArea({
   approval,
@@ -36,18 +57,21 @@ export function ApprovalAnswerArea({
   onAnswer,
 }: {
   approval: ApprovalAnswerPayload;
-  /** 进行中的作答键（防重复点击 + 按钮内 loading 态） */
+  /** 进行中的作答键（防重复点击 + 按钮内 loading 态）。 */
   answering: string;
   textAnswer: string;
-  /** 自由文本形态的附件上传区（agent 问「要文档」→ 面板只有文本框的能力补齐） */
+  /** 附件上传区（随作答提交）。 */
   attachmentSlot?: ReactNode;
-  /** 已上传附件 id（作答随行提交；>0 时空文本也可提交——纯附件作答是合法场景） */
+  /** 已上传附件 id（作答随行提交；>0 时空文本也可提交——纯附件作答是合法场景）。 */
   attachmentIds?: string[];
   onTextChange: (value: string) => void;
-  onAnswer: (decision: "approved" | "rejected", reason: string, key: string, attachmentIds?: string[]) => void;
+  onAnswer: (answer: ApprovalAnswer) => void;
 }) {
   const { t } = useTranslation();
-  const options = approval.options ?? [];
+  const [selectedSteps, setSelectedSteps] = useState<string[]>([]);
+  const [stepMissing, setStepMissing] = useState(false);
+  const firstStepInput = useRef<HTMLInputElement | null>(null);
+  const busy = answering !== "";
   const attachmentCount = attachmentIds?.length ?? 0;
 
   // 受控输入契约：每次 input（含输入法组合中的输入）都必须把新值同步回 state。
@@ -55,97 +79,145 @@ export function ApprovalAnswerArea({
   // 输入框还原为旧值，等于每敲一个字母就清空一次、合成被静默取消（CDP
   // Input.imeSetComposition 实测复现）。只要 state 始终与输入框一致，
   // 重渲染不会改写输入框，输入法组合自然不被打断。
-
   const hasReason = textAnswer.trim().length > 0;
+  const supplied = attachmentIds ?? [];
+  const requiredMessage = t("agent_teams_next_step_required");
+  const chooseSteps = (value: string[]) => {
+    setSelectedSteps(value);
+    setStepMissing(false);
+  };
 
-  // 驳回/终止必填理由；通过（非 terminal）不强制。
-  const optionDisabled = (value: string, terminal?: boolean) => answering !== "" || (!!terminal && !hasReason);
+  // ── 只选下一步 ───────────────────────────────────────────────────────────
+  if (approval.nextStepOnly) {
+    return (
+      <fieldset className="grid gap-2" disabled={busy}>
+        <legend className="sr-only">{requiredMessage}</legend>
+        <NextStepPicker
+          options={approval.options}
+          selectionMode={approval.nextStepOnly.selectionMode}
+          value={selectedSteps}
+          onChange={chooseSteps}
+          invalid={stepMissing}
+          requiredMessage={requiredMessage}
+          firstInputRef={firstStepInput}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            stretch="auto"
+            variant="primary"
+            size="sm"
+            loading={busy}
+            disabled={busy}
+            label={t("agent_teams_branch_selection_confirm")}
+            onClick={() => onAnswer({ decision: "approved", selectedBranches: selectedSteps })}
+          />
+          {approval.nextStepOnly.humanDecided ? null : (
+            <Button
+              stretch="auto"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              label={t("agent_teams_branch_selection_retry")}
+              onClick={() => onAnswer({ decision: "rejected", retryRouting: true })}
+            />
+          )}
+        </div>
+      </fieldset>
+    );
+  }
 
+  // ── 批准 / 驳回 / 自定义表态 ─────────────────────────────────────────────
+  const options = approval.options ?? [];
+  const actions = options.length > 0 ? options : DEFAULT_ACTIONS;
   // 人工确认节点的默认动作：后端只存 ASCII 语义值（Approve/Reject——库字符集
-  // 不接受中文），用户文案由前端按 value 用 i18n 映射。此前只有「仅选项」形态
-  // 做了映射，「自由文本 + 选项」形态把英文原样显示成按钮（12-10 实证）。
-  const isDefaultHumanAction = (option: { value: string }) =>
+  // 不接受中文），用户文案由前端按 value 用 i18n 映射。
+  const isDefaultHumanAction = (option: ApprovalAnswerOption) =>
     !!approval.humanNode && !approval.customOptions && (option.value === "approve" || option.value === "reject");
-  const optionLabel = (option: { value: string; label: string }) =>
+  const actionLabel = (option: ApprovalAnswerOption) =>
     isDefaultHumanAction(option)
       ? option.value === "approve"
         ? t("agent_teams_panel_approve")
         : t("agent_teams_inbox_confirm_reject")
       : option.label;
+  const nextSteps = approval.nextSteps ?? null;
+  const submit = (decision: ApprovalDecision, option?: ApprovalAnswerOption) => {
+    if (decision === "approved" && nextSteps && selectedSteps.length === 0) {
+      // 驳回与终止选项不需要先选下一步，只有批准才拦。
+      setStepMissing(true);
+      firstStepInput.current?.focus();
+      return;
+    }
+    onAnswer({
+      decision,
+      reason: textAnswer.trim(),
+      attachmentIds: supplied,
+      optionValue: option?.value,
+      selectedBranches: nextSteps ? selectedSteps : undefined,
+    });
+  };
+  // 通过前需要确认人补充内容：批准类按钮先等说明或附件；驳回不受影响。
+  const needsContent = approval.humanNode === true && approval.contentRequired === true;
+  const contentReady = hasReason || attachmentCount > 0;
+  const freeTextAsk = approval.freeText && options.length === 0 && !approval.humanNode;
 
-  const textArea = (submitOnEnter?: () => void) => (
-    <TextArea
-      value={textAnswer}
-      onChange={(e) => onTextChange(e.target.value)}
-      onKeyDown={
-        submitOnEnter
-          ? (e) => {
-              // 拼音选词回车是确认候选、非提交（chat-composer 同款防呆）
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                submitOnEnter();
-              }
+  const actionButtons = (
+    <div className="flex flex-wrap gap-2">
+      {actions.map((option) => {
+        const terminal = option.terminal === true;
+        return (
+          <Button
+            stretch="auto"
+            key={option.value}
+            variant={terminal ? "danger-outline" : "primary"}
+            size="sm"
+            loading={answering === option.value}
+            disabled={busy || (terminal && !hasReason) || (needsContent && !terminal && !contentReady)}
+            title={
+              approval.humanNode && terminal && !approval.customOptions
+                ? t("agent_teams_inbox_confirm_reject_hint")
+                : undefined
             }
-          : undefined
-      }
-      placeholder={t("agent_teams_inbox_answer_placeholder")}
-      rows={3}
-      className="min-h-[72px] w-full text-[13px]"
-    />
+            onClick={() => submit(terminal ? "rejected" : "approved", option)}
+            label={actionLabel(option)}
+          />
+        );
+      })}
+    </div>
   );
 
-  const attachHint = approval.freeText ? (
-    <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
-  ) : null;
-
-  // 形态一：自由文本 + 选项（confirm：补录 + 通过/驳回选择并存）
-  if (approval.freeText && options.length > 0) {
+  // 员工求助的纯自由文本形态：填好即提交，没有驳回。
+  if (freeTextAsk) {
+    const submitAnswer = () => {
+      if (!busy && (hasReason || attachmentCount > 0))
+        onAnswer({ decision: "approved", reason: textAnswer.trim(), attachmentIds: supplied });
+    };
     return (
       <div className="flex flex-col gap-2">
-        {textArea()}
+        <TextArea
+          value={textAnswer}
+          onChange={(e) => onTextChange(e.target.value)}
+          onKeyDown={(e) => {
+            // 拼音选词回车是确认候选、非提交（chat-composer 同款防呆）
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submitAnswer();
+            }
+          }}
+          placeholder={t("agent_teams_inbox_answer_placeholder")}
+          rows={3}
+          className="min-h-[72px] w-full text-[13px]"
+        />
         {attachmentSlot}
-        {attachHint}
-        <div className="flex flex-wrap gap-2">
-          {options.map((option) => (
-            <Button
-              stretch="auto"
-              key={option.value}
-              variant={option.terminal ? "danger-outline" : "primary"}
-              size="sm"
-              loading={answering === option.value}
-              disabled={optionDisabled(option.value, option.terminal)}
-              onClick={() =>
-                onAnswer(
-                  option.terminal ? "rejected" : "approved",
-                  textAnswer.trim(),
-                  option.value,
-                  attachmentIds ?? []
-                )
-              }
-              label={optionLabel(option)}
-            />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // 形态二：纯自由文本（补录任意内容，无选项）
-  if (approval.freeText) {
-    return (
-      <div className="flex flex-col gap-2">
-        {textArea(() => onAnswer("approved", textAnswer.trim(), "text", attachmentIds ?? []))}
-        {attachmentSlot}
-        {attachHint}
+        <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
         <div className="flex items-center justify-end">
           <Button
             stretch="auto"
             variant="primary"
             size="sm"
-            loading={answering === "text"}
-            disabled={answering !== "" || (!hasReason && !attachmentCount)}
-            onClick={() => onAnswer("approved", textAnswer.trim(), "text", attachmentIds ?? [])}
+            loading={busy}
+            disabled={busy || (!hasReason && !attachmentCount)}
+            onClick={submitAnswer}
             label={t("agent_teams_inbox_submit")}
           />
         </div>
@@ -153,74 +225,46 @@ export function ApprovalAnswerArea({
     );
   }
 
-  // 形态三：仅选项（选项式问询 / 人工审批通过-驳回），可补备注与附件
-  if (options.length > 0) {
-    return (
-      <div className="flex flex-col gap-2">
-        <TextArea
-          value={textAnswer}
-          onChange={(e) => onTextChange(e.target.value)}
-          placeholder={t(
-            approval.humanNode ? "agent_teams_inbox_confirm_note_placeholder" : "agent_teams_inbox_answer_placeholder"
-          )}
-          rows={3}
-          className="min-h-[72px] w-full text-[13px]"
-        />
-        {attachmentSlot}
-        <div className="flex flex-wrap gap-2">
-          {options.map((option) => {
-            const label = optionLabel(option);
-            return (
-              <Button
-                stretch="auto"
-                key={option.value}
-                variant={option.terminal ? "danger-outline" : "primary"}
-                size="sm"
-                loading={answering === option.value}
-                disabled={optionDisabled(option.value, option.terminal)}
-                title={
-                  approval.humanNode && option.terminal && !approval.customOptions
-                    ? t("agent_teams_inbox_confirm_reject_hint")
-                    : undefined
-                }
-                onClick={() =>
-                  onAnswer(
-                    option.terminal ? "rejected" : "approved",
-                    textAnswer.trim(),
-                    option.value,
-                    attachmentIds ?? []
-                  )
-                }
-                label={label}
-              />
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  // 兜底：纯通过/驳回（无文案、无选项）
+  const placeholder = needsContent
+    ? t("agent_teams_content_required_placeholder")
+    : approval.humanNode
+      ? t("agent_teams_inbox_confirm_note_placeholder")
+      : t("agent_teams_inbox_answer_placeholder");
+  const showNote = approval.freeText || options.length > 0;
   return (
-    <div className="flex gap-2">
-      <Button
-        stretch="auto"
-        variant="primary"
-        size="sm"
-        loading={answering === "approve"}
-        disabled={answering !== ""}
-        onClick={() => onAnswer("approved", "", "approve")}
-        label={t("agent_teams_panel_approve")}
-      />
-      <Button
-        stretch="auto"
-        variant="danger-outline"
-        size="sm"
-        loading={answering === "reject"}
-        disabled={answering !== ""}
-        onClick={() => onAnswer("rejected", "", "reject")}
-        label={t("agent_teams_panel_reject")}
-      />
+    <div className="flex flex-col gap-2">
+      {nextSteps ? (
+        <div className="grid gap-1.5">
+          <span className="text-12 font-medium text-secondary">{t("agent_teams_next_step_label")}</span>
+          <NextStepPicker
+            options={nextSteps.options}
+            value={selectedSteps}
+            selectionMode={nextSteps.selectionMode}
+            onChange={chooseSteps}
+            invalid={stepMissing}
+            requiredMessage={requiredMessage}
+            firstInputRef={firstStepInput}
+          />
+        </div>
+      ) : null}
+      {showNote ? (
+        <>
+          <TextArea
+            value={textAnswer}
+            onChange={(e) => onTextChange(e.target.value)}
+            placeholder={placeholder}
+            rows={3}
+            className="min-h-[72px] w-full text-[13px]"
+          />
+          {attachmentSlot}
+          {needsContent && !contentReady ? (
+            <p className="text-12 text-tertiary">{t("agent_teams_error_approval_content_required")}</p>
+          ) : approval.freeText ? (
+            <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
+          ) : null}
+        </>
+      ) : null}
+      {actionButtons}
     </div>
   );
 }

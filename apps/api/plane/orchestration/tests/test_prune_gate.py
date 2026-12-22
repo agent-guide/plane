@@ -22,6 +22,17 @@ from plane.orchestration.execution import start_execution
 User = get_user_model()
 
 # 条件 + 双分支：check 完整→declare；缺失→fill(人工)→declare
+# 数字员工节点后的分派必须指定系统判断失败时来选的人（设计 §四）。
+DISPATCH = {"mode": "single", "expertId": "agent:t1:analyst"}
+
+
+def canvas_with_approver(approver_id: str) -> dict:
+    import copy
+    canvas = copy.deepcopy(CANVAS_CONDITION)
+    for edge in canvas["edges"]:
+        if "dispatch" in edge:
+            edge["dispatch"]["approverUserIds"] = [approver_id]
+    return canvas
 CANVAS_CONDITION = {
     "version": 1,
     "nodes": [
@@ -33,8 +44,8 @@ CANVAS_CONDITION = {
          "data": {"name": "declare", "prompt": "declare", "expertId": "agent:t1:analyst"}},
     ],
     "edges": [
-        {"source": "check", "target": "declare", "label": "ok", "dispatch": {"mode": "single", "expertId": "agent:t1:analyst"}},
-        {"source": "check", "target": "fill", "label": "missing", "dispatch": {"mode": "single", "expertId": "agent:t1:analyst"}},
+        {"source": "check", "target": "declare", "label": "ok", "dispatch": {**DISPATCH}},
+        {"source": "check", "target": "fill", "label": "missing", "dispatch": {**DISPATCH}},
         {"source": "fill", "target": "declare"},
     ],
 }
@@ -52,7 +63,7 @@ class PruneGateTestBase(TestCase):
         services.add_member(team=cls.team, user_id=cls.owner.id, is_admin=True, kind="agent", role="analyst", agent_definition_id="agent:t1:analyst")
         services.activate_team(team=cls.team, user_id=cls.owner.id, is_admin=True)
         cls.workflow = WorkflowDefinition.objects.create(project=cls.project, name="pg流程", created_by=cls.owner)
-        workflows.update_draft(workflow=cls.workflow, user_id=cls.owner.id, draft=CANVAS_CONDITION)
+        workflows.update_draft(workflow=cls.workflow, user_id=cls.owner.id, draft=canvas_with_approver(str(cls.owner.id)))
         v = workflows.save_draft_version(workflow=cls.workflow, user_id=cls.owner.id)
         publishing = workflows.start_publish(workflow=cls.workflow, user_id=cls.owner.id)
         cls.version = workflows.finish_publish(version=publishing, engine_deploy_ref={"dag": "x"})

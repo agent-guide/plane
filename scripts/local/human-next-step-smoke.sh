@@ -1,0 +1,164 @@
+#!/bin/bash
+# 真实链验收：人工确认节点由审批人选下一步（human-node-branch-selection-design §八）。
+#
+# 流程：start（人工，勾选由审批人选下一步）→〔进入录入 | 补齐资料〕→ 两个后续人工步骤。
+# 全程不调模型，只走 api + Airflow 传感器，验证：
+#   ① 登录并创建独立项目；
+#   ② 发布期校验：数字员工节点的分派不指定兜底的审批人、或勾选由审批人选，建版本被拒；
+#   ③ 发布并启动，分派节点编译为由审批人选；
+#   ④ 确认单带「下一步」选项；不选就批准被拦下，状态不变；
+#   ⑤ 选「进入录入」后批准：分派节点成功、所选分支的步骤开始等确认、未选分支跳过；
+#      后续步骤确认后执行完成，时间线记下所选下一步。
+# 业务库只做只读查询（经 Django ORM，与 api 同一份 env）。
+set -euo pipefail
+cd "$(dirname "$0")"
+source lib/common.sh
+JAR=/tmp/human-next-step-cookies.txt; rm -f "$JAR"
+API="http://127.0.0.1:$API_PORT"
+BASE="$API/api/workspaces/$PLANE_WORKSPACE_SLUG"
+STAMP="$(date +%s)"; IDENT="H${STAMP: -6}"; CSRF=""
+call() {
+  local m=$1 u=$2 body="" json=0; shift 2
+  [ "${1:-}" = "--json" ] && { json=1; body="$2"; shift 2; }
+  local out; out="$(mktemp)"; local code
+  if [ "$json" = 1 ]; then
+    code=$(curl -s -o "$out" -w '%{http_code}' -b "$JAR" -c "$JAR" -X "$m" "$u" -H "Content-Type: application/json" -H "X-CSRFToken: $CSRF" -H "Referer: http://localhost:$WEB_PORT/" --data "$body")
+  else
+    code=$(curl -s -o "$out" -w '%{http_code}' -b "$JAR" -c "$JAR" -X "$m" "$u" -H "X-CSRFToken: $CSRF" -H "Referer: http://localhost:$WEB_PORT/")
+  fi
+  if [[ "$code" != 2* ]]; then echo "HTTP $code for $m $u" >&2; head -c 500 "$out" >&2; echo >&2; rm -f "$out"; return 1; fi
+  cat "$out"; rm -f "$out"
+}
+# post_code <url> <json>：只回状态码，响应体留在 /tmp/human-next-step-reject.json（断言被拒的请求）
+post_code() {
+  curl -s -o /tmp/human-next-step-reject.json -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$1" \
+    -H "Content-Type: application/json" -H "X-CSRFToken: $CSRF" -H "Referer: http://localhost:$WEB_PORT/" --data "$2"
+}
+# jq 取标量（原样打印）；jq_json 取列表/字典（按 JSON 打印）
+jq() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
+jq_json() { python3 -c "import json,sys;d=json.load(sys.stdin);print(json.dumps($1, ensure_ascii=False))"; }
+runtime() { curl -s -b "$JAR" "$RUNTIME"; }
+pending_for() { runtime | jq "next((a['id'] for a in d.get('pendingApprovals',[]) if a['nodeRef'].startswith('$1_')),'')"; }
+rejected_code() { jq "d.get('code')" < /tmp/human-next-step-reject.json; }
+reject_detail() { echo "HTTP ${CODE}：$(head -c 200 /tmp/human-next-step-reject.json)"; }
+# orm <python 表达式>：只读查询业务库，结果以 JSON 打印
+orm() {
+  (cd "$API_DIR" && set -a && . ./.env && set +a && .venv/bin/python manage.py shell -c \
+    "import json
+from plane.orchestration.models import NodeRuntimeRecord, WorkflowVersion
+print('SMOKE_JSON' + json.dumps($1, ensure_ascii=False, default=str))" 2>/dev/null) | sed -n 's/^SMOKE_JSON//p'
+}
+expect_reject() { # expect_reject <错误码> <说明>
+  [ "${CODE}" = 400 ] && [ "$(rejected_code)" = "$1" ] && ok "$2 → $1" || fail "未拦下：$2（$(reject_detail)）"
+}
+
+step "① 登录并创建独立项目"
+CSRF=$(curl -s -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
+curl -s -o /dev/null -b "$JAR" -c "$JAR" -X POST "$API/auth/sign-in/" -H "X-CSRFToken: $CSRF" -H "Referer: http://localhost:3000/" --data-urlencode "email=$PLANE_ADMIN_EMAIL" --data-urlencode "password=$PLANE_ADMIN_PASSWORD"
+CSRF=$(curl -s -b "$JAR" -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
+call POST "$BASE/projects/" --json "{\"name\":\"nextstep$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/human-next-step-p.json
+PID=$(jq "d['id']" < /tmp/human-next-step-p.json); PBASE="$BASE/projects/$PID"
+UID_ME=$(curl -s -b "$JAR" "$API/api/users/me/" | jq "d['id']")
+call POST "$BASE/agent-teams/" --json "{\"name\":\"next-step-team-$STAMP\",\"objective\":\"next step\"}" >/tmp/human-next-step-t.json
+TID=$(jq "d['id']" < /tmp/human-next-step-t.json)
+call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
+call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
+call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+call POST "$PBASE/workflows/" --json "{\"name\":\"next-step-flow-$STAMP\",\"description\":\"next step\"}" >/tmp/human-next-step-w.json
+WID=$(jq "d['id']" < /tmp/human-next-step-w.json)
+
+step "② 发布期校验：数字员工节点的分派必须有兜底的审批人，且不能由审批人选"
+# 存草稿不编译；编译发生在从草稿建版本时，所以断言落在「建版本」上。
+AGENT_GRAPH='{"version":1,"nodes":[
+{"id":"work","type":"agent","position":{"x":80,"y":200},"data":{"name":"起草","prompt":"draft","expertId":"agent:orch-v2:chat-employee"}},
+{"id":"a","type":"human_confirm","position":{"x":360,"y":100},"data":{"name":"甲","message":"a"}},
+{"id":"b","type":"human_confirm","position":{"x":360,"y":300},"data":{"name":"乙","message":"b"}}],
+"edges":[
+{"id":"e1","source":"work","target":"a","label":"A","dispatch":__DISPATCH__},
+{"id":"e2","source":"work","target":"b","label":"B","dispatch":__DISPATCH__}]}'
+CFG='{"mode":"single"}'
+call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":${AGENT_GRAPH//__DISPATCH__/$CFG}}" >/dev/null
+CODE=$(post_code "$PBASE/workflows/$WID/versions/" '{}')
+expect_reject workflow_approver_unavailable "数字员工节点的分派未指定兜底的审批人"
+CFG="{\"mode\":\"single\",\"approverUserIds\":[\"$UID_ME\"],\"byHuman\":true}"
+call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":${AGENT_GRAPH//__DISPATCH__/$CFG}}" >/dev/null
+CODE=$(post_code "$PBASE/workflows/$WID/versions/" '{}')
+expect_reject workflow_graph_invalid "数字员工节点勾选「由审批人选下一步」"
+
+step "③ 发布并启动：start →〔进入录入 | 补齐资料〕"
+DISPATCH="{\"mode\":\"single\",\"byHuman\":true}"
+GRAPH="{\"version\":1,\"nodes\":[
+{\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"主管确认\",\"message\":\"请确认并选择下一步\",\"approverUserIds\":[\"$UID_ME\"]}},
+{\"id\":\"enter\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"进入录入\",\"message\":\"录入\",\"approverUserIds\":[\"$UID_ME\"]}},
+{\"id\":\"fix\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"补齐资料\",\"message\":\"补齐\",\"approverUserIds\":[\"$UID_ME\"]}}],
+\"edges\":[
+{\"id\":\"e1\",\"source\":\"start\",\"target\":\"enter\",\"label\":\"进入录入\",\"dispatch\":$DISPATCH},
+{\"id\":\"e2\",\"source\":\"start\",\"target\":\"fix\",\"label\":\"补齐资料\",\"dispatch\":$DISPATCH}]}"
+call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":$GRAPH}" >/dev/null
+call POST "$PBASE/workflows/$WID/versions/" --json '{}' >/tmp/human-next-step-v.json
+VID=$(jq "d['id']" < /tmp/human-next-step-v.json)
+call POST "$PBASE/workflows/$WID/versions/$VID/publish/" --json '{}' >/dev/null
+SECONDS=0
+while :; do
+  VST=$(curl -s -b "$JAR" "$PBASE/workflows/$WID/" | jq "next((v['status'] for v in d['versions'] if v['id']=='$VID'),'')" 2>/dev/null || echo "")
+  [ "$VST" = "published" ] && break
+  [ $SECONDS -ge 240 ] && fail "发布未收口"
+  sleep 3
+done
+ROUTE=$(orm "[(n.get('byHuman'), n.get('approverUserIds'), 'internalRouter' in n, 'expertId' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='dispatch_start_1']")
+[ "$ROUTE" = "[[true, [\"$UID_ME\"], false, false]]" ] \
+  && ok "分派节点编译为由审批人选：不调模型，选择人即节点审批人" || fail "分派节点编译结果不对：${ROUTE}"
+call PATCH "$PBASE/team-bindings/" --json "{\"workflowVersionId\":\"$VID\"}" >/dev/null
+call POST "$PBASE/issues/" --json "{\"name\":\"next-step-$STAMP\",\"description_html\":\"<p>next step</p>\",\"priority\":\"medium\"}" >/tmp/human-next-step-i.json
+ISSUE=$(jq "d['id']" < /tmp/human-next-step-i.json)
+RUNTIME="$PBASE/work-items/$ISSUE/runtime/"
+SECONDS=0; AID=""
+while :; do
+  AID=$(pending_for start)
+  [ -n "$AID" ] && break
+  [ $SECONDS -ge 90 ] && fail "90s 内未出现 start 的待确认单"
+  sleep 2
+done
+ok "start 停下等待确认"
+
+step "④ 确认单带下一步；不选就批准被拦下"
+APPROVAL=$(curl -s -b "$JAR" "$BASE/agent-teams/approvals/" | jq_json "next(a for a in d if a['id']=='$AID')")
+STEPS=$(printf '%s' "$APPROVAL" | jq_json "[o['label'] for o in (d.get('nextSteps') or {}).get('options',[])]")
+[ "$STEPS" = '["进入录入", "补齐资料"]' ] && ok "确认单的下一步选项 = 分支名称" || fail "确认单未带下一步选项：${STEPS}"
+CODE=$(post_code "$BASE/agent-teams/approvals/$AID/" '{"decision":"approved","reason":"go"}')
+expect_reject next_step_required "未选下一步就批准"
+[ -n "$(pending_for start)" ] && ok "被拦下后确认单仍在待答" || fail "被拦下后确认单消失"
+EXID=$(runtime | jq "d.get('executionId') or ''")
+STATE=$(orm "[r.status for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID', node_key='start_0')]")
+[ "$STATE" = '["waiting_human"]' ] && ok "被拦下后节点仍在等待确认" || fail "被拦下后节点状态被改动：${STATE}"
+
+step "⑤ 选「进入录入」并批准"
+call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","reason":"资料齐全","selectedBranches":["进入录入"]}' >/dev/null
+# 分支上的步骤记录由 Airflow 传感器首次探测时才建：等传感器把两条分支都探到。
+SECONDS=0; ENTER=""
+while :; do
+  ROWS=$(orm "sorted((r.node_key, r.status, (r.result or {}).get('chosenBranches')) for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID'))")
+  ENTER=$(pending_for enter)
+  if printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && [ -n "$ENTER" ]; then break; fi
+  [ $SECONDS -ge 90 ] && break
+  sleep 2
+done
+echo "${ROWS}" | sed 's/^/     /'
+printf '%s' "${ROWS}" | grep -qF '["dispatch_start_1", "success", ["进入录入"]]' \
+  && ok "分派节点成功并记下所选下一步，全程不调模型" || fail "分派节点未成功或未记下所选下一步"
+printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
+[ -n "$ENTER" ] && ok "所选分支的步骤开始等待确认" || fail "60s 内未出现「进入录入」的待确认单"
+[ -z "$(pending_for fix)" ] && ok "未选分支没有确认单" || fail "未选分支出现了确认单"
+call POST "$BASE/agent-teams/approvals/$ENTER/" --json '{"decision":"approved"}' >/dev/null
+SECONDS=0
+while :; do
+  ST=$(runtime | jq "d.get('businessStatus') or ''")
+  [ "$ST" = completed ] && break
+  [ "$ST" = failed ] && fail "执行失败"
+  [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
+  sleep 2
+done
+ok "执行完成"
+CHOSEN=$(runtime | jq_json "next((e.get('chosenBranches') for seg in d.get('executions',[]) for e in seg.get('timeline',[]) if e.get('kind')=='approval' and e.get('status')=='approved'),None)")
+[ "$CHOSEN" = '["进入录入"]' ] && ok "时间线记下所选下一步" || fail "时间线未记下所选下一步：${CHOSEN}"
+echo "issue=${ISSUE} workflow=${WID}"

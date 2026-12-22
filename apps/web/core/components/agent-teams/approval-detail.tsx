@@ -5,9 +5,9 @@
  * Agent Teams extension — right-pane decision detail for the notifications
  * inbox's "team approvals" tab (design §12.6.4). 数据源切换（阶段 2′）：
  * 列表项自带详情面全部字段（问题/选项/上下文），不再二次取数；作答走
- * 编排域审批端点（decision approved/rejected + reason），自定义选项/自由
- * 文本按「终止与否」映射两端结果、所选文案入 reason。Answering refreshes
- * the shared pending list and releases the selection.
+ * 编排域审批端点。自定义选项/自由文本按「终止与否」映射两端结果，
+ * 选到的选项与所选下一步随作答提交。Answering refreshes the shared pending
+ * list and releases the selection.
  */
 import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
@@ -27,7 +27,7 @@ import { AgentArtifactPreviewModal } from "@/components/agent-teams/artifact-pre
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 // services
-import type { OrchestrationRuntimeArtifact } from "@/services/agent-teams/orchestration.service";
+import type { ApprovalAnswer, OrchestrationRuntimeArtifact } from "@/services/agent-teams/orchestration.service";
 import { orchestrationService } from "@/services/agent-teams/orchestration.service";
 import { usePendingApprovals } from "@/services/agent-teams/runtime-swr";
 
@@ -44,7 +44,8 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
   const [answering, setAnswering] = useState("");
   const [textAnswer, setTextAnswer] = useState("");
   const [attachments, setAttachments] = useState<AnswerAttachment[]>([]);
-  const [errorKey, setErrorKey] = useState<"answer" | "">("");
+  /** 作答失败的原因：有注册错误码时是码本身，否则为 "answer"（通用失败提示）。 */
+  const [errorKey, setErrorKey] = useState("");
   const [previewArtifact, setPreviewArtifact] = useState<OrchestrationRuntimeArtifact | null>(null);
 
   // C7：选中审批时从服务端挂载恢复附件列表（刷新/重进不丢）
@@ -56,36 +57,31 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
 
   if (!selected) return null;
 
-  const handleAnswer = async (
-    decision: "approved" | "rejected",
-    reason: string,
-    key: string,
-    attachmentIds: string[] = []
-  ) => {
-    setAnswering(key);
+  const handleAnswer = async (answer: ApprovalAnswer) => {
+    setAnswering(answer.optionValue ?? answer.decision);
     setErrorKey("");
     try {
-      await orchestrationService.answerApproval(
-        workspaceSlug,
-        selected.id,
-        decision,
-        reason || undefined,
-        attachmentIds.length ? attachmentIds : undefined
-      );
+      await orchestrationService.answerApproval(workspaceSlug, selected.id, {
+        ...answer,
+        reason: answer.reason?.trim() || undefined,
+        attachmentIds: answer.attachmentIds?.length ? answer.attachmentIds : undefined,
+      });
       setSelected(null);
       setTextAnswer("");
       setAttachments([]);
       await mutateApprovals();
       // C9：作答后失效工作卡执行面板缓存（两入口作答态互通）
       mutate((k) => Array.isArray(k) && k[0] === "orchestration" && k[1] === "work-item-runtime");
-    } catch {
-      setErrorKey("answer");
+    } catch (error) {
+      // 有注册码就按码出产品文案（如「请先填写说明或附上文件」），没有才退到通用失败提示。
+      setErrorKey((error as { code?: string } | null)?.code || "answer");
     } finally {
       setAnswering("");
     }
   };
 
   const options = selected.options ?? [];
+  const isNextStepOnly = selected.kind === "branch_selection";
 
   return (
     // Full-width pane: header pins to the top, everything below scrolls in
@@ -156,19 +152,34 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
           </div>
         )}
 
-        {errorKey === "answer" && (
-          <div className="text-body-sm-regular text-danger-primary">{t("agent_teams_inbox_answer_failed")}</div>
-        )}
+        {errorKey ? (
+          <div className="text-body-sm-regular text-danger-primary" role="alert">
+            {t(errorKey === "answer" ? "agent_teams_inbox_answer_failed" : `agent_teams_error_${errorKey}`)}
+          </div>
+        ) : null}
 
-        {/* answer actions — 共享作答区（freeText/选项/批准-驳回三形态，
+        {/* answer actions — 共享作答区（选下一步/freeText/选项/批准-驳回，
             与工作卡执行面板同源，2026-11-04 #1） */}
         <ApprovalAnswerArea
-          approval={{
-            freeText: selected.freeText,
-            options,
-            humanNode: selected.humanNode,
-            customOptions: selected.customOptions,
-          }}
+          approval={
+            isNextStepOnly
+              ? {
+                  freeText: false,
+                  options,
+                  nextStepOnly: {
+                    selectionMode: selected.selectionMode ?? "single",
+                    humanDecided: selected.humanDecided === true,
+                  },
+                }
+              : {
+                  freeText: selected.freeText,
+                  options,
+                  humanNode: selected.humanNode,
+                  customOptions: selected.customOptions,
+                  contentRequired: selected.contentRequired,
+                  nextSteps: selected.nextSteps ?? null,
+                }
+          }
           answering={answering}
           textAnswer={textAnswer}
           onTextChange={setTextAnswer}
@@ -182,7 +193,7 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
               disabled={answering !== ""}
             />
           }
-          onAnswer={(decision, reason, key, attachmentIds) => void handleAnswer(decision, reason, key, attachmentIds)}
+          onAnswer={(answer) => void handleAnswer(answer)}
         />
       </div>
 

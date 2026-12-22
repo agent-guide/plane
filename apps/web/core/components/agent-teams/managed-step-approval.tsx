@@ -32,9 +32,7 @@ export const ManagedStepApproval = observer(function ManagedStepApproval({ works
 
   return (
     <div className="grid gap-1.5" data-testid="managed-step-approval">
-      <p className="text-body-xs-medium text-secondary">
-        {t("agent_teams_step_approval_title", { step: stepName })}
-      </p>
+      <p className="text-body-xs-medium text-secondary">{t("agent_teams_step_approval_title", { step: stepName })}</p>
       <ApprovalInlineCard
         approval={approval}
         workspaceSlug={workspaceSlug}
@@ -43,13 +41,19 @@ export const ManagedStepApproval = observer(function ManagedStepApproval({ works
         onTextChange={setTextAnswer}
         attachments={attachments}
         onAttachmentsChange={setAttachments}
-        onAnswer={async (decision, reason, attachmentIds) => {
-          setAnswering(decision);
+        onAnswer={async (answer) => {
+          setAnswering(answer.optionValue ?? answer.decision);
           try {
-            await orchestrationService.answerApproval(workspaceSlug, approval.id, decision, reason, attachmentIds);
+            await orchestrationService.answerApproval(workspaceSlug, approval.id, answer);
             await mutate();
-          } catch {
-            setToast({ type: TOAST_TYPE.ERROR, title: t("common.error.label"), message: t("agent_teams_inbox_answer_failed") });
+          } catch (error) {
+            // 有注册码就按码出产品文案，没有才退到通用失败提示。
+            const code = (error as { code?: string } | null)?.code;
+            setToast({
+              type: TOAST_TYPE.ERROR,
+              title: t("common.error.label"),
+              message: code ? t(`agent_teams_error_${code}`) : t("agent_teams_inbox_answer_failed"),
+            });
           } finally {
             setAnswering("");
           }

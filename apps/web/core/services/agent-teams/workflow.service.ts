@@ -36,6 +36,17 @@ export type WorkflowGraphNode = {
   position?: { x: number; y: number };
   data: WorkflowGraphNodeData;
 };
+/** 出边分派配置：同一个节点连出去的几条线共用一份。 */
+export type WorkflowDispatch = {
+  mode: "single" | "multiple";
+  prompt?: string;
+  expertId?: string;
+  /** 由审批人选下一步：确认时直接选，不经过系统判断（仅人工确认节点可用）。 */
+  byHuman?: boolean;
+  /** 系统判断不了时由谁来选；人工确认节点不填即同审批人。 */
+  approverUserIds?: string[];
+};
+
 export type WorkflowGraph = {
   version: number;
   nodes: WorkflowGraphNode[];
@@ -45,7 +56,7 @@ export type WorkflowGraph = {
     target: string;
     label?: string;
     description?: string;
-    dispatch?: { mode: "single" | "multiple"; prompt?: string; expertId?: string };
+    dispatch?: WorkflowDispatch;
   }>;
 };
 

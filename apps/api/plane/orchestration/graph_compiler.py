@@ -139,6 +139,28 @@ def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str 
             raise TeamDomainError("workflow_graph_invalid", "dispatch.mode must be single or multiple")
         if not outgoing:
             raise TeamDomainError("workflow_graph_invalid", "dispatch requires outgoing edges")
+        # 谁来选下一步（human-node-branch-selection-design §四）：
+        # - byHuman：审批人在确认时直接选，仅人工确认节点可用，不调模型；
+        # - 其余：系统判断，失败后由 approverUserIds 兜底选。人工确认节点
+        #   未单独指定时沿用节点审批人（与其后的人工确认单同一份快照）。
+        by_human = bool(config.get("byHuman"))
+        is_human_step = node.get("type") == NODE_TYPE_HUMAN_CONFIRM
+        if by_human and not is_human_step:
+            raise TeamDomainError(
+                "workflow_graph_invalid",
+                f"Only human confirmation steps may let the approver choose the next step: '{node.get('id')}'")
+        try:
+            approvers = _approver_user_ids({"approverUserIds": config.get("approverUserIds")})
+            if is_human_step and (by_human or not approvers):
+                # 勾选时一律用节点审批人；未勾选未单独指定时默认同审批人。
+                approvers = _approver_user_ids(node.get("data") or {})
+        except ValueError as exc:
+            raise TeamDomainError("workflow_graph_invalid", str(exc))
+        if not by_human and not is_human_step and not approvers:
+            raise TeamDomainError(
+                "workflow_approver_unavailable",
+                f"Step '{(node.get('data') or {}).get('name') or node.get('id')}' needs someone to choose "
+                "the next step when automatic routing fails")
         source_id = node["id"]
         dispatch_id = f"dispatch_{source_id}"
         additions.append({
@@ -148,9 +170,11 @@ def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str 
             "data": {
                 "name": "选择处理方式",
                 "prompt": config.get("prompt"),
-                "expertId": config.get("expertId") or internal_router_id,
-                "internalRouter": not bool(config.get("expertId")),
+                "expertId": None if by_human else (config.get("expertId") or internal_router_id),
+                "internalRouter": not by_human and not bool(config.get("expertId")),
                 "selectionMode": mode,
+                "byHuman": True if by_human else None,
+                "approverUserIds": approvers or None,
             },
         })
         for edge in expanded_edges:
@@ -222,6 +246,11 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
                     raise ValueError("selectionMode must be single or multiple")
                 if data.get("internalRouter"):
                     compiled["internalRouter"] = True
+                if data.get("byHuman"):
+                    compiled["byHuman"] = True
+                dispatch_approvers = _approver_user_ids(data)
+                if dispatch_approvers:
+                    compiled["approverUserIds"] = dispatch_approvers
                 # single 是缺省且不进入规范形，保持既有定义哈希稳定
                 if selection_mode == "multiple":
                     compiled["selectionMode"] = "multiple"
@@ -304,7 +333,9 @@ def _validate_condition_branches(nodes: list, edges: list) -> None:
         if len({str(label).strip() for label in labels}) != len(labels):
             raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has duplicate branch labels")
     for node in nodes:
-        if node["type"] == NODE_TYPE_CONDITION and not node.get("expertId") and not node.get("internalRouter"):
+        # 由审批人选下一步的节点不调模型，不需要判断员工。
+        if (node["type"] == NODE_TYPE_CONDITION and not node.get("byHuman")
+                and not node.get("expertId") and not node.get("internalRouter")):
             raise TeamDomainError("workflow_node_invalid", f"Condition node '{node['key']}' requires an agent")
 
 

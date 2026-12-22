@@ -98,6 +98,10 @@ DEFAULT_HUMAN_OPTIONS = [
 # 终稿」纪律）。模块级常量便于测试替换（SQL_ASCII 测试库不接受中文进 JSON）。
 REDO_FEEDBACK_PREFIX = "【驳回修改要求】"
 
+# 自定义表态选项被点到时，节点产出第一行的前缀（human-node-branch-selection-design
+# §3.5）。与 REDO_FEEDBACK_PREFIX 同理做成模块级常量，供测试替换。
+CHOSEN_OPTION_PREFIX = "所选表态："
+
 
 def on_human_handoff(*, execution_id: str, event_id: str, member, node_ref: str = "human") -> WorkItemExecution:
     """调用点 3：引擎人工节点 → running→waiting_human + 设人工成员 + 建待审批。

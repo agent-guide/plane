@@ -21,8 +21,10 @@ GOLDEN_GRAPH = {
          "data": {"name": "发布", "toolName": "deploy", "connection": "prod", "params": {"env": "test"}}},
     ],
     "edges": [
-        {"source": "start", "target": "confirm", "label": "通过", "dispatch": {"mode": "single"}},
-        {"source": "start", "target": "call", "label": "直接发布", "dispatch": {"mode": "single"}},
+        {"source": "start", "target": "confirm", "label": "通过",
+         "dispatch": {"mode": "single", "approverUserIds": ["u1"]}},
+        {"source": "start", "target": "call", "label": "直接发布",
+         "dispatch": {"mode": "single", "approverUserIds": ["u1"]}},
         {"source": "confirm", "target": "call"},
         {"source": "start", "target": "ghost"},  # 悬挂边 → 丢弃
     ],
@@ -109,7 +111,7 @@ class CompileErrorTests(SimpleTestCase):
     def test_dispatch_needs_two_labelled_branches(self):
         base_nodes = [{"id": "s", "type": "agent", "data": {}},
                       {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}]
-        dispatch = {"mode": "single"}
+        dispatch = {"mode": "single", "approverUserIds": ["u1"]}
         self._expect({"nodes": base_nodes, "edges": [
             {"source": "s", "target": "a", "label": "唯一", "dispatch": dispatch},
         ]}, "workflow_graph_invalid")
@@ -119,7 +121,7 @@ class CompileErrorTests(SimpleTestCase):
         ]}, "workflow_graph_invalid")
 
     def test_duplicate_branch_labels(self):
-        dispatch = {"mode": "single"}
+        dispatch = {"mode": "single", "approverUserIds": ["u1"]}
         self._expect({
             "nodes": [{"id": "s", "type": "agent", "data": {}},
                       {"id": "a", "type": "agent", "data": {}}, {"id": "b", "type": "agent", "data": {}}],
@@ -144,8 +146,8 @@ class CompileErrorTests(SimpleTestCase):
                 {"id": "b", "type": "human_confirm", "data": {}},
             ],
             "edges": [
-                {"source": "work", "target": "a", "label": "A", "dispatch": {"mode": "multiple", "prompt": "choose by document"}},
-                {"source": "work", "target": "b", "label": "B", "dispatch": {"mode": "multiple", "prompt": "choose by document"}},
+                {"source": "work", "target": "a", "label": "A", "dispatch": {"mode": "multiple", "prompt": "choose by document", "approverUserIds": ["u1"]}},
+                {"source": "work", "target": "b", "label": "B", "dispatch": {"mode": "multiple", "prompt": "choose by document", "approverUserIds": ["u1"]}},
             ],
         }
         definition = compile_graph(graph)
@@ -194,8 +196,9 @@ class CompileErrorTests(SimpleTestCase):
                       {"id": "a", "type": "agent", "data": {}},
                       {"id": "b", "type": "agent", "data": {}}],
             "edges": [
-                {"source": "s", "target": "a", "label": "A", "dispatch": {"mode": "single"}},
-                {"source": "s", "target": "b", "label": "B", "dispatch": {"mode": "multiple"}},
+                {"source": "s", "target": "a", "label": "A", "dispatch": {"mode": "single", "approverUserIds": ["u1"]}},
+                {"source": "s", "target": "b", "label": "B",
+                 "dispatch": {"mode": "multiple", "approverUserIds": ["u1"]}},
             ],
         }, "workflow_graph_invalid")
 
@@ -236,8 +239,8 @@ class CompileErrorTests(SimpleTestCase):
                     "name": "h", "approverUserIds": ["u2", "u1", "u2"]}},
             ],
             "edges": [
-                {"source": "c", "target": "a", "label": "A", "dispatch": {"mode": "multiple"}},
-                {"source": "c", "target": "b", "label": "B", "dispatch": {"mode": "multiple"}},
+                {"source": "c", "target": "a", "label": "A", "dispatch": {"mode": "multiple", "approverUserIds": ["u1"]}},
+                {"source": "c", "target": "b", "label": "B", "dispatch": {"mode": "multiple", "approverUserIds": ["u1"]}},
                 {"source": "a", "target": "h"}, {"source": "b", "target": "h"},
             ],
         }
@@ -249,7 +252,7 @@ class CompileErrorTests(SimpleTestCase):
 
 class IssueStatePolicyCompileTests(SimpleTestCase):
     def _graph(self, mode=None):
-        dispatch = {"mode": mode} if mode else None
+        dispatch = {"mode": mode, "approverUserIds": ["u1"]} if mode else None
         edges = [{"source": "start", "target": "a"}, {"source": "start", "target": "b"}]
         if mode:
             edges = [{**edge, "label": edge["target"].upper(), "dispatch": dispatch} for edge in edges]

@@ -54,6 +54,19 @@ def condition_branch_labels(definition: dict, node_key: str) -> list[str]:
     ]
 
 
+def human_choice_target(definition: dict, node_key: str) -> dict | None:
+    """人工确认节点直接下游、由审批人选下一步的内部「选择处理方式」节点。
+
+    没有这样的节点（未配分派，或分派由系统判断）时返回 None。
+    """
+    targets = {e.get("target") for e in (definition.get("edges") or []) if e.get("source") == node_key}
+    return next(
+        (n for n in (definition.get("nodes") or [])
+         if n.get("key") in targets and n.get("type") == "condition" and n.get("byHuman")),
+        None,
+    )
+
+
 def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None]) -> set[str]:
     """按各条件节点已选 label 集合计算不可达节点。
 

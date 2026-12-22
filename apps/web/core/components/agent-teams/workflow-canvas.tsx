@@ -40,6 +40,7 @@ import { MemberMultiSelect } from "./member-multi-select";
 import { AgentAssignmentFields } from "./agent-assignment-fields";
 import { DispatchConfig, type DispatchValue } from "./dispatch-config";
 import { branchCards, canCreateChildItem, parallelStepIds } from "./workflow-parallel";
+import { dispatchForSave, findMissingFallbackPerson } from "./workflow-dispatch";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 // 控件统一（规范定案）：主表单文本框迁 propel Input（2xl=输入件 40px 档 +
@@ -641,8 +642,21 @@ export function WorkflowCanvasEditor({
       setError(t("agent_teams_canvas_branch_validation"));
       return;
     }
+    // 系统判断必须有人兜底：数字员工、工具节点没有审批人可以沿用。
+    // 人工确认节点不选即同审批人（未指定审批人时由团队真人成员处理）。
+    const stepWithoutFallbackPerson = findMissingFallbackPerson(nodes, edges);
+    if (stepWithoutFallbackPerson) {
+      setSelectedId(stepWithoutFallbackPerson.id);
+      setError(
+        t("agent_teams_canvas_dispatch_fallback_person_required", {
+          node: String(stepWithoutFallbackPerson.data.name ?? "").trim() || stepWithoutFallbackPerson.id,
+        })
+      );
+      return;
+    }
     const graphNodes = flowToGraphNodes(nodes, edges);
     const nodeIds = new Set(graphNodes.map((n) => n.id));
+    const nodeTypeById = new Map(nodes.map((node) => [node.id, node.type]));
     const graph: WorkflowGraph = {
       version: 1,
       nodes: graphNodes,
@@ -653,7 +667,7 @@ export function WorkflowCanvasEditor({
           source: e.source,
           target: e.target,
           description: typeof e.data?.description === "string" ? e.data.description.trim() || undefined : undefined,
-          dispatch: e.data?.dispatch as DispatchValue | undefined,
+          dispatch: dispatchForSave(e.data?.dispatch as DispatchValue | undefined, nodeTypeById.get(e.source)),
           label: String(e.label ?? "").trim() || undefined,
         })),
     };
@@ -1128,16 +1142,25 @@ export function WorkflowCanvasEditor({
                   </p>
                   <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_settings_hint")}</p>
                 </div>
-                <DispatchConfig value={selectedDispatch} employees={employees} onChange={updateSelectedDispatch} />
+                <DispatchConfig
+                  value={selectedDispatch}
+                  employees={employees}
+                  users={users}
+                  humanStep={selectedNode.type === "human_confirm"}
+                  hasApprovers={(selectedNode.data.approverUserIds ?? []).length > 0}
+                  onChange={updateSelectedDispatch}
+                />
                 {selectedDispatch ? (
                   <div className="mt-4 grid gap-4">
                     <div>
                       <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_field_branches")}</p>
                       <p className={FIELD_HINT_CLASS}>
                         {t(
-                          selectedDispatch
-                            ? "agent_teams_canvas_dispatch_branches_hint"
-                            : "agent_teams_canvas_field_branches_hint"
+                          selectedDispatch.byHuman
+                            ? "agent_teams_canvas_dispatch_by_human_branches_hint"
+                            : selectedDispatch
+                              ? "agent_teams_canvas_dispatch_branches_hint"
+                              : "agent_teams_canvas_field_branches_hint"
                         )}
                       </p>
                       <div className="mt-2 space-y-2">
@@ -1153,7 +1176,7 @@ export function WorkflowCanvasEditor({
                                     aria-label={t("agent_teams_canvas_branch_name_required")}
                                     placeholder={
                                       selectedDispatch
-                                        ? t("agent_teams_canvas_branch_name_required")
+                                        ? t("agent_teams_canvas_branch_name_placeholder")
                                         : t("agent_teams_canvas_branch_label_auto", {
                                             index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
                                           })
@@ -1252,7 +1275,8 @@ export function WorkflowCanvasEditor({
                         />
                       </div>
                       <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_order_hint")}</p>
-                      {selectedDispatch ? (
+                      {/* 由审批人选下一步：没有系统判断，也就没有判断规则和预览。 */}
+                      {selectedDispatch && !selectedDispatch.byHuman ? (
                         <section
                           className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
                           aria-label={t("agent_teams_canvas_dispatch_preview")}

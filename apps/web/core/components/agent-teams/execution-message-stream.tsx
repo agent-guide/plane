@@ -46,6 +46,7 @@ import { useUser } from "@/hooks/store/user";
 import type { AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 import {
   orchestrationService,
+  type ApprovalAnswer,
   type OrchestrationApproval,
   type OrchestrationTimelineEvent,
   type RedoPreview,
@@ -247,16 +248,7 @@ function StreamApprovalCard(props: {
   answering: string;
   canManage: boolean;
   onSaved: () => Promise<void>;
-  onAnswer: (
-    approvalId: string,
-    decision: "approved" | "rejected",
-    reason: string,
-    attachmentIds?: string[],
-    targetNodeRef?: string,
-    redoAction?: RedoAction,
-    selectedBranches?: string[],
-    retryRouting?: boolean
-  ) => Promise<void>;
+  onAnswer: (approvalId: string, answer: ApprovalAnswer) => Promise<void>;
 }) {
   const { approval, workspaceSlug, answering, canManage, onSaved, onAnswer } = props;
   const { t } = useTranslation();
@@ -264,7 +256,7 @@ function StreamApprovalCard(props: {
   const [redoCandidates, setRedoCandidates] = useState<Array<{ key: string; name: string }>>([]);
   const [redoPreview, setRedoPreview] = useState<RedoPreview | null>(null);
   const [redoPreviewError, setRedoPreviewError] = useState("");
-  const [lastReject, setLastReject] = useState<{ reason: string; ids: string[] } | null>(null);
+  const [lastReject, setLastReject] = useState<ApprovalAnswer | null>(null);
   const [redoAction, setRedoAction] = useState<RedoAction>("redispatch");
   const [redoActionTouched, setRedoActionTouched] = useState(false);
   const [attachments, setAttachments] = useState<AnswerAttachment[]>(() =>
@@ -282,31 +274,25 @@ function StreamApprovalCard(props: {
     // 只在新单据时重置；轮询与其他卡片作答不覆盖本卡草稿。
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [approval.id]);
-  const submit = async (
-    decision: "approved" | "rejected",
-    reason: string,
-    ids: string[] = [],
-    targetNodeRef?: string,
-    selectedBranches?: string[],
-    confirmedRedo = false,
-    retryRouting = false
-  ) => {
+  // confirmedRedo：用户在影响预览里确认了驳回（此前 reason 必填，现在以 answer 携带）。
+  const submit = async (answer: ApprovalAnswer, confirmedRedo = false) => {
+    const { decision, reason = "" } = answer;
     let action = redoAction;
     if (decision === "rejected") {
-      setLastReject({ reason, ids });
+      setLastReject(answer);
       if (!redoActionTouched) {
         action = suggestRedoAction(reason) ?? redoAction;
         setRedoAction(action);
       }
     }
-    if (decision === "rejected" && !confirmedRedo && !retryRouting) {
+    if (decision === "rejected" && !confirmedRedo && !answer.retryRouting) {
       setRedoPreviewError("");
       try {
         const preview = await orchestrationService.previewApprovalRedo(
           workspaceSlug,
           approval.id,
           reason,
-          targetNodeRef,
+          answer.targetNodeRef,
           action
         );
         setRedoPreview(preview);
@@ -318,7 +304,7 @@ function StreamApprovalCard(props: {
       return;
     }
     try {
-      await onAnswer(approval.id, decision, reason, ids, targetNodeRef, action, selectedBranches, retryRouting);
+      await onAnswer(approval.id, { ...answer, redoAction: action });
       setRedoCandidates([]);
       setRedoPreview(null);
       setLastReject(null);
@@ -363,9 +349,7 @@ function StreamApprovalCard(props: {
         onTextChange={setTextAnswer}
         attachments={attachments}
         onAttachmentsChange={setAttachments}
-        onAnswer={(decision, reason, ids, selectedBranches, retryRouting) =>
-          void submit(decision, reason, ids, undefined, selectedBranches, retryRouting === true, retryRouting)
-        }
+        onAnswer={(answer) => void submit(answer)}
       />
       {redoPreviewError ? (
         <p className="mt-2 text-12 text-danger-primary" role="alert">
@@ -394,9 +378,7 @@ function StreamApprovalCard(props: {
               size="sm"
               disabled={!!answering}
               label={t("agent_teams_redo_preview_confirm")}
-              onClick={() =>
-                void submit("rejected", lastReject.reason, lastReject.ids, redoPreview.target.key, undefined, true)
-              }
+              onClick={() => void submit({ ...lastReject, targetNodeRef: redoPreview.target.key }, true)}
             />
             <Button
               stretch="auto"
@@ -420,7 +402,7 @@ function StreamApprovalCard(props: {
                 size="sm"
                 label={candidate.name}
                 disabled={!!answering}
-                onClick={() => void submit("rejected", lastReject.reason, lastReject.ids, candidate.key)}
+                onClick={() => void submit({ ...lastReject, targetNodeRef: candidate.key })}
               />
             ))}
           </div>
@@ -580,6 +562,14 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             });
           } else {
             const rejected = event.status === "rejected";
+            // 这个人在确认单上选了什么（下一步 / 表态）：写在决定气泡正文第一行，
+            // 备注跟在后面。
+            const chosen = [
+              event.chosenBranches?.length
+                ? t("agent_teams_stream_chosen_steps", { names: event.chosenBranches.join("、") })
+                : "",
+              event.chosenOption ? t("agent_teams_stream_chosen_option", { name: event.chosenOption.label }) : "",
+            ].filter(Boolean);
             items.push({
               key: event.id,
               ts,
@@ -591,7 +581,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   member={event.answeredByName}
                   tone={rejected ? "danger" : undefined}
                   label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
-                  body={event.output ?? ""}
+                  body={[chosen.join("\n"), event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
                   workspaceSlug={workspaceSlug}
                   projectId={projectId}

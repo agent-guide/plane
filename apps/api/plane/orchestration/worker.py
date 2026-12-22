@@ -1121,6 +1121,12 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     from .execution_context import frozen_definition
     definition = frozen_definition(execution)
     node = next((n for n in (definition.get("nodes") or []) if n.get("key") == node_key), None)
+    if node is not None and node.get("byHuman"):
+        # 由审批人选下一步的分派节点从不调模型：无论谁把它排到了这里
+        # （启动入口或重试），都只保证选下一步的确认单在。
+        from .routing_fallback import open_branch_selection
+        open_branch_selection(execution=execution, node=node)
+        return
     if node is None or not node.get("expertId"):
         raise AgentTurnError("configuration_error", f"node {node_key} has no agent reference")
     # 执行输入注入（等价旧 _prompt）：任务标题/描述 + 前置节点输出

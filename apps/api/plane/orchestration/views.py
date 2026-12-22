@@ -223,11 +223,30 @@ def _approval_json(a: BusinessApproval):
                 "id": str(asset.id),
                 "name": (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1],
             })
-    branch_node = next((n for n in _frozen_definition(a.execution).get("nodes", [])
-                        if n.get("key") == a.node_ref), {}) if a.kind == BusinessApproval.Kind.BRANCH_SELECTION else {}
+    from .graph_utils import condition_branch_labels, human_choice_target
+    definition = _frozen_definition(e)
+    nodes = definition.get("nodes") or []
+    node = next((n for n in nodes if n.get("key") == a.node_ref), {})
+    is_branch_selection = a.kind == BusinessApproval.Kind.BRANCH_SELECTION
+    human_keys = {n.get("key") for n in nodes if n.get("type") == "human_approval"}
+    # 人工确认节点勾选了「由审批人选下一步」：确认单上多一个必选的下一步
+    # （human-node-branch-selection-design §3.1）。选项与选择方式取自紧随的
+    # 分派节点，不另存一份。
+    next_steps = None
+    if node.get("type") == "human_approval":
+        target = human_choice_target(definition, a.node_ref)
+        if target is not None:
+            next_steps = {
+                "options": [{"label": label, "value": label}
+                            for label in condition_branch_labels(definition, target["key"])],
+                "selectionMode": target.get("selectionMode", "single"),
+            }
     return {
         "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref, "kind": a.kind,
-        "selectionMode": branch_node.get("selectionMode", "single"),
+        "selectionMode": node.get("selectionMode", "single") if is_branch_selection else "single",
+        # 人工决定的分派节点从不调模型，确认单上没有「让系统重新判断」可点。
+        "humanDecided": is_branch_selection and bool(node.get("byHuman")),
+        "nextSteps": next_steps,
         "question": a.question, "options": a.options, "freeText": a.free_text,
         "result": a.result, "reason": a.reason,
         "answeredAt": a.answered_at.isoformat() if a.answered_at else None,
@@ -244,20 +263,55 @@ def _approval_json(a: BusinessApproval):
         # 作答形态依据：人工审批节点纯按钮（通过/驳回无下游资料消费），
         # agent 问询节点允许文字/附件组合补充（C6 边界，11-15 修正）
         # 节点形态按执行冻结快照判定（重绑不改变旧执行/待答卡的按钮形态）
-        "humanNode": a.node_ref in {
-            n.get("key") for n in (_frozen_definition(e).get("nodes") or [])
-            if n.get("type") == "human_approval"},
+        "humanNode": a.node_ref in human_keys,
         # 画布自定义选项的人工节点：驳回维持「终止」语义（v2 定案）；
         # 默认形态驳回=重做。前端据此区分按钮形态
-        "customOptions": bool(next(
-            (n.get("options") for n in (_frozen_definition(e).get("nodes") or [])
-            if n.get("key") == a.node_ref and n.get("type") == "human_approval"), None)),
+        "customOptions": node.get("type") == "human_approval" and bool(node.get("options")),
+        # 这一步通过前需要确认人补充内容（human-node-branch-selection-design §3.6）
+        "contentRequired": node.get("type") == "human_approval" and bool(node.get("freeText")),
         # 消费面（卡片列表/详情头）：团队与工作项上下文
         "teamId": e.binding.team_id, "teamName": e.binding.team.name,
         "projectId": str(e.issue.project_id), "issueId": e.issue_id, "taskTitle": e.issue.name,
         # 审批依据：执行已产出工件（引用式上下文，问句保持简明）
         "contextArtifacts": _artifacts_json(e, a.node_ref),
     }
+
+
+def _human_step_answer_error(request, approval, *, definition: dict, node: dict, decision: str):
+    """人工确认节点通过前的校验（human-node-branch-selection-design §3.2、§3.6）。
+
+    只校验、不改任何状态：通过返回 None，否则返回带注册码的错误响应。
+    """
+    if decision != BusinessApproval.Result.APPROVED or node.get("type") != "human_approval":
+        return None
+    from .graph_utils import human_choice_target
+    if node.get("freeText"):
+        attached = [str(v) for v in (request.data.get("attachment_ids") or [])]
+        attached += [str(v) for v in (approval.attachment_ids or [])]
+        if not str(request.data.get("reason") or "").strip() and not attached:
+            return Response(error_payload("approval_content_required"), status=400)
+    target = human_choice_target(definition, approval.node_ref)
+    if target is not None:
+        from .routing_fallback import normalize_selection
+        try:
+            normalize_selection(
+                definition=definition, node_key=target["key"],
+                selected=request.data.get("selectedBranches") or [])
+        except TeamDomainError as exc:
+            return _error_response(exc)
+    return None
+
+
+def _chosen_option(approval, *, node: dict, value) -> dict | None:
+    """画布自定义表态选项里被点到的那一项。
+
+    默认的批准/驳回不是自定义选项，没有可记的名称；未知值同样返回 None
+    （前端只传确认单上真实存在的选项）。
+    """
+    if not node.get("options") or not value:
+        return None
+    return next((o for o in (approval.options or [])
+                 if o.get("value") == value or o.get("label") == value), None)
 
 
 def _reclaim_approval_assets(approval, *, keep_asset_ids=()):
@@ -403,8 +457,10 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "rounds": rounds,
             "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
         })
+    results_by_key = {n.node_key: (n.result or {}) for n in records}
     for a in execution.approvals.order_by("created_at"):
         answer_attachments = []
+        approval_node = definition_nodes.get(a.node_ref) or {}
         if a.attachment_ids:
             from plane.db.models import FileAsset as _FA
             for _asset in _FA.objects.filter(id__in=a.attachment_ids):
@@ -421,7 +477,14 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "createdAt": (a.answered_at or a.created_at).isoformat(),
             "output": (a.reason if a.result != "pending" else None),
             "inTurn": a.in_turn,
-            "agentAsk": (definition_nodes.get(a.node_ref) or {}).get("type") in ("ai", "condition"),
+            # 选下一步不是员工发起的求助：时间线按「已确认 + 所选下一步」呈现
+            "agentAsk": (approval_node.get("type") in ("ai", "condition")
+                         and a.kind != BusinessApproval.Kind.BRANCH_SELECTION
+                         and not approval_node.get("byHuman")),
+            # 人在这张确认单上选了什么（供时间线展示；事实源是节点记录）
+            "chosenBranches": (results_by_key.get(a.node_ref) or {}).get("chosenBranches")
+            or (a.selected_branches or None),
+            "chosenOption": (results_by_key.get(a.node_ref) or {}).get("chosenOption"),
             "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
             "answeredByName": (
                 getattr(a.answered_by, "display_name", None)
@@ -1396,6 +1459,14 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         decision = request.data.get("decision")
         if decision not in ("approved", "rejected"):
             return Response({"error": "decision must be approved/rejected"}, status=400)
+        _definition = _frozen_definition(approval.execution)
+        _node_def = next((n for n in (_definition.get("nodes") or [])
+                          if n.get("key") == approval.node_ref), {})
+        # 人工确认节点通过前的校验先于一切状态变更。
+        _answer_error = _human_step_answer_error(
+            request, approval, definition=_definition, node=_node_def, decision=decision)
+        if _answer_error is not None:
+            return _answer_error
         if decision == "rejected" and request.data.get("previewRedo"):
             definition = _frozen_definition(approval.execution)
             action = str(request.data.get("redoAction") or "redispatch")
@@ -1464,11 +1535,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         # agent 求助单（AI 节点发起，能力化人工介入）：答复 = 补充资料 →
         # 同节点重跑（attempt+1，prompt 注入答复）；拒绝 = 终止执行。
         # 通过且无原因时给「确认继续」兜底，避免空重跑让 agent 重复问 NEED_INPUT。
-        _definition = _frozen_definition(approval.execution)
-        _node_type = next((n.get("type") for n in (_definition.get("nodes") or [])
-                           if n.get("key") == approval.node_ref), None)
+        _node_type = _node_def.get("type")
         if approval.kind == BusinessApproval.Kind.BRANCH_SELECTION:
             if decision == BusinessApproval.Result.REJECTED and request.data.get("retryRouting"):
+                if _node_def.get("byHuman"):
+                    return Response(error_payload("workflow_node_invalid", "Choose branches to continue"), status=400)
                 from .routing_fallback import retry_branch_selection
                 retry_branch_selection(approval=approval)
                 return Response({"id": str(approval.id), "result": "superseded", "retrying": True})
@@ -1561,12 +1632,23 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             return Response({"id": str(approval.id), "result": decision,
                              "attachmentResults": _attachment_results})
         if decision == BusinessApproval.Result.REJECTED:
-            _node_def = next((n for n in (_definition.get("nodes") or [])
-                              if n.get("key") == approval.node_ref), {})
             if _node_def.get("options"):
                 # 画布自定义选项：维持「终止」语义（v2 定案——自定义流程不被动改）
                 if not _mark_rejected():
                     return Response(error_payload("approval_already_settled", "already answered"), status=409)
+                # 选了哪个终止选项先落到节点记录，再终止：记录里看得到是哪一项。
+                _chosen = _chosen_option(
+                    approval, node=_node_def, value=request.data.get("optionValue"))
+                if _chosen is not None:
+                    from .node_runtime import NodeRuntimeRecord
+                    from .execution import CHOSEN_OPTION_PREFIX
+                    NodeRuntimeRecord.objects.filter(
+                        execution=approval.execution, node_key=approval.node_ref,
+                    ).update(result={
+                        "output": f"{CHOSEN_OPTION_PREFIX}{_chosen.get('label')}",
+                        "choice": decision,
+                        "chosenOption": {"value": _chosen.get("value"), "label": _chosen.get("label")},
+                    })
                 try:
                     execution_svc.cancel_execution(
                         execution=approval.execution, event_id=f"approval:{approval.id}")
@@ -1713,18 +1795,48 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 _merged, workspace_id=approval.execution.binding.project.workspace_id)
             from .node_runtime import NodeRuntimeRecord
             from .output_artifacts import persist_large_text_output
-            _answer_text = ((approval.reason or "").strip()
-                            + ("\n" + "\n".join(_blocks) if _blocks else ""))
+            from .execution import CHOSEN_OPTION_PREFIX
+            from .graph_utils import human_choice_target
+            # 画布自定义表态选项：选了哪一项写进产出第一行，后面的步骤看得到
+            # 「有条件批准」而不只是「通过」。默认的批准不加这一行，产出与此前逐字一致。
+            _chosen = _chosen_option(approval, node=_node_def, value=request.data.get("optionValue"))
+            _choice_line = f"{CHOSEN_OPTION_PREFIX}{_chosen.get('label')}" if _chosen is not None else ""
+            _answer_text = "\n".join(part for part in (
+                _choice_line, (approval.reason or "").strip(), "\n".join(_blocks) if _blocks else "",
+            ) if part)
             _answer_record = NodeRuntimeRecord.objects.filter(
                 execution=approval.execution, node_key=approval.node_ref).first()
             _answer_artifacts = persist_large_text_output(
                 execution=approval.execution, node_key=approval.node_ref,
                 text=_answer_text, attempt=_answer_record.attempt if _answer_record else 1,
                 producer_id=str(request.user.id))
-            NodeRuntimeRecord.objects.filter(
-                execution=approval.execution, node_key=approval.node_ref
-            ).update(result={"output": _answer_text, "choice": decision,
-                             "artifacts": _answer_artifacts})
+            _next_step_target = human_choice_target(_definition, approval.node_ref)
+            try:
+                # 节点产出与所选下一步同一个事务：下一步写不进去时节点记录也不留半截。
+                with transaction.atomic():
+                    NodeRuntimeRecord.objects.filter(
+                        execution=approval.execution, node_key=approval.node_ref
+                    ).update(result={
+                        "output": _answer_text, "choice": decision, "artifacts": _answer_artifacts,
+                        **({"chosenOption": {"value": _chosen.get("value"), "label": _chosen.get("label")}}
+                           if _chosen is not None else {}),
+                    })
+                    if _next_step_target is not None:
+                        # 审批人选的下一步先于人工确认节点收口写入其后的分派节点：
+                        # 传感器读到人工节点成功时分派节点已是成功，不会再把它拉起去调模型。
+                        from .routing_fallback import apply_human_next_step
+                        apply_human_next_step(
+                            execution=approval.execution, node_ref=approval.node_ref,
+                            selected=request.data.get("selectedBranches") or [])
+            except TeamDomainError as exc:
+                # 节点记录写入已随事务回滚；确认单回到待答，这次作答不算数。
+                logger.error("人工确认所选下一步写入失败 approval=%s code=%s", approval.id, exc.code)
+                approval.result = BusinessApproval.Result.PENDING
+                approval.reason = ""
+                approval.answered_at = None
+                approval.answered_by = None
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+                return _error_response(exc)
             _reclaim_unlinked(approval, _merged)
             if getattr(approval, "in_turn", False):
                 # in-turn 求助（11-25 终态 §二）：员工 turn 仍阻塞在
@@ -2410,6 +2522,10 @@ class DagNodeStartView(DagNodeRuntimeBase):
                 execution_id=execution.id,
                 event_id=request.data.get("eventId") or f"node:{node_key}:{record.attempt}",
                 member=None, node_ref=node_key)
+        elif node_type == "condition" and node.get("byHuman"):
+            # 由审批人选下一步：不调模型，直接发选下一步的确认单。
+            from .routing_fallback import open_branch_selection
+            open_branch_selection(execution=execution, node=node)
         elif node_type in ("ai", "condition"):
             payload = {"executionId": execution.id, "nodeKey": node_key, "attempt": record.attempt}
             # 人工答复随行（B1）：失败自动重派也带上最近答复——防「答复后偶发

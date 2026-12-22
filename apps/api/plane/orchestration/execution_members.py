@@ -31,11 +31,22 @@ def _active_refs_many(executions) -> dict[str, list[dict]]:
             if str(record.execution_id) != key or record.node_key != approval.node_ref:
                 continue
             node = nodes_by_execution.get(key, {}).get(record.node_key) or {}
-            if node.get("type") != "human_approval":
+            if not _waits_for_person(node):
                 continue
             for user_id in approval.candidates.values_list("user_id", flat=True):
                 refs[key][("human", str(user_id))] = {"kind": "human", "userId": str(user_id)}
     return {key: list(value.values()) for key, value in refs.items()}
+
+
+def _waits_for_person(node: dict) -> bool:
+    """等真人处理的步骤：人工确认节点，以及等人选下一步的分派节点。
+
+    分派节点只在指定了选择人时投影——未指定时兜底单发团队全体真人成员，
+    与未指定审批人的人工确认节点一样不落到具体负责人。
+    """
+    if node.get("type") == "human_approval":
+        return True
+    return node.get("type") == "condition" and bool(node.get("approverUserIds"))
 
 
 def _active_refs(execution) -> list[dict]:
@@ -50,7 +61,7 @@ def _active_refs(execution) -> list[dict]:
         if node.get("type") in ("ai", "condition") and node.get("expertId"):
             refs[("agent", str(node["expertId"]))] = {
                 "kind": "agent", "agentDefinitionId": str(node["expertId"])}
-        elif node.get("type") == "human_approval" and record.status == "waiting_human":
+        elif _waits_for_person(node) and record.status == "waiting_human":
             from .models import BusinessApproval
             approvals = BusinessApproval.objects.filter(
                 execution=execution, node_ref=record.node_key, result=BusinessApproval.Result.PENDING,

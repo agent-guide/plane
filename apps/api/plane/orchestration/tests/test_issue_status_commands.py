@@ -131,7 +131,7 @@ class StatusCommandTests(BoundWorkflowStateFixture, TestCase):
                            "actionName": "B 线"}}
         first["data"]["actionName"] = "A 线"
         draft["nodes"].append(second)
-        dispatch = {"mode": "single", "prompt": "choose the route"}
+        dispatch = {"mode": "single", "prompt": "choose the route", "approverUserIds": [str(self.user.id)]}
         draft["edges"] = [
             {"id": "e1", "source": "work", "target": "review", "label": "A", "dispatch": dispatch},
             {"id": "e2", "source": "work", "target": "review_b", "label": "B", "dispatch": dispatch},
