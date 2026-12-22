@@ -76,7 +76,7 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
       ) : null}
       {value && byHuman ? (
         <p className="font-normal text-11 leading-relaxed text-tertiary">
-          {t("agent_teams_canvas_dispatch_by_human_branch_names_hint")}
+          {t("agent_teams_canvas_dispatch_by_human_names_hint")}
         </p>
       ) : null}
       {value && !byHuman ? (
