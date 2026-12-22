@@ -926,7 +926,7 @@ export function WorkflowCanvasEditor({
                     />
                     {t("agent_teams_canvas_field_free_text")}
                   </div>
-                  <div className="grid gap-2.5 rounded-md border-[0.5px] border-subtle-1 bg-layer-1 p-3.5">
+                  <div className="grid gap-2.5 rounded-md border border-subtle bg-surface-1 p-3.5">
                     <div className="grid gap-0.5">
                       <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_options")}</p>
                       <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_options_hint")}</p>

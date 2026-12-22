@@ -39,7 +39,7 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
       ? t("agent_teams_canvas_dispatch_fallback_person_same")
       : t("agent_teams_canvas_approver_team_hint");
   return (
-    <div className="grid gap-2.5 rounded-md border-[0.5px] border-subtle-1 bg-layer-1 p-3.5">
+    <div className="grid gap-2.5 rounded-md border border-subtle bg-surface-1 p-3.5">
       <div className="grid gap-1.5">
         <span className="block text-12 font-medium text-secondary">{t("agent_teams_canvas_selection_mode")}</span>
         <FormSelect
