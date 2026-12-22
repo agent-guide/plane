@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "Следующий шаг: {names}",
   "agent_teams_stream_chosen_option": "Решение: {name}",
   "agent_teams_error_next_step_required": "Перед согласованием выберите следующий шаг",
-  "agent_teams_error_approval_content_required": "Сначала добавьте комментарий или прикрепите файл"
+  "agent_teams_error_approval_content_required": "Сначала добавьте комментарий или прикрепите файл",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

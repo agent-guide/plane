@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "Bước tiếp theo: {names}",
   "agent_teams_stream_chosen_option": "Quyết định: {name}",
   "agent_teams_error_next_step_required": "Vui lòng chọn bước tiếp theo trước khi phê duyệt",
-  "agent_teams_error_approval_content_required": "Vui lòng thêm ghi chú hoặc đính kèm tệp trước"
+  "agent_teams_error_approval_content_required": "Vui lòng thêm ghi chú hoặc đính kèm tệp trước",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

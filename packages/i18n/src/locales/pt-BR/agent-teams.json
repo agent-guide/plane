@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "Próxima etapa: {names}",
   "agent_teams_stream_chosen_option": "Decisão: {name}",
   "agent_teams_error_next_step_required": "Escolha uma próxima etapa antes de aprovar",
-  "agent_teams_error_approval_content_required": "Adicione uma observação ou anexe um arquivo primeiro"
+  "agent_teams_error_approval_content_required": "Adicione uma observação ou anexe um arquivo primeiro",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

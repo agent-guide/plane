@@ -1153,6 +1153,7 @@ export function WorkflowCanvasEditor({
                   users={users}
                   humanStep={selectedNode.type === "human_confirm"}
                   hasApprovers={(selectedNode.data.approverUserIds ?? []).length > 0}
+                  disabled={selectedEdges.length === 0}
                   onChange={updateSelectedDispatch}
                 />
                 {selectedDispatch ? (

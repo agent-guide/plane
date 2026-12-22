@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "下一步：{names}",
   "agent_teams_stream_chosen_option": "表态：{name}",
   "agent_teams_error_next_step_required": "批准前请选择下一步",
-  "agent_teams_error_approval_content_required": "请先填写说明或附上文件"
+  "agent_teams_error_approval_content_required": "请先填写说明或附上文件",
+  "agent_teams_canvas_dispatch_no_edges_hint": "先从这一步拉出连线"
 }

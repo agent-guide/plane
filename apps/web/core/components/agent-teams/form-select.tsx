@@ -16,11 +16,13 @@ export function FormSelect({
   placeholder,
   options,
   onChange,
+  disabled,
 }: {
   value: string;
   placeholder: string;
   options: Array<{ id: string; name: string }>;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   return (
     // 触发器默认 `w-fit`（随内容撑），长选项名（如「名字 (分类)」）会把父面板撑开；
@@ -40,6 +42,7 @@ export function FormSelect({
         showSearch={false}
         pinSelected={false}
         estimateItemSize={40}
+        disabled={disabled}
       >
         {/* select-2xl（40px）= 输入件档，与画布 ui-compat Input sm(h-10=40px) 同高；
             2xl 档默认 body-md（16px 标题档文字）用 text-body-sm-regular 覆盖回 13px——

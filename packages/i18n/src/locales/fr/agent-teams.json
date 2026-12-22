@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "Étape suivante : {names}",
   "agent_teams_stream_chosen_option": "Décision : {name}",
   "agent_teams_error_next_step_required": "Choisissez une étape suivante avant d'approuver",
-  "agent_teams_error_approval_content_required": "Ajoutez d'abord une note ou joignez un fichier"
+  "agent_teams_error_approval_content_required": "Ajoutez d'abord une note ou joignez un fichier",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

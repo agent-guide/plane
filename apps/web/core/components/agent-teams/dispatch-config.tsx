@@ -25,10 +25,12 @@ type Props = {
   humanStep: boolean;
   /** 人工确认节点已指定审批人：兜底的人可以不选，默认同审批人。 */
   hasApprovers: boolean;
+  /** 节点没有出边：走向下拉框禁用，提示先拉出连线。 */
+  disabled?: boolean;
   onChange: (value?: DispatchValue) => void;
 };
 
-export function DispatchConfig({ value, employees, users, humanStep, hasApprovers, onChange }: Props) {
+export function DispatchConfig({ value, employees, users, humanStep, hasApprovers, disabled, onChange }: Props) {
   const { t } = useTranslation();
   const byHuman = value?.byHuman === true;
   const unsetLabel = !humanStep
@@ -51,7 +53,13 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
           onChange={(mode) =>
             mode ? onChange({ ...value, mode: mode as DispatchValue["mode"] }) : onChange(undefined)
           }
+          disabled={disabled}
         />
+        {disabled ? (
+          <p className="font-normal text-11 leading-relaxed text-tertiary">
+            {t("agent_teams_canvas_dispatch_no_edges_hint")}
+          </p>
+        ) : null}
       </div>
       {value && humanStep ? (
         <div className="grid gap-1">

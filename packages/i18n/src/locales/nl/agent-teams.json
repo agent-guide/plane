@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "Volgende stap: {names}",
   "agent_teams_stream_chosen_option": "Beslissing: {name}",
   "agent_teams_error_next_step_required": "Kies een volgende stap vóór goedkeuren",
-  "agent_teams_error_approval_content_required": "Voeg eerst een notitie toe of voeg een bestand bij"
+  "agent_teams_error_approval_content_required": "Voeg eerst een notitie toe of voeg een bestand bij",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

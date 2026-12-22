@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "შემდეგი ნაბიჯი: {names}",
   "agent_teams_stream_chosen_option": "გადაწყვეტილება: {name}",
   "agent_teams_error_next_step_required": "დამტკიცებამდე აირჩიეთ შემდეგი ნაბიჯი",
-  "agent_teams_error_approval_content_required": "ჯერ დაამატეთ შენიშვნა ან მიამაგრეთ ფაილი"
+  "agent_teams_error_approval_content_required": "ჯერ დაამატეთ შენიშვნა ან მიამაგრეთ ფაილი",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }

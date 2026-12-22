@@ -864,5 +864,6 @@
   "agent_teams_stream_chosen_steps": "次のステップ：{names}",
   "agent_teams_stream_chosen_option": "判断：{name}",
   "agent_teams_error_next_step_required": "承認前に次のステップを選択してください",
-  "agent_teams_error_approval_content_required": "先に説明を入力するかファイルを添付してください"
+  "agent_teams_error_approval_content_required": "先に説明を入力するかファイルを添付してください",
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
 }
