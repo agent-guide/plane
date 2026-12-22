@@ -865,5 +865,6 @@
   "agent_teams_stream_chosen_option": "Karar: {name}",
   "agent_teams_error_next_step_required": "Onaylamadan önce bir sonraki adım seçin",
   "agent_teams_error_approval_content_required": "Önce bir not ekleyin veya bir dosya iliştirin",
-  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
+  "agent_teams_canvas_branch_target_label": "Leads to:"
 }

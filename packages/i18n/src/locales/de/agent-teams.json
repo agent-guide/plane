@@ -865,5 +865,6 @@
   "agent_teams_stream_chosen_option": "Entscheidung: {name}",
   "agent_teams_error_next_step_required": "Wähle vor dem Genehmigen einen nächsten Schritt",
   "agent_teams_error_approval_content_required": "Füge zuerst eine Notiz hinzu oder hänge eine Datei an",
-  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
+  "agent_teams_canvas_branch_target_label": "Leads to:"
 }

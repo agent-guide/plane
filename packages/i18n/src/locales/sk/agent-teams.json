@@ -865,5 +865,6 @@
   "agent_teams_stream_chosen_option": "Rozhodnutie: {name}",
   "agent_teams_error_next_step_required": "Pred schválením vyberte ďalší krok",
   "agent_teams_error_approval_content_required": "Najprv pridajte poznámku alebo priložte súbor",
-  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
+  "agent_teams_canvas_branch_target_label": "Leads to:"
 }

@@ -865,5 +865,6 @@
   "agent_teams_stream_chosen_option": "Decizie: {name}",
   "agent_teams_error_next_step_required": "Alege un pas următor înainte de a aproba",
   "agent_teams_error_approval_content_required": "Adaugă mai întâi o notă sau atașează un fișier",
-  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
+  "agent_teams_canvas_branch_target_label": "Leads to:"
 }

@@ -1175,63 +1175,65 @@ export function WorkflowCanvasEditor({
                           .map((edge, branchIndex) => {
                             const target = nodes.find((n) => n.id === edge.target);
                             return (
-                              <div key={edge.id} className="grid gap-2 rounded-md border border-subtle p-2.5">
-                                <div className="grid gap-1.5">
-                                  <Input
-                                    mode="primary"
-                                    aria-label={t("agent_teams_canvas_branch_name_required")}
-                                    placeholder={
-                                      selectedDispatch
-                                        ? t("agent_teams_canvas_branch_name_placeholder")
-                                        : t("agent_teams_canvas_branch_label_auto", {
-                                            index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
-                                          })
-                                    }
-                                    value={String(edge.label ?? "")}
-                                    onChange={(e) =>
-                                      setEdges((current) =>
-                                        current.map((x) =>
-                                          x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x
-                                        )
-                                      )
-                                    }
-                                    className="w-full"
-                                    inputSize="sm"
-                                  />
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-12 text-tertiary">
-                                      → {target?.data.name || target?.id.slice(0, 8) || "?"}
-                                    </span>
-                                    <div className="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        className="px-1 text-12"
-                                        disabled={branchIndex === 0}
-                                        aria-label={t("agent_teams_canvas_branch_move_up")}
-                                        onClick={() => moveSelectedBranch(edge.id, -1)}
-                                      >
-                                        ↑
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="px-1 text-12"
-                                        disabled={branchIndex === selectedEdges.length - 1}
-                                        aria-label={t("agent_teams_canvas_branch_move_down")}
-                                        onClick={() => moveSelectedBranch(edge.id, 1)}
-                                      >
-                                        ↓
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="px-1 text-12 text-danger-primary"
-                                        aria-label={t("agent_teams_canvas_branch_delete")}
-                                        onClick={() => removeSelectedBranch(edge.id)}
-                                      >
-                                        ×
-                                      </button>
-                                    </div>
+                              <div
+                                key={edge.id}
+                                className="grid gap-2 rounded-md border border-subtle bg-surface-1 p-2.5"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-12 text-tertiary">
+                                    {t("agent_teams_canvas_branch_target_label")}{" "}
+                                    {target?.data.name || target?.id.slice(0, 8) || "?"}
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      className="px-1 text-12"
+                                      disabled={branchIndex === 0}
+                                      aria-label={t("agent_teams_canvas_branch_move_up")}
+                                      onClick={() => moveSelectedBranch(edge.id, -1)}
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="px-1 text-12"
+                                      disabled={branchIndex === selectedEdges.length - 1}
+                                      aria-label={t("agent_teams_canvas_branch_move_down")}
+                                      onClick={() => moveSelectedBranch(edge.id, 1)}
+                                    >
+                                      ↓
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="px-1 text-12 text-danger-primary"
+                                      aria-label={t("agent_teams_canvas_branch_delete")}
+                                      onClick={() => removeSelectedBranch(edge.id)}
+                                    >
+                                      ×
+                                    </button>
                                   </div>
                                 </div>
+                                <Input
+                                  mode="primary"
+                                  aria-label={t("agent_teams_canvas_branch_name_required")}
+                                  placeholder={
+                                    selectedDispatch
+                                      ? t("agent_teams_canvas_branch_name_placeholder")
+                                      : t("agent_teams_canvas_branch_label_auto", {
+                                          index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
+                                        })
+                                  }
+                                  value={String(edge.label ?? "")}
+                                  onChange={(e) =>
+                                    setEdges((current) =>
+                                      current.map((x) =>
+                                        x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x
+                                      )
+                                    )
+                                  }
+                                  className="w-full"
+                                  inputSize="sm"
+                                />
                                 {selectedDispatch ? (
                                   <TextArea
                                     mode="primary"

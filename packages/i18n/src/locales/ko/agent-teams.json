@@ -865,5 +865,6 @@
   "agent_teams_stream_chosen_option": "결정: {name}",
   "agent_teams_error_next_step_required": "승인 전에 다음 단계를 선택해 주세요",
   "agent_teams_error_approval_content_required": "먼저 설명을 입력하거나 파일을 첨부해 주세요",
-  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first"
+  "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
+  "agent_teams_canvas_branch_target_label": "Leads to:"
 }
