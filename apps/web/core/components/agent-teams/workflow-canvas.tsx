@@ -47,8 +47,14 @@ import { Checkbox, CustomMenu, Input, TextArea } from "@/core/ui-compat";
 // text-body-sm 覆盖回 13px），与 FormSelect/平台标准件同源；行内标签编辑器暂留 ui-compat（2026-12-06）
 import { Input as PropelInput, InputGroup } from "@makeplane/propel/components/input";
 import { MousePointerClick, Plus } from "lucide-react";
-// 面板小节标签/提示样式（其余控件均为 @plane/ui 组件）。
-const FIELD_LABEL_CLASS = "block text-12 font-normal text-secondary";
+// 面板三层文字层级（2026-12-22 设计优化）：
+// - 分区标题：13px 半粗主色，最强视觉权重
+// - 字段 Label：12px 中等字重次要色，中等权重
+// - 字段描述：11px 常规字重第三级色，最弱权重
+const SECTION_TITLE_CLASS = "text-13 font-semibold text-primary";
+const FIELD_LABEL_CLASS = "block text-12 font-medium text-secondary";
+const FIELD_HINT_CLASS = "block text-11 font-normal leading-relaxed text-tertiary";
+
 /** 节点的三个状态字段：进入 / 等待人工 / 失败。 */
 const STATUS_FIELDS = [
   ["issueStateId", "agent_teams_canvas_enter_state"],
@@ -58,7 +64,6 @@ const STATUS_FIELDS = [
 /** 状态下拉框里「新建状态」这一项的值；不会与任何真实状态 ID 相同。 */
 const NEW_STATE = "__new_state__";
 type StatusField = (typeof STATUS_FIELDS)[number][0];
-const FIELD_HINT_CLASS = "block text-11 font-normal leading-relaxed text-tertiary";
 
 export const NODE_TYPES = ["agent", "tool", "human_confirm"] as const;
 export type GraphNodeType = (typeof NODE_TYPES)[number];
@@ -923,7 +928,7 @@ export function WorkflowCanvasEditor({
                   </div>
                   <div className="grid gap-2.5 rounded-md border-[0.5px] border-subtle-1 bg-layer-1 p-3.5">
                     <div className="grid gap-0.5">
-                      <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_field_options")}</p>
+                      <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_options")}</p>
                       <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_options_hint")}</p>
                     </div>
                     <div className="space-y-2">
@@ -942,7 +947,7 @@ export function WorkflowCanvasEditor({
                               patchSelected({ options: next });
                             }}
                             className="w-full"
-                            inputSize="xs"
+                            inputSize="sm"
                           />
                           <div
                             className="flex shrink-0 cursor-pointer items-center gap-1.5 text-12 text-secondary"
@@ -991,7 +996,7 @@ export function WorkflowCanvasEditor({
                 aria-label={t("agent_teams_canvas_issue_status")}
               >
                 <div className="grid gap-0.5">
-                  <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_issue_status")}</p>
+                  <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_issue_status")}</p>
                   <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_issue_status_hint")}</p>
                 </div>
                 {/* 子工作项只在并行分支上提供（状态专项设计 §8.2）。 */}
@@ -1104,7 +1109,7 @@ export function WorkflowCanvasEditor({
                   className="grid gap-3 border-t border-subtle pt-3"
                   aria-label={t("agent_teams_canvas_action_section")}
                 >
-                  <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_action_section")}</p>
+                  <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_action_section")}</p>
                   {!isEntry ? <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_action_skip_hint")}</p> : null}
                   <div className="grid gap-1.5">
                     <span className={FIELD_LABEL_CLASS}>{t("agent_teams_canvas_action_name")}</span>
@@ -1137,7 +1142,7 @@ export function WorkflowCanvasEditor({
               ) : null}
               <section className="grid gap-3 border-t border-subtle pt-3" aria-labelledby="branch-settings-title">
                 <div className="grid gap-0.5">
-                  <p id="branch-settings-title" className="text-12 font-medium text-secondary">
+                  <p id="branch-settings-title" className={SECTION_TITLE_CLASS}>
                     {t("agent_teams_canvas_branch_settings")}
                   </p>
                   <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_settings_hint")}</p>
@@ -1153,7 +1158,7 @@ export function WorkflowCanvasEditor({
                 {selectedDispatch ? (
                   <div className="mt-4 grid gap-4">
                     <div>
-                      <p className="text-12 font-medium text-secondary">{t("agent_teams_canvas_field_branches")}</p>
+                      <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_branches")}</p>
                       <p className={FIELD_HINT_CLASS}>
                         {t(
                           selectedDispatch.byHuman
@@ -1190,7 +1195,7 @@ export function WorkflowCanvasEditor({
                                       )
                                     }
                                     className="w-full"
-                                    inputSize="xs"
+                                    inputSize="sm"
                                   />
                                   <span className="shrink-0 truncate text-12 text-tertiary">
                                     → {target?.data.name || target?.id.slice(0, 8) || "?"}
@@ -1281,9 +1286,7 @@ export function WorkflowCanvasEditor({
                           className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
                           aria-label={t("agent_teams_canvas_dispatch_preview")}
                         >
-                          <p className="text-12 font-medium text-secondary">
-                            {t("agent_teams_canvas_dispatch_preview")}
-                          </p>
+                          <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_dispatch_preview")}</p>
                           <p className="text-12 text-primary">
                             {t(
                               selectedDispatch.mode === "multiple"

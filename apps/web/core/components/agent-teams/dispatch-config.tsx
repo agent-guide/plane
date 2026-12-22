@@ -39,7 +39,7 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
   return (
     <div className="grid gap-2.5 rounded-md border-[0.5px] border-subtle-1 bg-layer-1 p-3.5">
       <div className="grid gap-1.5">
-        <span className="font-normal block text-12 text-secondary">{t("agent_teams_canvas_selection_mode")}</span>
+        <span className="block text-12 font-medium text-secondary">{t("agent_teams_canvas_selection_mode")}</span>
         <FormSelect
           value={value?.mode ?? ""}
           placeholder={t("agent_teams_canvas_dispatch_optional")}
@@ -52,9 +52,17 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
             mode ? onChange({ ...value, mode: mode as DispatchValue["mode"] }) : onChange(undefined)
           }
         />
-        {value ? (
-          <span className="font-normal block text-11 leading-relaxed text-tertiary">
-            ·{" "}
+      </div>
+      {value && humanStep ? (
+        <div className="grid gap-1">
+          <label className="flex cursor-pointer items-start gap-2 text-12 font-medium text-secondary">
+            <Checkbox
+              checked={byHuman}
+              onChange={(event) => onChange({ ...value, byHuman: event.target.checked || undefined })}
+            />
+            <span>{t("agent_teams_canvas_dispatch_by_human")}</span>
+          </label>
+          <p className="font-normal ml-6 text-11 leading-relaxed text-tertiary">
             {t(
               byHuman
                 ? "agent_teams_canvas_dispatch_by_human_hint"
@@ -62,27 +70,23 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
                   ? "agent_teams_canvas_dispatch_custom_hint"
                   : "agent_teams_canvas_dispatch_internal_hint"
             )}
-          </span>
-        ) : null}
-      </div>
-      {value && humanStep ? (
-        <label className="flex cursor-pointer items-start gap-2 text-12 text-primary">
-          <Checkbox
-            checked={byHuman}
-            onChange={(event) => onChange({ ...value, byHuman: event.target.checked || undefined })}
-          />
-          <span>{t("agent_teams_canvas_dispatch_by_human")}</span>
-        </label>
+          </p>
+          {byHuman ? (
+            <p className="font-normal ml-6 text-11 leading-relaxed text-tertiary">
+              {t("agent_teams_canvas_dispatch_by_human_names_hint")}
+            </p>
+          ) : null}
+        </div>
       ) : null}
-      {value && byHuman ? (
+      {value && !humanStep ? (
         <p className="font-normal text-11 leading-relaxed text-tertiary">
-          {t("agent_teams_canvas_dispatch_by_human_names_hint")}
+          {t(value.expertId ? "agent_teams_canvas_dispatch_custom_hint" : "agent_teams_canvas_dispatch_internal_hint")}
         </p>
       ) : null}
       {value && !byHuman ? (
         <>
           <div className="grid gap-1.5">
-            <span className="font-normal block text-12 text-secondary">
+            <span className="block text-12 font-medium text-secondary">
               {t("agent_teams_canvas_dispatch_fallback_person")}
             </span>
             <FormSelect
@@ -101,7 +105,7 @@ export function DispatchConfig({ value, employees, users, humanStep, hasApprover
             </span>
           </div>
           <div className="grid gap-1.5">
-            <span className="font-normal block text-12 text-secondary">
+            <span className="block text-12 font-medium text-secondary">
               {t("agent_teams_canvas_dispatch_guidance")}
             </span>
             <TextArea
