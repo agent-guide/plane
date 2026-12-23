@@ -52,7 +52,7 @@ call POST "$PBASE/issues/" --json "{\"name\":\"parallel-$STAMP\",\"description_h
 ISSUE=$(jq "d['id']" < /tmp/parallel-i.json)
 RUNTIME="$PBASE/work-items/$ISSUE/runtime/"
 approve_node() {
-  local node=$1 aid
+  local node=$1 selected=${2:-} aid payload
   SECONDS=0
   while :; do
     aid=$(curl -s -b "$JAR" "$RUNTIME" | jq "next((a['id'] for a in d.get('pendingApprovals',[]) if a['nodeRef'].startswith('${node}_')),'')")
@@ -60,11 +60,13 @@ approve_node() {
     [ $SECONDS -ge 60 ] && fail "60s 内未出现节点 $node 的待确认单"
     sleep 2
   done
-  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved"}' >/dev/null
+  payload='{"decision":"approved"}'
+  [ -n "$selected" ] && payload="{\"decision\":\"approved\",\"selectedBranches\":$selected}"
+  call POST "$BASE/agent-teams/approvals/$aid/" --json "$payload" >/dev/null
   ok "$node 已确认"
 }
 step "② 多选命中两路同时等待"
-approve_node start
+approve_node start '["lead","customs"]'
 SECONDS=0
 while :; do
   COUNT=$(curl -s -b "$JAR" "$RUNTIME" | jq "len(d.get('pendingApprovals',[]))")
@@ -101,6 +103,6 @@ while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
   [ "$ST" = completed ] && { ok "真实并行汇合验收通过（completed）"; exit 0; }
   [ "$ST" = failed ] && fail "执行失败"
-  [ $SECONDS -ge 60 ] && fail "执行未收口（$ST）"
+  [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
   sleep 2
 done

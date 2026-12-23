@@ -99,13 +99,14 @@ class HumanRedoTestBase(TestCase):
             approval.save(update_fields=["options"])
         return ex, approval
 
-    def _answer(self, approval, decision, reason=""):
+    def _answer(self, approval, decision, reason="", attachment_ids=None):
         from django.test import Client
         client = Client()
         client.force_login(self.owner)
         return client.post(
             f"/api/workspaces/hrws-orch/agent-teams/approvals/{approval.id}/",
-            {"decision": decision, "reason": reason}, content_type="application/json")
+            {"decision": decision, "reason": reason, "attachment_ids": attachment_ids or []},
+            content_type="application/json")
     def _finish_rerun(self, ex):
         from unittest.mock import Mock, patch
         from plane.orchestration.reruns import handle_rerun
@@ -151,6 +152,42 @@ class HumanRedoTests(HumanRedoTestBase):
         self.assertEqual(approval.result, "pending")
         self.assertFalse(ex.reruns.exists())
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=ex, node_key="analyze_0").status, "success")
+
+    def test_reject_requires_a_note_or_an_attachment(self):
+        ex, approval = self._waiting_confirm()
+        r = self._answer(approval, "rejected")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertEqual(r.json()["code"], "approval_content_required")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+        ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "waiting_human")
+
+    def test_reject_accepts_an_attachment_without_a_note(self):
+        from unittest.mock import patch
+        ex, approval = self._waiting_confirm()
+        # 已挂载到确认单的附件已通过上传链校验，不依赖请求里再伪造一个 ID。
+        approval.attachment_ids = ["00000000-0000-0000-0000-000000000001"]
+        approval.save(update_fields=["attachment_ids"])
+        with patch("plane.orchestration.views.answer_attachment_results", return_value=([], [])):
+            r = self._answer(approval, "rejected")
+        self.assertEqual(r.status_code, 200, r.content)
+        ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "running")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.REJECTED)
+        self.assertEqual(approval.reason, "")
+
+    def test_reject_rejects_an_unmounted_fake_attachment_id(self):
+        ex, approval = self._waiting_confirm()
+        r = self._answer(
+            approval, "rejected", attachment_ids=["00000000-0000-0000-0000-000000000001"])
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertEqual(r.json()["code"], "approval_content_required")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+        ex.refresh_from_db()
+        self.assertEqual(ex.business_status, "waiting_human")
 
     def test_reject_redoes_upstream_and_requeues_confirm(self):
         ex, approval = self._waiting_confirm()

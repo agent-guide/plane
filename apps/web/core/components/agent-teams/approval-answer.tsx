@@ -13,7 +13,7 @@
  *
  * 交互对标 HITL 确认区成熟实践（GitHub Actions 审批 / n8n 手动审批）：
  * - 批准=主按钮、驳回/终止=危险描边按钮（权重分层）
- * - 驳回/终止必填理由（防误触、可审计）
+ * - 驳回/终止至少提供说明或附件（防误触、可审计）
  * - 作答进行中走按钮 spinner（非「…」占位）
  * - 文本域最小高度 3 行；仅员工求助的自由文本形态 Enter 提交 / Shift+Enter 换行
  */
@@ -32,9 +32,9 @@ export interface ApprovalAnswerPayload {
   options: ApprovalAnswerOption[];
   /** 人工确认节点（批准/驳回）：默认形态驳回=退回重做，可附备注/附件。 */
   humanNode?: boolean;
-  /** 画布自定义表态选项的人工节点：选项即表态，选了哪一项会记下来。 */
+  /** 旧发布快照的自定义表态选项；新版本不再产生。 */
   customOptions?: boolean;
-  /** 人工确认节点勾选了「通过前需要确认人补充内容」。 */
+  /** 旧发布快照开启了「通过前需要确认人补充内容」。 */
   contentRequired?: boolean;
   /** 人工确认节点配置了分支走向：处理人批准前必须选一项。 */
   nextSteps?: { options: ApprovalAnswerOption[]; selectionMode: "single" | "multiple" } | null;
@@ -155,7 +155,7 @@ export function ApprovalAnswerArea({
       selectedBranches: nextSteps ? selectedSteps : undefined,
     });
   };
-  // 通过前需要确认人补充内容：批准类按钮先等说明或附件；驳回不受影响。
+  // 旧快照的内容必填约束仍生效；新人工节点通过时说明与附件均选填。
   const needsContent = approval.humanNode === true && approval.contentRequired === true;
   const contentReady = hasReason || attachmentCount > 0;
   const freeTextAsk = approval.freeText && options.length === 0 && !approval.humanNode;
@@ -171,10 +171,14 @@ export function ApprovalAnswerArea({
             variant={terminal ? "danger-outline" : "primary"}
             size="sm"
             loading={answering === option.value}
-            disabled={busy || (terminal && !hasReason) || (needsContent && !terminal && !contentReady)}
+            disabled={
+              busy ||
+              (terminal && !(approval.humanNode ? contentReady : hasReason)) ||
+              (needsContent && !terminal && !contentReady)
+            }
             title={
               approval.humanNode && terminal && !approval.customOptions
-                ? t("agent_teams_inbox_confirm_reject_hint")
+                ? t("agent_teams_error_approval_content_required")
                 : undefined
             }
             onClick={() => submit(terminal ? "rejected" : "approved", option)}
@@ -230,7 +234,8 @@ export function ApprovalAnswerArea({
     : approval.humanNode
       ? t("agent_teams_inbox_confirm_note_placeholder")
       : t("agent_teams_inbox_answer_placeholder");
-  const showNote = approval.freeText || options.length > 0;
+  // 新人工节点始终提供说明与附件；旧快照中的自定义选项仍按原定义显示。
+  const showNote = approval.humanNode || approval.freeText || options.length > 0;
   return (
     <div className="flex flex-col gap-2">
       {nextSteps ? (

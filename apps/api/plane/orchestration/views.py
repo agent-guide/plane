@@ -278,18 +278,36 @@ def _approval_json(a: BusinessApproval):
 
 
 def _human_step_answer_error(request, approval, *, definition: dict, node: dict, decision: str):
-    """人工确认节点通过前的校验（human-node-branch-selection-design §3.2、§3.6）。
+    """人工确认节点作答校验：通过前选方向；驳回至少给说明或附件。
 
-    只校验、不改任何状态：通过返回 None，否则返回带注册码的错误响应。
+    旧发布快照中的 freeText 仍保留原「通过前补充内容」约束；新发布定义
+    不再产生该字段。校验失败不改任何状态。
     """
-    if decision != BusinessApproval.Result.APPROVED or node.get("type") != "human_approval":
+    if node.get("type") != "human_approval":
         return None
+    requested = [str(v) for v in (request.data.get("attachment_ids") or [])]
+    attached = {str(v) for v in (approval.attachment_ids or [])}
+    unmounted = [value for value in requested if value not in attached]
+    if unmounted:
+        # 仅真实存在且属于当前工作区的附件才算内容；任意伪造 ID 不能绕过
+        # 「驳回至少一项」。后续解析仍由 answer_attachment_results 逐件报告。
+        from django.core.exceptions import ValidationError
+        from plane.db.models import FileAsset
+        try:
+            attached.update(str(value) for value in FileAsset.objects.filter(
+                id__in=unmounted, workspace_id=approval.execution.binding.project.workspace_id,
+            ).values_list("id", flat=True))
+        except (ValidationError, ValueError):
+            # 非法 UUID 保持未附加，由下方统一返回可操作的 400。
+            logger.debug("人工作答附件 ID 非法 approval=%s", approval.id, exc_info=True)
+    has_content = bool(str(request.data.get("reason") or "").strip() or attached)
+    if decision == BusinessApproval.Result.REJECTED and not has_content:
+        return Response(error_payload("approval_content_required"), status=400)
+    if decision != BusinessApproval.Result.APPROVED:
+        return None
+    if node.get("freeText") and not has_content:
+        return Response(error_payload("approval_content_required"), status=400)
     from .graph_utils import human_choice_target
-    if node.get("freeText"):
-        attached = [str(v) for v in (request.data.get("attachment_ids") or [])]
-        attached += [str(v) for v in (approval.attachment_ids or [])]
-        if not str(request.data.get("reason") or "").strip() and not attached:
-            return Response(error_payload("approval_content_required"), status=400)
     target = human_choice_target(definition, approval.node_ref)
     if target is not None:
         from .routing_fallback import normalize_selection

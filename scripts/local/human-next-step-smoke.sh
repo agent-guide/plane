@@ -112,6 +112,8 @@ done
 ROUTE=$(orm "[(n.get('byHuman'), n.get('approverUserIds'), 'internalRouter' in n, 'expertId' in n, 'prompt' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='dispatch_start_1']")
 [ "$ROUTE" = "[[true, [\"$UID_ME\"], false, false, false]]" ] \
   && ok "仅传 mode 也编译为处理人选：无系统路由、判断员工或判断规则" || fail "分派节点编译结果不对：${ROUTE}"
+HUMAN_LEGACY=$(orm "[(n['key'], 'options' in n, 'freeText' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['type']=='human_approval']")
+[[ "$HUMAN_LEGACY" != *true* ]] && ok "新发布人工节点不含自定义选项或补充内容必填开关" || fail "人工节点仍带入旧配置：${HUMAN_LEGACY}"
 call PATCH "$PBASE/team-bindings/" --json "{\"workflowVersionId\":\"$VID\"}" >/dev/null
 call POST "$PBASE/issues/" --json "{\"name\":\"next-step-$STAMP\",\"description_html\":\"<p>next step</p>\",\"priority\":\"medium\"}" >/tmp/human-next-step-i.json
 ISSUE=$(jq "d['id']" < /tmp/human-next-step-i.json)
@@ -169,8 +171,12 @@ else
   ! printf '%s' "${ROWS}" | grep -q '", "skipped",' && ok "多选没有误跳过所选分支" || fail "多选后仍有所选分支被跳过"
 fi
 for NEXT_AID in $ENTER $FIX; do
+  # 后续节点没有选路工作：说明/附件通过时选填，但驳回不能空提交。
+  CODE=$(post_code "$BASE/agent-teams/approvals/$NEXT_AID/" '{"decision":"rejected"}')
+  expect_reject approval_content_required "驳回未提供说明或附件"
   call POST "$BASE/agent-teams/approvals/$NEXT_AID/" --json '{"decision":"approved"}' >/dev/null
 done
+ok "后续节点通过不要求填写说明或附件"
 SECONDS=0
 while :; do
   ST=$(runtime | jq "d.get('businessStatus') or ''")

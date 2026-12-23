@@ -266,9 +266,9 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
             compiled["approverUserIds"] = _approver_user_ids(data)
             compiled["escalationUserId"] = _text(data.get("escalationUserId"))
             compiled["prompt"] = _text(data.get("prompt"))
-            compiled["options"] = _options(data.get("options"))
             compiled["message"] = _text(data.get("message"))
-            compiled["freeText"] = _optional_boolean(data.get("freeText"))
+            # 终态人工节点只有说明/附件与固定批准/驳回。旧草稿中的
+            # options/freeText 不进入新发布定义；旧执行仍读原发布快照。
         if node_type != "condition":
             # 可选的工作卡状态映射。未配置时不改变定义哈希和默认状态行为；
             # 内部 condition 永远只记录过程，不能移动工作卡栏目。
@@ -446,24 +446,6 @@ def _approver_user_ids(data: dict) -> list[str] | None:
     return values or None
 
 
-def _options(value) -> list[dict] | None:
-    """确认节点选项归一：label 优先，机器值缺省回退 label；两者皆空的选项丢弃。"""
-    if not isinstance(value, list):
-        return None
-    options: list[dict] = []
-    seen: set[str] = set()
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        label = _text(item.get("label")) or _text(item.get("value"))
-        option_value = _text(item.get("value")) or label
-        if not label or not option_value or option_value in seen:
-            continue
-        seen.add(option_value)
-        options.append({"label": label, "value": option_value, "terminal": bool(item.get("terminal"))})
-    return options or None
-
-
 def _optional_int(value) -> int | None:
     if value is None or value == "":
         return None
@@ -471,11 +453,3 @@ def _optional_int(value) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-
-
-def _optional_boolean(value) -> bool | None:
-    if value is None or value is False:
-        return None
-    if value is True:
-        return True
-    raise ValueError("freeText must be a boolean")

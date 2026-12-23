@@ -5,7 +5,10 @@
  * 可复用成员多选：人工节点候选人与待确认单调整共用同一组件。
  */
 import { useMemo, useState } from "react";
-import { Checkbox, Input } from "@/core/ui-compat";
+import { Icon } from "@makeplane/propel/components/icon";
+import { Input, InputGroup } from "@makeplane/propel/components/input";
+import { SearchOutline } from "@makeplane/propel/icons";
+import { Checkbox } from "@/core/ui-compat";
 
 export type MemberMultiSelectProps = {
   users: Array<{ id: string; name: string }>;
@@ -24,16 +27,20 @@ export function MemberMultiSelect(props: MemberMultiSelectProps) {
   }, [query, users]);
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((item) => item !== id) : [...value, id]);
   return (
-    <div className="grid gap-2 rounded-md border border-subtle p-2">
-      <Input
-        mode="primary"
-        inputSize="xs"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={searchPlaceholder}
-        aria-label={searchPlaceholder}
-      />
-      <div className="max-h-40 overflow-y-auto">
+    <div className="grid gap-2">
+      <div className="[&_input]:text-body-sm-regular">
+        <InputGroup size="2xl">
+          <Icon icon={SearchOutline} tint="tertiary" size="sm" />
+          <Input
+            size="2xl"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+        </InputGroup>
+      </div>
+      <div className="max-h-40 overflow-y-auto rounded-md border border-subtle p-1">
         {filtered.length ? (
           filtered.map((user) => (
             <label

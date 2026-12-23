@@ -60,7 +60,7 @@ approve_node() {
     [ $SECONDS -ge 60 ] && fail "60s 内未出现节点 $node 的待确认单"
     sleep 2
   done
-  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved"}' >/dev/null
+  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved","selectedBranches":["lead","customs"]}' >/dev/null
   ok "$node 已确认"
 }
 step "② 一路真实失败，另一路独立成功"
@@ -69,7 +69,7 @@ SECONDS=0
 while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
   [ "$ST" = failed ] && break
-  [ $SECONDS -ge 180 ] && fail "180s 内分支失败未收口（$ST）"
+  [ $SECONDS -ge 180 ] && fail "180s 内分支失败未收口（${ST}）"
   sleep 3
 done
 RUNTIME_JSON=$(curl -s -b "$JAR" "$RUNTIME")

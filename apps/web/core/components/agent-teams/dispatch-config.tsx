@@ -28,9 +28,9 @@ type Props = {
 export function DispatchConfig({ value, employees, users, humanStep, disabled, onChange }: Props) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-2.5 rounded-md border border-subtle bg-surface-1 p-3.5">
+    <div className={humanStep ? "grid gap-2.5" : "grid gap-2.5 rounded-md border border-subtle bg-surface-1 p-3.5"}>
       <div className="grid gap-1.5">
-        <span className="block text-12 font-medium text-secondary">{t("agent_teams_canvas_selection_mode")}</span>
+        <span className="font-normal block text-12 text-secondary">{t("agent_teams_canvas_selection_mode")}</span>
         <FormSelect
           value={value?.mode ?? ""}
           placeholder={t("agent_teams_canvas_dispatch_optional")}
@@ -50,16 +50,6 @@ export function DispatchConfig({ value, employees, users, humanStep, disabled, o
           </p>
         ) : null}
       </div>
-      {value && humanStep ? (
-        <div className="grid gap-1">
-          <p className="font-normal text-11 leading-relaxed text-tertiary">
-            {t("agent_teams_canvas_dispatch_by_human_hint")}
-          </p>
-          <p className="font-normal text-11 leading-relaxed text-tertiary">
-            {t("agent_teams_canvas_dispatch_by_human_names_hint")}
-          </p>
-        </div>
-      ) : null}
       {value && !humanStep ? (
         <>
           <p className="font-normal text-11 leading-relaxed text-tertiary">
@@ -68,7 +58,7 @@ export function DispatchConfig({ value, employees, users, humanStep, disabled, o
             )}
           </p>
           <div className="grid gap-1.5">
-            <span className="block text-12 font-medium text-secondary">
+            <span className="font-normal block text-12 text-secondary">
               {t("agent_teams_canvas_dispatch_fallback_person")}
             </span>
             <FormSelect
@@ -86,11 +76,11 @@ export function DispatchConfig({ value, employees, users, humanStep, disabled, o
               }}
             />
             <span className="font-normal block text-11 leading-relaxed text-tertiary">
-              · {t("agent_teams_canvas_dispatch_fallback_person_hint")}
+              {t("agent_teams_canvas_dispatch_fallback_person_hint")}
             </span>
           </div>
           <div className="grid gap-1.5">
-            <span className="block text-12 font-medium text-secondary">
+            <span className="font-normal block text-12 text-secondary">
               {t("agent_teams_canvas_dispatch_guidance")}
             </span>
             <TextArea

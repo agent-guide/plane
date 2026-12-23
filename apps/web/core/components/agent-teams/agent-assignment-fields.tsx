@@ -50,22 +50,24 @@ export function AgentAssignmentFields({ data, employees, onChange }: Props) {
               </InputGroup>
             </div>
             {t("agent_teams_canvas_field_employee_empty_hint") ? (
-              <span className={HINT}>· {t("agent_teams_canvas_field_employee_empty_hint")}</span>
+              <span className={HINT}>{t("agent_teams_canvas_field_employee_empty_hint")}</span>
             ) : null}
           </>
         )}
         {(() => {
           const picked = (data.expertId ?? "").trim();
           if (employees.some((emp) => emp.id === picked))
-            return <span className={HINT}>· {t("agent_teams_canvas_employee_persona_injected")}</span>;
+            return <span className={HINT}>{t("agent_teams_canvas_employee_persona_injected")}</span>;
           if (picked && employees.length > 0 && t("agent_teams_canvas_employee_out_of_roster"))
             return (
-              <span className="text-11 text-danger-primary">· {t("agent_teams_canvas_employee_out_of_roster")}</span>
+              <span className="font-normal block text-11 leading-relaxed text-danger-primary">
+                {t("agent_teams_canvas_employee_out_of_roster")}
+              </span>
             );
           return null;
         })()}
         {t("agent_teams_canvas_member_source_hint") ? (
-          <span className={HINT}>· {t("agent_teams_canvas_member_source_hint")}</span>
+          <span className={HINT}>{t("agent_teams_canvas_member_source_hint")}</span>
         ) : null}
       </div>
       <div className="grid gap-1.5">

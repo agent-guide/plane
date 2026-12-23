@@ -52,7 +52,7 @@ import { MousePointerClick, Plus } from "lucide-react";
 // - 字段 Label：12px 中等字重次要色，中等权重
 // - 字段描述：11px 常规字重第三级色，最弱权重
 const SECTION_TITLE_CLASS = "text-13 font-semibold text-primary";
-const FIELD_LABEL_CLASS = "block text-12 font-medium text-secondary";
+const FIELD_LABEL_CLASS = "block text-12 font-normal text-secondary";
 const FIELD_HINT_CLASS = "block text-11 font-normal leading-relaxed text-tertiary";
 
 /** 节点的三个状态字段：进入 / 等待人工 / 失败。 */
@@ -68,11 +68,6 @@ type StatusField = (typeof STATUS_FIELDS)[number][0];
 export const NODE_TYPES = ["agent", "tool", "human_confirm"] as const;
 export type GraphNodeType = (typeof NODE_TYPES)[number];
 
-// Options are label-first (industry pattern): the user writes display text and at
-// most toggles "terminates the flow" — the semantic value is derived (label by
-// default), never hand-edited. terminate maps to the reject path on resume.
-type NodeOption = { label: string; value?: string; terminate?: boolean };
-
 type NodeData = {
   name: string;
   prompt?: string;
@@ -82,8 +77,6 @@ type NodeData = {
   params?: string; // edited as JSON text, serialized on save
   message?: string;
   approverUserIds?: string[]; // human_confirm: any one candidate may answer
-  freeText?: boolean; // human_confirm: free-text answer instead of approve/reject
-  options?: NodeOption[]; // human_confirm: design-time choices (approve/reject default)
   [key: string]: unknown;
 };
 export type FlowNode = Node<NodeData, GraphNodeType>;
@@ -105,31 +98,6 @@ function nodeSummary(data: NodeData, boundMemberLabel: string): string {
   if (data.tool_name) return data.tool_name;
   if (data.message) return data.message;
   return data.prompt || "";
-}
-
-function normalizeOptions(raw: unknown): NodeOption[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((o): o is Record<string, unknown> => typeof o === "object" && o !== null)
-    .map((o) => ({
-      label: String(o.label ?? o.value ?? ""),
-      value: String(o.value ?? o.label ?? ""),
-      terminate: o.value === "reject" || o.terminate === true || o.terminal === true,
-    }))
-    .filter((o) => o.label);
-}
-
-// Editing view of the options list: empty rows kept (a just-added option has an
-// empty label — normalizing them away made the add button look dead).
-function editableOptions(raw: unknown): NodeOption[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((o): o is Record<string, unknown> => typeof o === "object" && o !== null)
-    .map((o) => ({
-      label: String(o.label ?? ""),
-      value: o.value ? String(o.value) : undefined,
-      terminate: o.value === "reject" || o.terminate === true || o.terminal === true,
-    }));
 }
 
 // Live branch summary derived from the CURRENT canvas edges (not the saved
@@ -272,7 +240,6 @@ export function graphToFlow(graph: WorkflowGraph | null | undefined): {
         data: {
           ...n.data,
           params: n.data.params ? JSON.stringify(n.data.params, null, 2) : "",
-          options: normalizeOptions(n.data.options),
           approverUserIds: Array.isArray(n.data.approverUserIds)
             ? n.data.approverUserIds.map(String)
             : typeof n.data.approverUserId === "string" && n.data.approverUserId
@@ -322,19 +289,7 @@ function flowToGraphNodes(nodes: FlowNode[], edges: Edge[]): WorkflowGraphNode[]
     if (n.type === "human_confirm") {
       data.message = (n.data.message || "").trim();
       data.approverUserIds = Array.from(new Set((n.data.approverUserIds ?? []).filter(Boolean)));
-      if (n.data.freeText === true) data.freeText = true;
-      const options = normalizeOptions(n.data.options);
-      if (options.length > 0) {
-        data.options = options
-          .filter((o) => o.label.trim())
-          .map((o) => ({
-            label: o.label.trim(),
-            value: o.terminate ? "reject" : (o.value || o.label).trim(),
-            // 序列化键与审批消费端契约对齐（terminal）——历史写 terminate
-            // 曾使所有选项终止性丢失（2026-11-05）
-            terminal: o.terminate === true,
-          }));
-      }
+      // 自定义选项和补充内容必填开关已退役，不进入新草稿/发布定义。
     }
     for (const field of ["issueStateId", "waitingIssueStateId", "failureIssueStateId"] as const) {
       const value = String(n.data[field] ?? "").trim();
@@ -592,7 +547,7 @@ export function WorkflowCanvasEditor({
             type === "tool"
               ? { name: "", tool_name: toolCatalog[0]?.tool_name ?? "", connection: "", params: "" }
               : type === "human_confirm"
-                ? { name: "", message: "", options: [] }
+                ? { name: "", message: "" }
                 : { name: "", prompt: "" },
         },
       ]);
@@ -689,6 +644,263 @@ export function WorkflowCanvasEditor({
     } finally {
       setSaving(false);
     }
+  };
+
+  const renderBranchSettings = () => {
+    if (!selectedNode) return null;
+    const humanStep = selectedNode.type === "human_confirm";
+    return (
+      <section
+        className={humanStep ? "grid gap-3" : "grid gap-3 border-t border-subtle pt-3"}
+        aria-labelledby={humanStep ? undefined : "branch-settings-title"}
+        aria-label={humanStep ? t("agent_teams_canvas_selection_mode") : undefined}
+      >
+        {!humanStep ? (
+          <div className="grid gap-0.5">
+            <p id="branch-settings-title" className={SECTION_TITLE_CLASS}>
+              {t("agent_teams_canvas_branch_settings")}
+            </p>
+            <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_settings_hint")}</p>
+          </div>
+        ) : null}
+        <DispatchConfig
+          value={selectedDispatch}
+          employees={employees}
+          users={users}
+          humanStep={humanStep}
+          disabled={selectedEdges.length === 0}
+          onChange={updateSelectedDispatch}
+        />
+        {selectedDispatch ? (
+          <div className={humanStep ? "grid gap-3" : "mt-4 grid gap-4"}>
+            <div className="grid gap-2">
+              <div className="grid gap-1">
+                <p className={humanStep ? FIELD_LABEL_CLASS : SECTION_TITLE_CLASS}>
+                  {t(humanStep ? "agent_teams_next_step_label" : "agent_teams_canvas_field_branches")}
+                </p>
+                <p className={FIELD_HINT_CLASS}>
+                  {t(
+                    humanStep
+                      ? "agent_teams_canvas_dispatch_by_human_names_hint"
+                      : "agent_teams_canvas_dispatch_branches_hint"
+                  )}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {edges
+                  .filter((e) => e.source === selectedNode.id)
+                  .map((edge, branchIndex) => {
+                    const target = nodes.find((n) => n.id === edge.target);
+                    return (
+                      <div key={edge.id} className="grid gap-2 rounded-md border border-subtle bg-surface-1 p-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-12 text-tertiary">
+                            {t("agent_teams_canvas_branch_target_label")}{" "}
+                            {target?.data.name || target?.id.slice(0, 8) || "?"}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              className="px-1 text-12"
+                              disabled={branchIndex === 0}
+                              aria-label={t("agent_teams_canvas_branch_move_up")}
+                              onClick={() => moveSelectedBranch(edge.id, -1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="px-1 text-12"
+                              disabled={branchIndex === selectedEdges.length - 1}
+                              aria-label={t("agent_teams_canvas_branch_move_down")}
+                              onClick={() => moveSelectedBranch(edge.id, 1)}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              className="px-1 text-12 text-danger-primary"
+                              aria-label={t("agent_teams_canvas_branch_delete")}
+                              onClick={() => removeSelectedBranch(edge.id)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                        <Input
+                          mode="primary"
+                          aria-label={t("agent_teams_canvas_branch_name_required")}
+                          placeholder={
+                            selectedDispatch
+                              ? t("agent_teams_canvas_branch_name_placeholder")
+                              : t("agent_teams_canvas_branch_label_auto", {
+                                  index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
+                                })
+                          }
+                          value={String(edge.label ?? "")}
+                          onChange={(e) =>
+                            setEdges((current) =>
+                              current.map((x) => (x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x))
+                            )
+                          }
+                          className="w-full"
+                          inputSize="sm"
+                        />
+                        {selectedDispatch && !humanStep ? (
+                          <TextArea
+                            mode="primary"
+                            textAreaSize="sm"
+                            aria-label={t("agent_teams_canvas_branch_description")}
+                            placeholder={t("agent_teams_canvas_branch_description")}
+                            className="font-normal min-h-16 w-full resize-y text-12"
+                            value={String(edge.data?.description ?? "")}
+                            onChange={(e) =>
+                              setEdges((current) =>
+                                current.map((x) =>
+                                  x.id === edge.id
+                                    ? {
+                                        ...x,
+                                        data: { ...x.data, description: e.target.value },
+                                      }
+                                    : x
+                                )
+                              )
+                            }
+                          />
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                {edges.filter((e) => e.source === selectedNode.id).length === 0 ? (
+                  <p className="text-12 text-tertiary">{t("agent_teams_canvas_no_branches")}</p>
+                ) : null}
+              </div>
+              <div className="grid gap-2">
+                <FormSelect
+                  value={branchTargetToAdd}
+                  placeholder={t("agent_teams_canvas_branch_add_target")}
+                  options={nodes
+                    .filter(
+                      (node) => node.id !== selectedNode.id && !selectedEdges.some((edge) => edge.target === node.id)
+                    )
+                    .map((node) => ({ id: node.id, name: node.data.name || node.id }))}
+                  onChange={setBranchTargetToAdd}
+                />
+                <Button
+                  stretch="full"
+                  variant="secondary"
+                  size="lg"
+                  disabled={!branchTargetToAdd}
+                  label={t("agent_teams_canvas_branch_add")}
+                  onClick={addSelectedBranch}
+                />
+              </div>
+              <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_order_hint")}</p>
+              {/* 人工节点固定由处理人选方向；判断规则和预览只属于系统判断。 */}
+              {selectedDispatch && !humanStep ? (
+                <section
+                  className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
+                  aria-label={t("agent_teams_canvas_dispatch_preview")}
+                >
+                  <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_dispatch_preview")}</p>
+                  <p className="text-12 text-primary">
+                    {t(
+                      selectedDispatch.mode === "multiple"
+                        ? "agent_teams_canvas_selection_multiple"
+                        : "agent_teams_canvas_selection_single"
+                    )}
+                  </p>
+                  {selectedDispatch.prompt?.trim() ? (
+                    <p className="text-12 text-secondary">{selectedDispatch.prompt.trim()}</p>
+                  ) : null}
+                  <p className="text-12 text-secondary">{t("agent_teams_canvas_dispatch_inputs")}</p>
+                  <TextArea
+                    mode="primary"
+                    textAreaSize="sm"
+                    className="font-normal min-h-16 w-full resize-y text-12"
+                    value={routingSamples[selectedNode.id] ?? ""}
+                    onChange={(event) =>
+                      setRoutingSamples((current) => ({
+                        ...current,
+                        [selectedNode.id]: event.target.value,
+                      }))
+                    }
+                    placeholder={t("agent_teams_canvas_dispatch_sample")}
+                    aria-label={t("agent_teams_canvas_dispatch_sample")}
+                  />
+                  {(routingSamples[selectedNode.id] ?? "").trim() ? (
+                    <p className="rounded bg-layer-2 p-2 text-12 whitespace-pre-wrap text-secondary">
+                      {(routingSamples[selectedNode.id] ?? "").trim()}
+                    </p>
+                  ) : null}
+                  {onPreviewDispatch ? (
+                    <div className="grid gap-2">
+                      <Button
+                        stretch="auto"
+                        variant="secondary"
+                        size="sm"
+                        loading={previewLoading}
+                        label={t("agent_teams_canvas_dispatch_check")}
+                        onClick={() => {
+                          setPreviewError("");
+                          setPreviewLoading(true);
+                          void onPreviewDispatch(selectedNode.id, routingSamples[selectedNode.id] ?? "")
+                            .then((result) =>
+                              setDispatchPreviews((current) => ({ ...current, [selectedNode.id]: result }))
+                            )
+                            .catch(() => setPreviewError(t("agent_teams_canvas_dispatch_check_failed")))
+                            .finally(() => setPreviewLoading(false));
+                        }}
+                      />
+                      {previewError ? <p className="text-12 text-danger-primary">{previewError}</p> : null}
+                    </div>
+                  ) : null}
+                  {dispatchPreviews[selectedNode.id] ? (
+                    <div className="grid gap-1 rounded border border-subtle p-2 text-12">
+                      <p>
+                        {t("agent_teams_canvas_dispatch_legal_output", {
+                          labels: dispatchPreviews[selectedNode.id].legalOutput.allowedLabels.join("、"),
+                        })}
+                      </p>
+                      <p>
+                        {t("agent_teams_canvas_dispatch_missing", {
+                          values: dispatchPreviews[selectedNode.id].missing.length
+                            ? dispatchPreviews[selectedNode.id].missing
+                                .map((value) => t(`agent_teams_canvas_dispatch_missing_${value}`))
+                                .join("、")
+                            : t("agent_teams_canvas_dispatch_missing_none"),
+                        })}
+                      </p>
+                      {dispatchPreviews[selectedNode.id].files.map((file) => (
+                        <p key={file.file_id ?? `${file.name}-${file.size}`}>
+                          {file.name} · {file.size ?? 0} B
+                        </p>
+                      ))}
+                      <details>
+                        <summary className="cursor-pointer">{t("agent_teams_canvas_dispatch_assembled")}</summary>
+                        <pre className="mt-2 max-h-60 overflow-auto text-11 whitespace-pre-wrap">
+                          {dispatchPreviews[selectedNode.id].prompt}
+                        </pre>
+                      </details>
+                    </div>
+                  ) : null}
+                  <ul className="grid gap-1 text-12 text-secondary">
+                    {selectedEdges.map((edge) => (
+                      <li key={edge.id}>
+                        <span className="font-medium text-primary">{String(edge.label ?? "") || "—"}</span>
+                        {edge.data?.description ? <span> · {String(edge.data.description)}</span> : null}
+                        <span> → {nodes.find((n) => n.id === edge.target)?.data.name || "—"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_dispatch_preview_hint")}</p>
+                </section>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </section>
+    );
   };
 
   return (
@@ -901,94 +1113,44 @@ export function WorkflowCanvasEditor({
                       searchPlaceholder={t("agent_teams_canvas_approver_search")}
                       emptyLabel={t("agent_teams_canvas_approver_no_match")}
                     />
-                    <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_approver_multiple_hint")}</span>
+                    <span className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_approver_multiple_hint")}</span>
                     {users.length === 0 && t("agent_teams_canvas_field_approver_empty_hint") ? (
-                      <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_field_approver_empty_hint")}</span>
+                      <span className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_approver_empty_hint")}</span>
                     ) : null}
                     {(() => {
                       const picked = selectedNode.data.approverUserIds ?? [];
                       const invalid = picked.filter((id) => users.length > 0 && !users.some((u) => u.id === id));
                       if (invalid.length > 0 && t("agent_teams_canvas_approver_out_of_roster"))
                         return (
-                          <span className="text-11 text-danger-primary">
-                            · {t("agent_teams_canvas_approver_out_of_roster")}
+                          <span className="font-normal block text-11 leading-relaxed text-danger-primary">
+                            {t("agent_teams_canvas_approver_out_of_roster")}
                           </span>
                         );
                       if (picked.length === 0 && t("agent_teams_canvas_approver_team_hint"))
-                        return <span className={FIELD_HINT_CLASS}>· {t("agent_teams_canvas_approver_team_hint")}</span>;
+                        return <span className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_approver_team_hint")}</span>;
                       return null;
                     })()}
                   </div>
-                  <div className="flex items-center gap-2 text-12 text-secondary">
-                    <Checkbox
-                      checked={selectedNode.data.freeText === true}
-                      onChange={(e) => patchSelected({ freeText: e.target.checked })}
-                    />
-                    {t("agent_teams_canvas_field_free_text")}
-                  </div>
-                  <div className="grid gap-2.5 rounded-md border border-subtle bg-surface-1 p-3.5">
+                  <section
+                    className="grid gap-3 border-t border-subtle pt-3"
+                    aria-label={t("agent_teams_canvas_work_section")}
+                  >
+                    <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_work_section")}</p>
+                    {renderBranchSettings()}
                     <div className="grid gap-0.5">
-                      <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_options")}</p>
-                      <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_field_options_hint")}</p>
+                      <p className="font-normal block text-12 text-secondary">
+                        {t("agent_teams_canvas_work_content_default")}
+                      </p>
+                      <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_work_content_hint")}</p>
                     </div>
-                    <div className="space-y-2">
-                      {editableOptions(selectedNode.data.options).map((option, index, all) => (
-                        // 选项为草稿行集合（可空 label、无稳定 id），key 用行号占位是
-                        // 刻意选择：重排不发生（仅追加/删除尾行）。
-                        // oxlint-disable-next-line react/no-array-index-key
-                        <div key={index} className="flex items-center gap-2">
-                          <Input
-                            mode="primary"
-                            value={option.label}
-                            placeholder={t("agent_teams_canvas_option_label")}
-                            onChange={(e) => {
-                              const next = [...all];
-                              next[index] = { ...option, label: e.target.value };
-                              patchSelected({ options: next });
-                            }}
-                            className="w-full"
-                            inputSize="sm"
-                          />
-                          <div
-                            className="flex shrink-0 cursor-pointer items-center gap-1.5 text-12 text-secondary"
-                            title={t("agent_teams_canvas_terminate_hint")}
-                          >
-                            <Checkbox
-                              checked={option.terminate === true}
-                              onChange={(e) => {
-                                const next = [...all];
-                                next[index] = { ...option, terminate: e.target.checked };
-                                patchSelected({ options: next });
-                              }}
-                            />
-                            {t("agent_teams_canvas_terminate")}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchSelected({
-                                options: all.filter((_, i) => i !== index),
-                              })
-                            }
-                            className="shrink-0 rounded-sm border border-danger-strong px-2 py-1 text-12 text-danger-primary hover:bg-danger-subtle"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          patchSelected({
-                            options: [...editableOptions(selectedNode.data.options), { label: "", value: "" }],
-                          })
-                        }
-                        className="text-custom-primary-100 w-full rounded-md border border-dashed border-strong px-3 py-1.5 text-12 hover:border-accent-strong hover:bg-layer-2-hover"
-                      >
-                        + {t("agent_teams_canvas_add_option")}
-                      </button>
-                    </div>
-                  </div>
+                  </section>
+                  <section
+                    className="grid gap-0.5 border-t border-subtle pt-3"
+                    aria-label={t("agent_teams_canvas_decision_section")}
+                  >
+                    <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_decision_section")}</p>
+                    <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_decision_hint")}</p>
+                  </section>
                 </>
               ) : null}
               <section
@@ -1140,254 +1302,7 @@ export function WorkflowCanvasEditor({
                   </div>
                 </section>
               ) : null}
-              <section className="grid gap-3 border-t border-subtle pt-3" aria-labelledby="branch-settings-title">
-                <div className="grid gap-0.5">
-                  <p id="branch-settings-title" className={SECTION_TITLE_CLASS}>
-                    {t("agent_teams_canvas_branch_settings")}
-                  </p>
-                  <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_settings_hint")}</p>
-                </div>
-                <DispatchConfig
-                  value={selectedDispatch}
-                  employees={employees}
-                  users={users}
-                  humanStep={selectedNode.type === "human_confirm"}
-                  disabled={selectedEdges.length === 0}
-                  onChange={updateSelectedDispatch}
-                />
-                {selectedDispatch ? (
-                  <div className="mt-4 grid gap-4">
-                    <div>
-                      <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_branches")}</p>
-                      <p className={FIELD_HINT_CLASS}>
-                        {t(
-                          selectedNode.type === "human_confirm"
-                            ? "agent_teams_canvas_dispatch_by_human_branches_hint"
-                            : "agent_teams_canvas_dispatch_branches_hint"
-                        )}
-                      </p>
-                      <div className="mt-2 space-y-2">
-                        {edges
-                          .filter((e) => e.source === selectedNode.id)
-                          .map((edge, branchIndex) => {
-                            const target = nodes.find((n) => n.id === edge.target);
-                            return (
-                              <div
-                                key={edge.id}
-                                className="grid gap-2 rounded-md border border-subtle bg-surface-1 p-2.5"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-12 text-tertiary">
-                                    {t("agent_teams_canvas_branch_target_label")}{" "}
-                                    {target?.data.name || target?.id.slice(0, 8) || "?"}
-                                  </span>
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      className="px-1 text-12"
-                                      disabled={branchIndex === 0}
-                                      aria-label={t("agent_teams_canvas_branch_move_up")}
-                                      onClick={() => moveSelectedBranch(edge.id, -1)}
-                                    >
-                                      ↑
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="px-1 text-12"
-                                      disabled={branchIndex === selectedEdges.length - 1}
-                                      aria-label={t("agent_teams_canvas_branch_move_down")}
-                                      onClick={() => moveSelectedBranch(edge.id, 1)}
-                                    >
-                                      ↓
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="px-1 text-12 text-danger-primary"
-                                      aria-label={t("agent_teams_canvas_branch_delete")}
-                                      onClick={() => removeSelectedBranch(edge.id)}
-                                    >
-                                      ×
-                                    </button>
-                                  </div>
-                                </div>
-                                <Input
-                                  mode="primary"
-                                  aria-label={t("agent_teams_canvas_branch_name_required")}
-                                  placeholder={
-                                    selectedDispatch
-                                      ? t("agent_teams_canvas_branch_name_placeholder")
-                                      : t("agent_teams_canvas_branch_label_auto", {
-                                          index: edges.filter((x) => x.source === selectedNode.id).indexOf(edge) + 1,
-                                        })
-                                  }
-                                  value={String(edge.label ?? "")}
-                                  onChange={(e) =>
-                                    setEdges((current) =>
-                                      current.map((x) =>
-                                        x.id === edge.id ? ({ ...x, label: e.target.value } as Edge) : x
-                                      )
-                                    )
-                                  }
-                                  className="w-full"
-                                  inputSize="sm"
-                                />
-                                {selectedDispatch && selectedNode.type !== "human_confirm" ? (
-                                  <TextArea
-                                    mode="primary"
-                                    textAreaSize="sm"
-                                    aria-label={t("agent_teams_canvas_branch_description")}
-                                    placeholder={t("agent_teams_canvas_branch_description")}
-                                    className="font-normal min-h-16 w-full resize-y text-12"
-                                    value={String(edge.data?.description ?? "")}
-                                    onChange={(e) =>
-                                      setEdges((current) =>
-                                        current.map((x) =>
-                                          x.id === edge.id
-                                            ? {
-                                                ...x,
-                                                data: { ...x.data, description: e.target.value },
-                                              }
-                                            : x
-                                        )
-                                      )
-                                    }
-                                  />
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                        {edges.filter((e) => e.source === selectedNode.id).length === 0 ? (
-                          <p className="text-12 text-tertiary">{t("agent_teams_canvas_no_branches")}</p>
-                        ) : null}
-                      </div>
-                      <div className="mt-2 flex items-center gap-2">
-                        <FormSelect
-                          value={branchTargetToAdd}
-                          placeholder={t("agent_teams_canvas_branch_add_target")}
-                          options={nodes
-                            .filter(
-                              (node) =>
-                                node.id !== selectedNode.id && !selectedEdges.some((edge) => edge.target === node.id)
-                            )
-                            .map((node) => ({ id: node.id, name: node.data.name || node.id }))}
-                          onChange={setBranchTargetToAdd}
-                        />
-                        <Button
-                          stretch="auto"
-                          variant="secondary"
-                          size="sm"
-                          disabled={!branchTargetToAdd}
-                          label={t("agent_teams_canvas_branch_add")}
-                          onClick={addSelectedBranch}
-                        />
-                      </div>
-                      <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_order_hint")}</p>
-                      {/* 人工节点固定由处理人选方向；判断规则和预览只属于系统判断。 */}
-                      {selectedDispatch && selectedNode.type !== "human_confirm" ? (
-                        <section
-                          className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
-                          aria-label={t("agent_teams_canvas_dispatch_preview")}
-                        >
-                          <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_dispatch_preview")}</p>
-                          <p className="text-12 text-primary">
-                            {t(
-                              selectedDispatch.mode === "multiple"
-                                ? "agent_teams_canvas_selection_multiple"
-                                : "agent_teams_canvas_selection_single"
-                            )}
-                          </p>
-                          {selectedDispatch.prompt?.trim() ? (
-                            <p className="text-12 text-secondary">{selectedDispatch.prompt.trim()}</p>
-                          ) : null}
-                          <p className="text-12 text-secondary">{t("agent_teams_canvas_dispatch_inputs")}</p>
-                          <TextArea
-                            mode="primary"
-                            textAreaSize="sm"
-                            className="font-normal min-h-16 w-full resize-y text-12"
-                            value={routingSamples[selectedNode.id] ?? ""}
-                            onChange={(event) =>
-                              setRoutingSamples((current) => ({
-                                ...current,
-                                [selectedNode.id]: event.target.value,
-                              }))
-                            }
-                            placeholder={t("agent_teams_canvas_dispatch_sample")}
-                            aria-label={t("agent_teams_canvas_dispatch_sample")}
-                          />
-                          {(routingSamples[selectedNode.id] ?? "").trim() ? (
-                            <p className="rounded bg-layer-2 p-2 text-12 whitespace-pre-wrap text-secondary">
-                              {(routingSamples[selectedNode.id] ?? "").trim()}
-                            </p>
-                          ) : null}
-                          {onPreviewDispatch ? (
-                            <div className="grid gap-2">
-                              <Button
-                                stretch="auto"
-                                variant="secondary"
-                                size="sm"
-                                loading={previewLoading}
-                                label={t("agent_teams_canvas_dispatch_check")}
-                                onClick={() => {
-                                  setPreviewError("");
-                                  setPreviewLoading(true);
-                                  void onPreviewDispatch(selectedNode.id, routingSamples[selectedNode.id] ?? "")
-                                    .then((result) =>
-                                      setDispatchPreviews((current) => ({ ...current, [selectedNode.id]: result }))
-                                    )
-                                    .catch(() => setPreviewError(t("agent_teams_canvas_dispatch_check_failed")))
-                                    .finally(() => setPreviewLoading(false));
-                                }}
-                              />
-                              {previewError ? <p className="text-12 text-danger-primary">{previewError}</p> : null}
-                            </div>
-                          ) : null}
-                          {dispatchPreviews[selectedNode.id] ? (
-                            <div className="grid gap-1 rounded border border-subtle p-2 text-12">
-                              <p>
-                                {t("agent_teams_canvas_dispatch_legal_output", {
-                                  labels: dispatchPreviews[selectedNode.id].legalOutput.allowedLabels.join("、"),
-                                })}
-                              </p>
-                              <p>
-                                {t("agent_teams_canvas_dispatch_missing", {
-                                  values: dispatchPreviews[selectedNode.id].missing.length
-                                    ? dispatchPreviews[selectedNode.id].missing
-                                        .map((value) => t(`agent_teams_canvas_dispatch_missing_${value}`))
-                                        .join("、")
-                                    : t("agent_teams_canvas_dispatch_missing_none"),
-                                })}
-                              </p>
-                              {dispatchPreviews[selectedNode.id].files.map((file) => (
-                                <p key={file.file_id ?? `${file.name}-${file.size}`}>
-                                  {file.name} · {file.size ?? 0} B
-                                </p>
-                              ))}
-                              <details>
-                                <summary className="cursor-pointer">
-                                  {t("agent_teams_canvas_dispatch_assembled")}
-                                </summary>
-                                <pre className="mt-2 max-h-60 overflow-auto text-11 whitespace-pre-wrap">
-                                  {dispatchPreviews[selectedNode.id].prompt}
-                                </pre>
-                              </details>
-                            </div>
-                          ) : null}
-                          <ul className="grid gap-1 text-12 text-secondary">
-                            {selectedEdges.map((edge) => (
-                              <li key={edge.id}>
-                                <span className="font-medium text-primary">{String(edge.label ?? "") || "—"}</span>
-                                {edge.data?.description ? <span> · {String(edge.data.description)}</span> : null}
-                                <span> → {nodes.find((n) => n.id === edge.target)?.data.name || "—"}</span>
-                              </li>
-                            ))}
-                          </ul>
-                          <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_dispatch_preview_hint")}</p>
-                        </section>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : null}
-              </section>
+              {selectedNode.type !== "human_confirm" ? renderBranchSettings() : null}
               <span className="flex-1" />
               <div className="flex justify-end border-t border-subtle pt-3">
                 <Button

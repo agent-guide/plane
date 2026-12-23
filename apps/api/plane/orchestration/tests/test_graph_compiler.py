@@ -44,14 +44,12 @@ class CompileGoldenTests(SimpleTestCase):
         self.assertEqual(by_key["start_0"]["expertId"], "agent:t:writer")
         self.assertEqual(by_key["start_0"]["timeoutSeconds"], 300)
         self.assertEqual(by_key["dispatch_start_1"]["type"], "condition")
-        # 人工节点：approver/options 归一（label 优先、terminal 布尔化）
+        # 人工节点：只保留处理人、提示与固定批准/驳回；旧自定义配置不进新定义。
         human = by_key["confirm_2"]
         self.assertEqual(human["approverUserIds"], ["u1"])
         self.assertNotIn("approverUserId", human)
-        self.assertEqual(human["options"], [
-            {"label": "通过", "value": "ok", "terminal": False},
-            {"label": "驳回", "value": "no", "terminal": True},
-        ])
+        self.assertNotIn("options", human)
+        self.assertNotIn("freeText", human)
         # 工具节点：toolName/connection/params
         tool = by_key["call_3"]
         self.assertEqual(tool["toolName"], "deploy")
@@ -134,10 +132,10 @@ class CompileErrorTests(SimpleTestCase):
                                  "data": {"timeoutSeconds": 0}}], "edges": []},
                      "workflow_node_invalid")
 
-    def test_bad_free_text_rejected(self):
-        self._expect({"nodes": [{"id": "h", "type": "human_confirm",
-                                 "data": {"freeText": "yes"}}], "edges": []},
-                     "workflow_node_invalid")
+    def test_legacy_free_text_is_not_compiled_into_new_versions(self):
+        definition = compile_graph({"nodes": [{"id": "h", "type": "human_confirm",
+                                               "data": {"freeText": True}}], "edges": []})
+        self.assertNotIn("freeText", definition["nodes"][0])
     def test_dispatch_config_expands_to_internal_condition(self):
         graph = {
             "nodes": [

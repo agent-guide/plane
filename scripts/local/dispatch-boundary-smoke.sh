@@ -52,7 +52,7 @@ call POST "$PBASE/issues/" --json "{\"name\":\"dispatch-$STAMP\",\"description_h
 ISSUE=$(jq "d['id']" < /tmp/dispatch-i.json)
 RUNTIME="$PBASE/work-items/$ISSUE/runtime/"
 approve_node() {
-  local node=$1 aid
+  local node=$1 selected=${2:-} aid payload
   SECONDS=0
   while :; do
     aid=$(curl -s -b "$JAR" "$RUNTIME" | jq "next((a['id'] for a in d.get('pendingApprovals',[]) if a['nodeRef'].startswith('${node}_')),'')")
@@ -60,12 +60,14 @@ approve_node() {
     [ $SECONDS -ge 60 ] && fail "60s 内未出现节点 $node 的待确认单"
     sleep 2
   done
-  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved"}' >/dev/null
+  payload='{"decision":"approved"}'
+  [ -n "$selected" ] && payload="{\"decision\":\"approved\",\"selectedBranches\":$selected}"
+  call POST "$BASE/agent-teams/approvals/$aid/" --json "$payload" >/dev/null
   ok "$node 已确认"
 }
 step "② 第一次多选，两路上游并行后汇合"
-approve_node start
-approve_node merge
+approve_node start '["lead","customs"]'
+approve_node merge '["冒烟通过"]'
 step "③ 汇合后第二次单选，只执行 chosen"
 approve_node chosen
 SECONDS=0
@@ -73,7 +75,7 @@ while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
   [ "$ST" = completed ] && break
   [ "$ST" = failed ] && fail "连续分派执行失败"
-  [ $SECONDS -ge 60 ] && fail "执行未收口（$ST）"
+  [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
   sleep 2
 done
 RUNTIME_JSON=$(curl -s -b "$JAR" "$RUNTIME")

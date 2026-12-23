@@ -60,7 +60,7 @@ approve_node() {
     [ $SECONDS -ge 60 ] && fail "60s 内未出现节点 $node 的待确认单"
     sleep 2
   done
-  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved"}' >/dev/null
+  call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved","selectedBranches":["lead","customs"]}' >/dev/null
   ok "$node 已确认"
 }
 step "② start 后两路 AI 同时执行"
@@ -87,6 +87,6 @@ while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
   [ "$ST" = completed ] && { ok "真实出边分派并行汇合验收通过（completed）"; exit 0; }
   [ "$ST" = failed ] && fail "执行失败"
-  [ $SECONDS -ge 60 ] && fail "执行未收口（$ST）"
+  [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
   sleep 2
 done

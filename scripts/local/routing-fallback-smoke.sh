@@ -35,7 +35,7 @@ call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
 call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
 call POST "$PBASE/workflows/" --json "{\"name\":\"dispatch-flow-$STAMP\",\"description\":\"parallel\"}" >/tmp/dispatch-w.json
 WID=$(jq "d['id']" < /tmp/dispatch-w.json)
-GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"message\":\"start\",\"approverUserIds\":[\"$UID_ME\"]}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"普通处理\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"加急处理\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
+GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"agent\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"普通处理\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"加急处理\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
 call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":$GRAPH}" >/dev/null
 call POST "$PBASE/workflows/$WID/versions/" --json '{}' >/tmp/dispatch-v.json
 VID=$(jq "d['id']" < /tmp/dispatch-v.json)
@@ -63,8 +63,8 @@ approve_node() {
   call POST "$BASE/agent-teams/approvals/$aid/" --json '{"decision":"approved"}' >/dev/null
   ok "$node 已确认"
 }
-step "② 连续非法分派后转人工选路"
-approve_node start
+step "② 数字员工完成工作后，连续非法分派转人工选路"
+# 分派来源必须是数字员工/工具节点；人工节点现在直接由处理人选方向，不走系统判断。
 SECONDS=0
 while :; do
   AID=$(curl -s -b "$JAR" "$RUNTIME" | jq "next((a['id'] for a in d.get('pendingApprovals',[]) if a.get('kind')=='branch_selection'),'')")
@@ -80,10 +80,15 @@ SECONDS=0
 while :; do
   RUNNING=$(curl -s -b "$JAR" "$RUNTIME" | jq "len([s for s in d.get('activeSteps',[]) if s['status']=='running' and s.get('startedAt')])")
   [ "$RUNNING" -ge 2 ] && break
-  [ $SECONDS -ge 90 ] && fail "两路 AI 未同时进入执行（running=${RUNNING}）"
+  # 本项验收目标是系统判断失败后人工恢复，不依赖 mock 延迟制造运行窗口。
+  # 响应过快时两路可能已直接成功，由下一步汇合与成功记录证明两路均执行。
+  ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
+  [ "$ST" = waiting_human ] && break
+  [ "$ST" = failed ] && fail "人工选路后执行失败"
+  [ $SECONDS -ge 90 ] && fail "90s 内两路 AI 未运行或完成（running=${RUNNING}）"
   sleep 2
 done
-ok "两路 AI 同时 RUNNING（mock 延迟窗口内实证）"
+ok "人工恢复后两路 AI 已进入执行或快速完成"
 step "③ 两路完成后汇合 final"
 SECONDS=0
 while :; do
@@ -98,6 +103,6 @@ while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
   [ "$ST" = completed ] && { ok "真实人工选路恢复并行汇合验收通过（completed）"; exit 0; }
   [ "$ST" = failed ] && fail "执行失败"
-  [ $SECONDS -ge 60 ] && fail "执行未收口（$ST）"
+  [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
   sleep 2
 done

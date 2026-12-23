@@ -28,7 +28,7 @@ ANALYZE = {"id": "analyze", "type": "agent",
            "data": {"name": "analyze", "prompt": "draft", "expertId": "agent:t1:analyst"}}
 
 
-def _canvas(*, mode="single", approvers=None, step_extra=None):
+def _canvas(*, mode="single", approvers=None):
     """analyze → confirm（人工）→〔Enter|Fix〕→ 两个后续人工步骤。"""
     dispatch = {"mode": mode}
     return {
@@ -36,7 +36,7 @@ def _canvas(*, mode="single", approvers=None, step_extra=None):
         "nodes": [
             ANALYZE,
             {"id": "confirm", "type": "human_confirm",
-             "data": {"name": "confirm", "message": "ok?", "approverUserIds": approvers or [], **(step_extra or {})}},
+             "data": {"name": "confirm", "message": "ok?", "approverUserIds": approvers or []}},
             {"id": "enter", "type": "human_confirm", "data": {"name": "enter", "message": "go"}},
             {"id": "fix", "type": "human_confirm", "data": {"name": "fix", "message": "again"}},
         ],
@@ -326,7 +326,7 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         self._start_node(execution, ENTER)
         downstream = BusinessApproval.objects.get(
             execution=execution, node_ref=ENTER, result=BusinessApproval.Result.PENDING)
-        response = self._answer(downstream, {"decision": "rejected", "reason": "", "redoAction": "redispatch"})
+        response = self._answer(downstream, {"decision": "rejected", "reason": "choose again", "redoAction": "redispatch"})
         self.assertEqual(response.status_code, 200, response.content)
         self._finish_rerun(execution)
         self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.SUCCESS)
@@ -426,7 +426,7 @@ class ChosenOptionTests(HumanNextStepTestBase):
 
     def test_terminal_option_is_recorded_before_the_run_ends(self):
         execution, approval = self._with_options()
-        response = self._answer(approval, {"decision": "rejected", "reason": "", "optionValue": "reject"})
+        response = self._answer(approval, {"decision": "rejected", "reason": "stop", "optionValue": "reject"})
         self.assertEqual(response.status_code, 200, response.content)
         result = self._record(execution, CONFIRM).result
         self.assertEqual(result["output"], "[CHOSEN]Stop")
@@ -436,7 +436,12 @@ class ChosenOptionTests(HumanNextStepTestBase):
 
 class ContentRequiredTests(HumanNextStepTestBase):
     def _with_content_required(self):
-        return self._waiting(approvers=[str(self.owner.id)], step_extra={"freeText": True})
+        """历史发布快照：freeText 已从画布退役，旧执行仍须完成原约束。"""
+        execution, approval, version = self._waiting(approvers=[str(self.owner.id)])
+        definition = json.loads(json.dumps(version.definition))
+        next(n for n in definition["nodes"] if n["key"] == CONFIRM)["freeText"] = True
+        type(version).objects.filter(id=version.id).update(definition=definition)
+        return execution, approval, version
 
     def test_approve_needs_a_note_or_an_attachment(self):
         execution, approval, _ = self._with_content_required()
