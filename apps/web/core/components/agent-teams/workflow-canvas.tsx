@@ -647,8 +647,8 @@ export function WorkflowCanvasEditor({
       setError(t("agent_teams_canvas_branch_validation"));
       return;
     }
-    // 系统判断必须有人兜底：数字员工、工具节点没有审批人可以沿用。
-    // 人工确认节点不选即同审批人（未指定审批人时由团队真人成员处理）。
+    // 系统判断必须有人兜底：仅数字员工、工具节点使用系统判断。
+    // 人工确认节点固定由处理人选下一步，没有系统判断失败兜底。
     const stepWithoutFallbackPerson = findMissingFallbackPerson(nodes, edges);
     if (stepWithoutFallbackPerson) {
       setSelectedId(stepWithoutFallbackPerson.id);
@@ -1152,7 +1152,6 @@ export function WorkflowCanvasEditor({
                   employees={employees}
                   users={users}
                   humanStep={selectedNode.type === "human_confirm"}
-                  hasApprovers={(selectedNode.data.approverUserIds ?? []).length > 0}
                   disabled={selectedEdges.length === 0}
                   onChange={updateSelectedDispatch}
                 />
@@ -1162,11 +1161,9 @@ export function WorkflowCanvasEditor({
                       <p className={SECTION_TITLE_CLASS}>{t("agent_teams_canvas_field_branches")}</p>
                       <p className={FIELD_HINT_CLASS}>
                         {t(
-                          selectedDispatch.byHuman
+                          selectedNode.type === "human_confirm"
                             ? "agent_teams_canvas_dispatch_by_human_branches_hint"
-                            : selectedDispatch
-                              ? "agent_teams_canvas_dispatch_branches_hint"
-                              : "agent_teams_canvas_field_branches_hint"
+                            : "agent_teams_canvas_dispatch_branches_hint"
                         )}
                       </p>
                       <div className="mt-2 space-y-2">
@@ -1234,7 +1231,7 @@ export function WorkflowCanvasEditor({
                                   className="w-full"
                                   inputSize="sm"
                                 />
-                                {selectedDispatch ? (
+                                {selectedDispatch && selectedNode.type !== "human_confirm" ? (
                                   <TextArea
                                     mode="primary"
                                     textAreaSize="sm"
@@ -1285,8 +1282,8 @@ export function WorkflowCanvasEditor({
                         />
                       </div>
                       <p className={FIELD_HINT_CLASS}>{t("agent_teams_canvas_branch_order_hint")}</p>
-                      {/* 由审批人选下一步：没有系统判断，也就没有判断规则和预览。 */}
-                      {selectedDispatch && !selectedDispatch.byHuman ? (
+                      {/* 人工节点固定由处理人选方向；判断规则和预览只属于系统判断。 */}
+                      {selectedDispatch && selectedNode.type !== "human_confirm" ? (
                         <section
                           className="mt-3 grid gap-2 rounded-md bg-layer-1 p-3"
                           aria-label={t("agent_teams_canvas_dispatch_preview")}

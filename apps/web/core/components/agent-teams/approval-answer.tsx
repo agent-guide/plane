@@ -36,7 +36,7 @@ export interface ApprovalAnswerPayload {
   customOptions?: boolean;
   /** 人工确认节点勾选了「通过前需要确认人补充内容」。 */
   contentRequired?: boolean;
-  /** 人工确认节点勾选了「由审批人选下一步」：批准前必须选一项。 */
+  /** 人工确认节点配置了分支走向：处理人批准前必须选一项。 */
   nextSteps?: { options: ApprovalAnswerOption[]; selectionMode: "single" | "multiple" } | null;
   /** 只选下一步的确认单；humanDecided 的节点从不调模型，没有「让系统重新判断」。 */
   nextStepOnly?: { selectionMode: "single" | "multiple"; humanDecided: boolean };

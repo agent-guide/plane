@@ -888,7 +888,7 @@ export interface OrchestrationApproval {
   selectionMode?: "single" | "multiple";
   /** 兜底选路单所挂的分派节点由审批人选：从不调模型，没有「让系统重新判断」。 */
   humanDecided?: boolean;
-  /** 人工确认节点勾选了「由审批人选下一步」：通过前必须选一项。 */
+  /** 人工确认节点配置了分支走向：处理人通过前必须选一项。 */
   nextSteps?: { options: OrchestrationApprovalOption[]; selectionMode: "single" | "multiple" } | null;
   question: string;
   options: OrchestrationApprovalOption[];

@@ -177,18 +177,12 @@ class CompileErrorTests(SimpleTestCase):
         })
         route = next(n for n in definition["nodes"] if n["type"] == "condition")
         self.assertEqual(route["key"], "dispatch_start_1")
-        self.assertTrue(route["internalRouter"])
+        self.assertTrue(route["byHuman"])
+        self.assertNotIn("internalRouter", route)
         self.assertNotIn("expertId", route)
+        self.assertNotIn("prompt", route)
         branches = {e["label"]: e.get("description") for e in definition["edges"] if e["source"] == route["key"]}
         self.assertEqual(branches, {"普通": "常规材料", "加急": "紧急事项"})
-        from plane.orchestration.execution_context import build_condition_prompt
-        class Issue:
-            name = "事项"
-            description_html = ""
-        prompt = build_condition_prompt(node=route, issue=Issue(), labels=list(branches),
-                                        branches=[e for e in definition["edges"] if e["source"] == route["key"]])
-        self.assertIn("- 普通：常规材料", prompt)
-        self.assertIn("- 加急：紧急事项", prompt)
 
     def test_edge_dispatch_settings_must_be_consistent(self):
         self._expect({

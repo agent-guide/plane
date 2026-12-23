@@ -39,11 +39,10 @@ export type WorkflowGraphNode = {
 /** 出边分派配置：同一个节点连出去的几条线共用一份。 */
 export type WorkflowDispatch = {
   mode: "single" | "multiple";
+  /** 以下仅用于数字员工、工具节点的系统判断；人工节点固定由处理人选择。 */
   prompt?: string;
   expertId?: string;
-  /** 由审批人选下一步：确认时直接选，不经过系统判断（仅人工确认节点可用）。 */
-  byHuman?: boolean;
-  /** 系统判断不了时由谁来选；人工确认节点不填即同审批人。 */
+  /** 系统判断不了时由谁来选。 */
   approverUserIds?: string[];
 };
 

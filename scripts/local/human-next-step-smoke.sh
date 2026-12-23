@@ -1,7 +1,8 @@
 #!/bin/bash
-# 真实链验收：人工确认节点由审批人选下一步（human-node-branch-selection-design §八）。
+# 真实链验收：人工确认节点配了分支后固定由处理人选下一步。
 #
-# 流程：start（人工，勾选由审批人选下一步）→〔进入录入 | 补齐资料〕→ 两个后续人工步骤。
+# 流程：start（人工，仅配置 mode，不传 byHuman）→〔进入录入 | 补齐资料〕→ 两个后续人工步骤。
+# MODE=single（默认）验证单选与剪枝；MODE=multiple 验证多选同时执行。
 # 全程不调模型，只走 api + Airflow 传感器，验证：
 #   ① 登录并创建独立项目；
 #   ② 发布期校验：数字员工节点的分派不指定兜底的审批人、或勾选由审批人选，建版本被拒；
@@ -13,7 +14,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source lib/common.sh
-JAR=/tmp/human-next-step-cookies.txt; rm -f "$JAR"
+MODE="${MODE:-single}"
+[[ "$MODE" = single || "$MODE" = multiple ]] || fail "MODE 只支持 single / multiple"
+JAR="/tmp/human-next-step-${MODE}-cookies.txt"; rm -f "$JAR"
 API="http://127.0.0.1:$API_PORT"
 BASE="$API/api/workspaces/$PLANE_WORKSPACE_SLUG"
 STAMP="$(date +%s)"; IDENT="H${STAMP: -6}"; CSRF=""
@@ -85,8 +88,9 @@ call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":${AGENT_GRAPH//__DISPATCH
 CODE=$(post_code "$PBASE/workflows/$WID/versions/" '{}')
 expect_reject workflow_graph_invalid "数字员工节点勾选「由审批人选下一步」"
 
-step "③ 发布并启动：start →〔进入录入 | 补齐资料〕"
-DISPATCH="{\"mode\":\"single\",\"byHuman\":true}"
+step "③ 发布并启动：start →〔进入录入 | 补齐资料〕（${MODE}）"
+# 人工节点只传 mode：不传 byHuman，也不传任何系统路由字段。
+DISPATCH="{\"mode\":\"$MODE\"}"
 GRAPH="{\"version\":1,\"nodes\":[
 {\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"主管确认\",\"message\":\"请确认并选择下一步\",\"approverUserIds\":[\"$UID_ME\"]}},
 {\"id\":\"enter\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"进入录入\",\"message\":\"录入\",\"approverUserIds\":[\"$UID_ME\"]}},
@@ -105,9 +109,9 @@ while :; do
   [ $SECONDS -ge 240 ] && fail "发布未收口"
   sleep 3
 done
-ROUTE=$(orm "[(n.get('byHuman'), n.get('approverUserIds'), 'internalRouter' in n, 'expertId' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='dispatch_start_1']")
-[ "$ROUTE" = "[[true, [\"$UID_ME\"], false, false]]" ] \
-  && ok "分派节点编译为由审批人选：不调模型，选择人即节点审批人" || fail "分派节点编译结果不对：${ROUTE}"
+ROUTE=$(orm "[(n.get('byHuman'), n.get('approverUserIds'), 'internalRouter' in n, 'expertId' in n, 'prompt' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='dispatch_start_1']")
+[ "$ROUTE" = "[[true, [\"$UID_ME\"], false, false, false]]" ] \
+  && ok "仅传 mode 也编译为处理人选：无系统路由、判断员工或判断规则" || fail "分派节点编译结果不对：${ROUTE}"
 call PATCH "$PBASE/team-bindings/" --json "{\"workflowVersionId\":\"$VID\"}" >/dev/null
 call POST "$PBASE/issues/" --json "{\"name\":\"next-step-$STAMP\",\"description_html\":\"<p>next step</p>\",\"priority\":\"medium\"}" >/tmp/human-next-step-i.json
 ISSUE=$(jq "d['id']" < /tmp/human-next-step-i.json)
@@ -132,24 +136,41 @@ EXID=$(runtime | jq "d.get('executionId') or ''")
 STATE=$(orm "[r.status for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID', node_key='start_0')]")
 [ "$STATE" = '["waiting_human"]' ] && ok "被拦下后节点仍在等待确认" || fail "被拦下后节点状态被改动：${STATE}"
 
-step "⑤ 选「进入录入」并批准"
-call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","reason":"资料齐全","selectedBranches":["进入录入"]}' >/dev/null
+step "⑤ 选择方向并批准（${MODE}）"
+if [ "$MODE" = single ]; then
+  SELECTED='["进入录入"]'
+else
+  SELECTED='["进入录入", "补齐资料"]'
+fi
+call POST "$BASE/agent-teams/approvals/$AID/" --json "{\"decision\":\"approved\",\"reason\":\"资料齐全\",\"selectedBranches\":$SELECTED}" >/dev/null
 # 分支上的步骤记录由 Airflow 传感器首次探测时才建：等传感器把两条分支都探到。
-SECONDS=0; ENTER=""
+SECONDS=0; ENTER=""; FIX=""
 while :; do
   ROWS=$(orm "sorted((r.node_key, r.status, (r.result or {}).get('chosenBranches')) for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID'))")
   ENTER=$(pending_for enter)
-  if printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && [ -n "$ENTER" ]; then break; fi
+  FIX=$(pending_for fix)
+  if [ "$MODE" = single ]; then
+    if printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && [ -n "$ENTER" ]; then break; fi
+  elif [ -n "$ENTER" ] && [ -n "$FIX" ]; then
+    break
+  fi
   [ $SECONDS -ge 90 ] && break
   sleep 2
 done
 echo "${ROWS}" | sed 's/^/     /'
-printf '%s' "${ROWS}" | grep -qF '["dispatch_start_1", "success", ["进入录入"]]' \
-  && ok "分派节点成功并记下所选下一步，全程不调模型" || fail "分派节点未成功或未记下所选下一步"
-printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
-[ -n "$ENTER" ] && ok "所选分支的步骤开始等待确认" || fail "60s 内未出现「进入录入」的待确认单"
-[ -z "$(pending_for fix)" ] && ok "未选分支没有确认单" || fail "未选分支出现了确认单"
-call POST "$BASE/agent-teams/approvals/$ENTER/" --json '{"decision":"approved"}' >/dev/null
+printf '%s' "${ROWS}" | grep -qF "[\"dispatch_start_1\", \"success\", $SELECTED]" \
+  && ok "分派节点成功并记下处理人所选，全程不调模型" || fail "分派节点未成功或未记下所选下一步"
+if [ "$MODE" = single ]; then
+  printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
+  [ -n "$ENTER" ] && ok "所选分支的步骤开始等待确认" || fail "90s 内未出现「进入录入」的待确认单"
+  [ -z "$FIX" ] && ok "未选分支没有确认单" || fail "未选分支出现了确认单"
+else
+  [ -n "$ENTER" ] && [ -n "$FIX" ] && ok "所选两步同时开始等待确认" || fail "多选后两步未同时出现待确认单"
+  ! printf '%s' "${ROWS}" | grep -q '", "skipped",' && ok "多选没有误跳过所选分支" || fail "多选后仍有所选分支被跳过"
+fi
+for NEXT_AID in $ENTER $FIX; do
+  call POST "$BASE/agent-teams/approvals/$NEXT_AID/" --json '{"decision":"approved"}' >/dev/null
+done
 SECONDS=0
 while :; do
   ST=$(runtime | jq "d.get('businessStatus') or ''")
@@ -160,5 +181,5 @@ while :; do
 done
 ok "执行完成"
 CHOSEN=$(runtime | jq_json "next((e.get('chosenBranches') for seg in d.get('executions',[]) for e in seg.get('timeline',[]) if e.get('kind')=='approval' and e.get('status')=='approved'),None)")
-[ "$CHOSEN" = '["进入录入"]' ] && ok "时间线记下所选下一步" || fail "时间线未记下所选下一步：${CHOSEN}"
-echo "issue=${ISSUE} workflow=${WID}"
+[ "$CHOSEN" = "$SELECTED" ] && ok "时间线记下所选下一步" || fail "时间线未记下所选下一步：${CHOSEN}"
+echo "mode=${MODE} issue=${ISSUE} workflow=${WID}"

@@ -139,24 +139,22 @@ def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str 
             raise TeamDomainError("workflow_graph_invalid", "dispatch.mode must be single or multiple")
         if not outgoing:
             raise TeamDomainError("workflow_graph_invalid", "dispatch requires outgoing edges")
-        # 谁来选下一步（human-node-branch-selection-design §四）：
-        # - byHuman：审批人在确认时直接选，仅人工确认节点可用，不调模型；
-        # - 其余：系统判断，失败后由 approverUserIds 兜底选。人工确认节点
-        #   未单独指定时沿用节点审批人（与其后的人工确认单同一份快照）。
-        by_human = bool(config.get("byHuman"))
+        # 谁来选下一步：
+        # - 人工确认节点：固定由处理人在通过前选择，不做系统判断；
+        # - 数字员工、工具节点：系统判断，失败后由 approverUserIds 兜底选。
         is_human_step = node.get("type") == NODE_TYPE_HUMAN_CONFIRM
-        if by_human and not is_human_step:
+        if config.get("byHuman") and not is_human_step:
             raise TeamDomainError(
                 "workflow_graph_invalid",
                 f"Only human confirmation steps may let the approver choose the next step: '{node.get('id')}'")
+        by_human = is_human_step
         try:
-            approvers = _approver_user_ids({"approverUserIds": config.get("approverUserIds")})
-            if is_human_step and (by_human or not approvers):
-                # 勾选时一律用节点审批人；未勾选未单独指定时默认同审批人。
-                approvers = _approver_user_ids(node.get("data") or {})
+            # 人工节点只读自己的处理人；系统判断字段不进入人工选路定义。
+            approvers = (_approver_user_ids(node.get("data") or {}) if is_human_step
+                         else _approver_user_ids({"approverUserIds": config.get("approverUserIds")}))
         except ValueError as exc:
             raise TeamDomainError("workflow_graph_invalid", str(exc))
-        if not by_human and not is_human_step and not approvers:
+        if not by_human and not approvers:
             raise TeamDomainError(
                 "workflow_approver_unavailable",
                 f"Step '{(node.get('data') or {}).get('name') or node.get('id')}' needs someone to choose "
@@ -169,7 +167,7 @@ def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str 
             "position": node.get("position"),
             "data": {
                 "name": "选择处理方式",
-                "prompt": config.get("prompt"),
+                "prompt": None if by_human else config.get("prompt"),
                 "expertId": None if by_human else (config.get("expertId") or internal_router_id),
                 "internalRouter": not by_human and not bool(config.get("expertId")),
                 "selectionMode": mode,

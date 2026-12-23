@@ -1,10 +1,10 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""人工确认节点由审批人选下一步（docs/v2/design/human-node-branch-selection-design.md）。
+"""人工确认节点固定由处理人选下一步（docs/v2/design/human-node-branch-selection-design.md）。
 
-覆盖：编译（byHuman / 兜底选择人）、名册校验、确认单投影、通过即写分派节点、
-校验失败不改状态、分派节点被单独重置后补发确认单、兜底单候选人、
-自定义表态选项保存所选、通过前必须补充内容。
+覆盖：编译（所有人工分支均为 byHuman）、确认单投影、通过即写分派节点、
+校验失败不改状态、分派节点被单独重置后补发确认单、自定义表态选项保存所选、
+通过前必须补充内容。数字员工、工具节点仍走系统判断与人工兜底。
 """
 
 import json
@@ -28,13 +28,9 @@ ANALYZE = {"id": "analyze", "type": "agent",
            "data": {"name": "analyze", "prompt": "draft", "expertId": "agent:t1:analyst"}}
 
 
-def _canvas(*, by_human=True, mode="single", approvers=None, step_extra=None, dispatch_approvers=None):
+def _canvas(*, mode="single", approvers=None, step_extra=None):
     """analyze → confirm（人工）→〔Enter|Fix〕→ 两个后续人工步骤。"""
     dispatch = {"mode": mode}
-    if by_human:
-        dispatch["byHuman"] = True
-    if dispatch_approvers is not None:
-        dispatch["approverUserIds"] = dispatch_approvers
     return {
         "version": 1,
         "nodes": [
@@ -56,38 +52,38 @@ CONFIRM, ROUTE, ENTER, FIX = "confirm_1", "dispatch_confirm_2", "enter_3", "fix_
 
 
 class HumanNextStepCompileTests(SimpleTestCase):
-    def test_by_human_dispatch_needs_no_router_and_takes_step_approvers(self):
+    def test_human_dispatch_always_needs_no_router_and_takes_step_approvers(self):
         definition = compile_graph(_canvas(approvers=["u1", "u1", "u2"]))
         route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
         self.assertTrue(route["byHuman"])
         self.assertNotIn("expertId", route)
         self.assertNotIn("internalRouter", route)
+        self.assertNotIn("prompt", route)
         self.assertEqual(route["approverUserIds"], ["u1", "u2"])
         self.assertEqual(
             next(n for n in definition["nodes"] if n["key"] == CONFIRM)["approverUserIds"], ["u1", "u2"])
 
-    def test_unchecked_dispatch_defaults_to_step_approvers(self):
-        definition = compile_graph(_canvas(by_human=False, approvers=["u2"]))
-        route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
-        self.assertNotIn("byHuman", route)
-        self.assertEqual(route["approverUserIds"], ["u2"])
-        self.assertTrue(route["internalRouter"])
-
-    def test_unchecked_dispatch_can_override_the_step_approvers(self):
-        definition = compile_graph(_canvas(by_human=False, approvers=["u2"], dispatch_approvers=["u3"]))
-        route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
-        self.assertEqual(route["approverUserIds"], ["u3"])
-
-    def test_checked_dispatch_ignores_a_separate_fallback_person(self):
-        definition = compile_graph(_canvas(approvers=["u2"], dispatch_approvers=["u3"]))
-        route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
-        self.assertEqual(route["approverUserIds"], ["u2"])
-
-    def test_human_step_without_approvers_leaves_definition_shape_unchanged(self):
-        definition = compile_graph(_canvas(by_human=False))
+    def test_human_dispatch_without_approvers_is_still_human_decided(self):
+        definition = compile_graph(_canvas())
         route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
         self.assertNotIn("approverUserIds", route)
-        self.assertNotIn("byHuman", route)
+        self.assertTrue(route["byHuman"])
+        self.assertNotIn("internalRouter", route)
+
+    def test_human_dispatch_does_not_accept_system_routing_fields(self):
+        canvas = _canvas(approvers=["u2"])
+        for edge in canvas["edges"]:
+            if edge["source"] == "confirm":
+                edge["dispatch"] = {
+                    "mode": "single", "prompt": "system chooses", "expertId": "agent:t1:router",
+                    "approverUserIds": ["u3"],
+                }
+        route = next(n for n in compile_graph(canvas)["nodes"] if n["key"] == ROUTE)
+        self.assertTrue(route["byHuman"])
+        self.assertEqual(route["approverUserIds"], ["u2"])
+        self.assertNotIn("prompt", route)
+        self.assertNotIn("expertId", route)
+        self.assertNotIn("internalRouter", route)
 
     def test_by_human_is_only_allowed_on_human_steps(self):
         graph = {
@@ -125,9 +121,15 @@ class HumanNextStepCompileTests(SimpleTestCase):
         })
         self.assertEqual([n["key"] for n in definition["nodes"]], ["analyze_0", "a_1"])
 
-    def test_malformed_fallback_person_is_rejected(self):
+    def test_malformed_fallback_person_is_rejected_on_non_human_steps(self):
+        graph = {
+            "version": 1,
+            "nodes": [ANALYZE, {"id": "a", "type": "human_confirm", "data": {"name": "a"}}],
+            "edges": [{"source": "analyze", "target": "a", "label": "A",
+                       "dispatch": {"mode": "single", "approverUserIds": "u1"}}],
+        }
         with self.assertRaises(TeamDomainError) as raised:
-            compile_graph(_canvas(by_human=False, dispatch_approvers="u1"))
+            compile_graph(graph)
         self.assertEqual(raised.exception.code, "workflow_graph_invalid")
 
 
@@ -154,9 +156,6 @@ class HumanNextStepTestBase(TestCase):
         # SQL_ASCII 测试库：中文进 JSON 会炸——所选表态前缀 patch 为 ASCII。
         patches = [
             patch("plane.orchestration.execution.CHOSEN_OPTION_PREFIX", "[CHOSEN]"),
-            # 系统判断的分派走平台内置路由：测试里指向一个员工标识，
-            # 满足发布期「判断员工必选」；由审批人选下一步的流程不会用到它。
-            patch("plane.orchestration.agent_directory.internal_router_id", return_value="agent:t1:router"),
         ]
         for p in patches:
             p.start()
@@ -175,19 +174,6 @@ class HumanNextStepTestBase(TestCase):
         binding = services.bind_project(
             project=project, team=self.team, user_id=self.owner.id, is_admin=True, workflow_version=version)
         return version, binding, issue
-
-    def _new_project(self):
-        count = Project.objects.count()
-        project = Project.objects.create(
-            name=f"nsp{count}", identifier=f"NS{count:05d}", workspace=self.ws, created_by=self.owner)
-        ProjectMember.objects.create(workspace=self.ws, project=project, member=self.owner, role=20, is_active=True)
-        return project
-
-    def _execution_without_preflight(self, binding, issue):
-        """直接建执行记录：系统判断的分派在启动预检里要核对平台路由可用性，单测不走。"""
-        from plane.orchestration.models import WorkItemExecution
-        return WorkItemExecution.objects.create(
-            issue=issue, binding=binding, frozen_context={"workflowVersionId": str(binding.workflow_version_id)})
 
     def _waiting(self, canvas=None, **canvas_args):
         """独立项目上发布流程，并停在 confirm 等待确认。"""
@@ -491,42 +477,16 @@ class ContentRequiredTests(HumanNextStepTestBase):
         self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.SUCCESS)
 
 
-class FallbackPersonTests(HumanNextStepTestBase):
-    def _system_routed_execution(self, dispatch_approvers=None):
-        from plane.orchestration.models import NodeRuntimeRecord as NRR
-        project = self._new_project()
-        _version, binding, issue = self._publish(_canvas(
-            by_human=False, dispatch_approvers=dispatch_approvers), project=project)
-        execution = self._execution_without_preflight(binding, issue)
-        NRR.objects.create(execution=execution, node_key=ROUTE, status=NRR.Status.FAILED)
-        route = next(n for n in _version.definition["nodes"] if n["key"] == ROUTE)
-        return execution, route
-
-    def test_fallback_goes_only_to_the_configured_person(self):
-        from plane.orchestration.routing_fallback import open_branch_selection
-        execution, route = self._system_routed_execution([str(self.colleague.id)])
-        approval = open_branch_selection(execution=execution, node=route)
-        self.assertEqual([c.user_id for c in approval.candidates.all()], [self.colleague.id])
-        self.assertEqual(route["approverUserIds"], [str(self.colleague.id)])
-
-    def test_fallback_without_a_person_goes_to_the_whole_team(self):
-        from plane.orchestration.routing_fallback import open_branch_selection
-        execution, route = self._system_routed_execution()
-        self.assertNotIn("approverUserIds", route)
-        approval = open_branch_selection(execution=execution, node=route)
-        self.assertEqual(
-            {c.user_id for c in approval.candidates.all()}, {self.owner.id, self.colleague.id})
-
-
 class RosterTests(HumanNextStepTestBase):
-    def test_start_rejects_a_fallback_person_outside_the_team(self):
+    def test_start_rejects_a_human_approver_outside_the_team(self):
         outsider = User.objects.create_user(email="ns-x@test.io", username="ns-x")
-        _version, binding, issue = self._publish(_canvas(by_human=False, dispatch_approvers=[str(outsider.id)]))
+        _version, binding, issue = self._publish(_canvas(approvers=[str(outsider.id)]))
         with self.assertRaises(TeamDomainError) as raised:
             start_execution(issue=issue, binding=binding, user_id=self.owner.id)
         self.assertEqual(raised.exception.code, "workflow_approver_not_in_team")
 
-    def test_compiled_definition_carries_the_fallback_person(self):
-        version, _binding, _issue = self._publish(_canvas(by_human=False, dispatch_approvers=[str(self.colleague.id)]))
+    def test_compiled_definition_carries_the_step_approver(self):
+        version, _binding, _issue = self._publish(_canvas(approvers=[str(self.colleague.id)]))
         route = next(n for n in version.definition["nodes"] if n["key"] == ROUTE)
+        self.assertTrue(route["byHuman"])
         self.assertEqual(route["approverUserIds"], [str(self.colleague.id)])

@@ -26,7 +26,7 @@ describe("findMissingFallbackPerson", () => {
     expect(findMissingFallbackPerson([draft], [line("draft", { ...routed, approverUserIds: ["u1"] })])).toBeUndefined();
   });
 
-  it("lets a human-confirmation step fall back to its approver", () => {
+  it("never asks a human-confirmation step for a system-routing fallback person", () => {
     const confirm = step("confirm", "human_confirm");
     expect(findMissingFallbackPerson([confirm], [line("confirm", routed)])).toBeUndefined();
   });
@@ -44,23 +44,16 @@ describe("findMissingFallbackPerson", () => {
 });
 
 describe("dispatchForSave", () => {
-  it("lets the approver choose only on a human-confirmation step", () => {
-    const chosen: WorkflowDispatch = { mode: "single", byHuman: true, prompt: "why" };
-    expect(dispatchForSave(chosen, "human_confirm")).toBe(chosen);
-    expect(dispatchForSave(chosen, "agent")).toEqual({ mode: "single", prompt: "why" });
-    expect(dispatchForSave(chosen, "tool")).toEqual({ mode: "single", prompt: "why" });
-    expect(dispatchForSave(chosen, undefined)).toEqual({ mode: "single", prompt: "why" });
+  it("keeps only the selection mode on human-confirmation steps", () => {
+    const chosen = { mode: "single", prompt: "why", expertId: "router", approverUserIds: ["u2"] } as WorkflowDispatch;
+    expect(dispatchForSave(chosen, "human_confirm")).toEqual({ mode: "single" });
+    expect(chosen.prompt).toBe("why");
   });
 
-  it("keeps system-judged settings and an unset value untouched", () => {
+  it("keeps system-judged settings on digital-employee and tool steps", () => {
     const judged: WorkflowDispatch = { mode: "multiple", approverUserIds: ["u1"] };
     expect(dispatchForSave(judged, "agent")).toBe(judged);
+    expect(dispatchForSave(judged, "tool")).toBe(judged);
     expect(dispatchForSave(undefined, "agent")).toBeUndefined();
-  });
-
-  it("does not mutate the value it is given", () => {
-    const chosen: WorkflowDispatch = { mode: "single", byHuman: true };
-    dispatchForSave(chosen, "agent");
-    expect(chosen.byHuman).toBe(true);
   });
 });

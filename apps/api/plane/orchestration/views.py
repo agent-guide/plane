@@ -229,7 +229,7 @@ def _approval_json(a: BusinessApproval):
     node = next((n for n in nodes if n.get("key") == a.node_ref), {})
     is_branch_selection = a.kind == BusinessApproval.Kind.BRANCH_SELECTION
     human_keys = {n.get("key") for n in nodes if n.get("type") == "human_approval"}
-    # 人工确认节点勾选了「由审批人选下一步」：确认单上多一个必选的下一步
+    # 人工确认节点配置了分支走向：确认单上固定出现必选的下一步。
     # （human-node-branch-selection-design §3.1）。选项与选择方式取自紧随的
     # 分派节点，不另存一份。
     next_steps = None
