@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "このプロジェクトのみ",
   "agent_teams_panel_timeline": "実行タイムライン",
   "agent_teams_panel_cancel": "実行をキャンセル",
+  "agent_teams_cancel_execution_confirm_title": "この実行をキャンセルしますか？",
+  "agent_teams_cancel_execution_confirm_description": "現在のワークフローは停止し、再開できません。",
   "agent_teams_panel_view_full_run": "実行全体を表示",
   "agent_teams_chat_title": "チャット",
   "agent_teams_chat_new_session": "新しい会話",

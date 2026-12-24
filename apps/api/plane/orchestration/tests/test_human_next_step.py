@@ -230,6 +230,32 @@ class HumanNextStepTestBase(TestCase):
 
 
 class HumanNextStepAnswerTests(HumanNextStepTestBase):
+    def test_assigned_team_member_without_project_role_can_cancel_from_inbox(self):
+        approver = User.objects.create_user(email="inbox-cancel@test.io", username="inbox-cancel")
+        WorkspaceMember.objects.create(workspace=self.ws, member=approver, role=15)
+        services.add_member(
+            team=self.team, user_id=self.owner.id, is_admin=True,
+            kind="human", role="approver", user_ref=approver.id)
+        execution, approval, _ = self._waiting(approvers=[str(approver.id)])
+        client = Client()
+        client.force_login(approver)
+        response = client.post(
+            f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{approval.id}/",
+            {"cancelExecution": True}, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["businessStatus"], "cancelled")
+        approval.refresh_from_db()
+        execution.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.CANCELLED)
+        self.assertEqual(execution.business_status, "cancelled")
+        _other_execution, other_approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        denied = client.post(
+            f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{other_approval.id}/",
+            {"cancelExecution": True}, content_type="application/json")
+        self.assertEqual(denied.status_code, 404, denied.content)
+        other_approval.refresh_from_db()
+        self.assertEqual(other_approval.result, BusinessApproval.Result.PENDING)
+
     def test_confirmation_lists_next_steps(self):
         execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
         client = Client()

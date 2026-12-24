@@ -107,6 +107,8 @@
   "agent_teams_inbox_filter_this_project": "Само този проект",
   "agent_teams_panel_timeline": "Времева линия на изпълнението",
   "agent_teams_panel_cancel": "Отмяна на изпълнението",
+  "agent_teams_cancel_execution_confirm_title": "Отказване на това изпълнение?",
+  "agent_teams_cancel_execution_confirm_description": "Текущият работен процес ще спре и не може да бъде продължен.",
   "agent_teams_panel_view_full_run": "Преглед на цялото изпълнение",
   "agent_teams_chat_title": "Разговори",
   "agent_teams_chat_new_session": "Нов разговор",

@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Hanya proyek ini",
   "agent_teams_panel_timeline": "Linimasa eksekusi",
   "agent_teams_panel_cancel": "Batalkan eksekusi",
+  "agent_teams_cancel_execution_confirm_title": "Batalkan eksekusi ini?",
+  "agent_teams_cancel_execution_confirm_description": "Alur kerja saat ini akan berhenti dan tidak dapat dilanjutkan.",
   "agent_teams_panel_view_full_run": "Lihat run lengkap",
   "agent_teams_chat_title": "Obrolan",
   "agent_teams_chat_new_session": "Percakapan baru",

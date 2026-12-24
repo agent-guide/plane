@@ -128,7 +128,7 @@ export function ChatComposer({
               onClick={() => pickerRef.current?.()}
               disabled={sending || disabled}
               title={t("agent_teams_chat_attach")}
-              className="rounded p-1.5 text-tertiary transition-colors hover:bg-layer-2-hover hover:text-secondary disabled:opacity-50"
+              className="rounded p-1.5 text-tertiary transition-colors hover:bg-layer-transparent-hover hover:text-secondary disabled:opacity-50"
             >
               <Paperclip className="size-4" aria-hidden />
             </button>

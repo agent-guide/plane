@@ -107,6 +107,8 @@
   "agent_teams_inbox_filter_this_project": "僅看該專案",
   "agent_teams_panel_timeline": "執行時間軸",
   "agent_teams_panel_cancel": "取消執行",
+  "agent_teams_cancel_execution_confirm_title": "取消本次執行？",
+  "agent_teams_cancel_execution_confirm_description": "目前流程將停止，且無法繼續。",
   "agent_teams_panel_view_full_run": "查看完整執行",
   "agent_teams_chat_title": "對話",
   "agent_teams_chat_new_session": "新會話",

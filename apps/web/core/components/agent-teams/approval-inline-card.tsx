@@ -8,6 +8,7 @@
  * 选下一步，ApprovalAnswerArea 复用）。前几步已在流里逐步呈现，卡不重复罗列过程。
  */
 import { useTranslation } from "@plane/i18n";
+import type { ReactNode } from "react";
 // components
 import { ApprovalAnswerArea } from "@/components/agent-teams/approval-answer";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
@@ -25,11 +26,23 @@ export interface ApprovalInlineCardProps {
   attachments: AnswerAttachment[];
   onAttachmentsChange: (attachments: AnswerAttachment[]) => void;
   onAnswer: (answer: ApprovalAnswer) => void | Promise<void>;
+  onCancelExecution?: () => Promise<void>;
+  actionSlot?: ReactNode;
 }
 
 export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
-  const { approval, workspaceSlug, answering, textAnswer, onTextChange, attachments, onAttachmentsChange, onAnswer } =
-    props;
+  const {
+    approval,
+    workspaceSlug,
+    answering,
+    textAnswer,
+    onTextChange,
+    attachments,
+    onAttachmentsChange,
+    onAnswer,
+    onCancelExecution,
+    actionSlot,
+  } = props;
   const { t } = useTranslation();
   if (!approval) return null;
   const isNextStepOnly = approval.kind === "branch_selection";
@@ -113,6 +126,8 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
             />
           }
           onAnswer={onAnswer}
+          onCancelExecution={onCancelExecution}
+          actionSlot={actionSlot}
         />
       )}
     </div>

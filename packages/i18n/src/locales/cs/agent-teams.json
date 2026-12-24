@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Pouze tento projekt",
   "agent_teams_panel_timeline": "Časová osa běhu",
   "agent_teams_panel_cancel": "Zrušit běh",
+  "agent_teams_cancel_execution_confirm_title": "Zrušit toto spuštění?",
+  "agent_teams_cancel_execution_confirm_description": "Aktuální pracovní postup se zastaví a nepůjde obnovit.",
   "agent_teams_panel_view_full_run": "Zobrazit celý běh",
   "agent_teams_chat_title": "Chaty",
   "agent_teams_chat_new_session": "Nová konverzace",

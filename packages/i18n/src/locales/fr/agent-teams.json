@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Ce projet uniquement",
   "agent_teams_panel_timeline": "Chronologie d'exécution",
   "agent_teams_panel_cancel": "Annuler l'exécution",
+  "agent_teams_cancel_execution_confirm_title": "Annuler cette exécution ?",
+  "agent_teams_cancel_execution_confirm_description": "Le workflow actuel s’arrêtera et ne pourra pas reprendre.",
   "agent_teams_panel_view_full_run": "Voir l'exécution complète",
   "agent_teams_chat_title": "Conversations",
   "agent_teams_chat_new_session": "Nouvelle conversation",

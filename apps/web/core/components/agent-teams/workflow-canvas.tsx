@@ -838,7 +838,7 @@ export function WorkflowCanvasEditor({
                       <Button
                         stretch="auto"
                         variant="secondary"
-                        size="sm"
+                        size="lg"
                         loading={previewLoading}
                         label={t("agent_teams_canvas_dispatch_check")}
                         onClick={() => {

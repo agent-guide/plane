@@ -30,6 +30,7 @@ import { AgentRoundBubble } from "@/components/agent-teams/agent-round-bubble";
 import { ApprovalInlineCard } from "@/components/agent-teams/approval-inline-card";
 import { suggestRedoAction, type RedoAction } from "@/components/agent-teams/redo-action";
 import { ApprovalCandidateEditor } from "@/components/agent-teams/approval-candidate-editor";
+import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel-button";
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import { durationText } from "@/components/agent-teams/agent-turn-stream";
 import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
@@ -289,8 +290,9 @@ function StreamApprovalCard(props: {
   canManage: boolean;
   onSaved: () => Promise<void>;
   onAnswer: (approvalId: string, answer: ApprovalAnswer) => Promise<void>;
+  onCancelExecution: () => Promise<void>;
 }) {
-  const { approval, workspaceSlug, answering, canManage, onSaved, onAnswer } = props;
+  const { approval, workspaceSlug, answering, canManage, onSaved, onAnswer, onCancelExecution } = props;
   const { t } = useTranslation();
   const [textAnswer, setTextAnswer] = useState("");
   const [redoCandidates, setRedoCandidates] = useState<Array<{ key: string; name: string }>>([]);
@@ -358,26 +360,25 @@ function StreamApprovalCard(props: {
       {approval.humanNode ? (
         <div
           className="mb-2 flex flex-wrap items-center gap-2 text-12 text-tertiary"
-          role="radiogroup"
+          role="group"
           aria-label={t("agent_teams_redo_action_hint")}
         >
           <span>{t("agent_teams_redo_action_hint")}</span>
           {(["redo_content", "redispatch"] as const).map((action) => (
-            <button
+            <Button
               key={action}
-              type="button"
-              role="radio"
-              aria-checked={redoAction === action}
-              className={`rounded px-2 py-1 ${redoAction === action ? "bg-layer-2 text-primary" : "hover:bg-layer-1"}`}
+              stretch="auto"
+              variant={redoAction === action ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={redoAction === action}
               onClick={() => {
                 setRedoPreview(null);
                 setRedoCandidates([]);
                 setRedoAction(action);
                 setRedoActionTouched(true);
               }}
-            >
-              {t(action === "redo_content" ? "agent_teams_redo_content" : "agent_teams_redispatch")}
-            </button>
+              label={t(action === "redo_content" ? "agent_teams_redo_content" : "agent_teams_redispatch")}
+            />
           ))}
         </div>
       ) : null}
@@ -390,6 +391,12 @@ function StreamApprovalCard(props: {
         attachments={attachments}
         onAttachmentsChange={setAttachments}
         onAnswer={(answer) => void submit(answer)}
+        onCancelExecution={onCancelExecution}
+        actionSlot={
+          canManage && approval.humanNode ? (
+            <ApprovalCandidateEditor approval={approval} workspaceSlug={workspaceSlug} onSaved={onSaved} />
+          ) : null
+        }
       />
       {redoPreviewError ? (
         <p className="mt-2 text-12 text-danger-primary" role="alert">
@@ -415,7 +422,7 @@ function StreamApprovalCard(props: {
             <Button
               stretch="auto"
               variant="primary"
-              size="sm"
+              size="lg"
               disabled={!!answering}
               label={t("agent_teams_redo_preview_confirm")}
               onClick={() => void submit({ ...lastReject, targetNodeRef: redoPreview.target.key }, true)}
@@ -423,7 +430,7 @@ function StreamApprovalCard(props: {
             <Button
               stretch="auto"
               variant="secondary"
-              size="sm"
+              size="lg"
               label={t("agent_teams_cancel")}
               onClick={() => setRedoPreview(null)}
             />
@@ -447,9 +454,6 @@ function StreamApprovalCard(props: {
             ))}
           </div>
         </div>
-      ) : null}
-      {canManage && approval.humanNode ? (
-        <ApprovalCandidateEditor approval={approval} workspaceSlug={workspaceSlug} onSaved={onSaved} />
       ) : null}
     </div>
   );
@@ -700,6 +704,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             canManage={!!summary.canManageApprovals}
             onSaved={refresh}
             onAnswer={handleAnswer}
+            onCancelExecution={handleCancel}
           />
         ),
       });
@@ -793,6 +798,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     getCommentById,
     activityOperations,
     handleAnswer,
+    handleCancel,
     timeline,
   ]);
 
@@ -932,26 +938,19 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 {summary && (!isTerminal || summary.retryable) && (
                   <div className="mt-3 flex items-center justify-end border-t border-subtle pt-2">
                     {!isTerminal ? (
-                      <button
-                        type="button"
-                        disabled={cancelling || disabled}
-                        onClick={() => void handleCancel()}
-                        className="text-body-xs-regular text-tertiary hover:text-danger-primary disabled:opacity-60"
-                      >
-                        {t("agent_teams_panel_cancel")}
-                      </button>
+                      <ExecutionCancelButton disabled={cancelling || disabled} onCancel={handleCancel} />
                     ) : (
-                      <button
-                        type="button"
+                      <Button
+                        stretch="auto"
+                        variant="secondary"
+                        size="lg"
                         disabled={disabled}
                         onClick={() => {
                           setRetryFromRestart(false);
                           setRetryConfirmOpen(true);
                         }}
-                        className="hover:text-accent-hover text-body-xs-medium text-accent-primary disabled:opacity-60"
-                      >
-                        {t("agent_teams_panel_retry")}
-                      </button>
+                        label={t("agent_teams_panel_retry")}
+                      />
                     )}
                   </div>
                 )}
@@ -990,7 +989,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 <Button
                   stretch="auto"
                   variant="secondary"
-                  size="sm"
+                  size="lg"
                   onClick={() => setRetryConfirmOpen(false)}
                   disabled={retrying}
                   label={t("agent_teams_panel_cancel")}
@@ -998,7 +997,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 <Button
                   stretch="auto"
                   variant="primary"
-                  size="sm"
+                  size="lg"
                   onClick={() => void handleRetry(retryFromRestart ? "restart" : "resume")}
                   disabled={retrying}
                   label={retrying ? t("agent_teams_panel_retrying_text") : t("agent_teams_panel_retry")}

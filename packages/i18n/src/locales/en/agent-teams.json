@@ -107,6 +107,8 @@
   "agent_teams_inbox_filter_this_project": "This project only",
   "agent_teams_panel_timeline": "Execution timeline",
   "agent_teams_panel_cancel": "Cancel run",
+  "agent_teams_cancel_execution_confirm_title": "Cancel this run?",
+  "agent_teams_cancel_execution_confirm_description": "The current workflow will stop and cannot be resumed.",
   "agent_teams_panel_view_full_run": "View full run",
   "agent_teams_chat_title": "Chats",
   "agent_teams_chat_new_session": "New conversation",

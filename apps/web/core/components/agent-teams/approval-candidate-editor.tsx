@@ -58,11 +58,11 @@ export function ApprovalCandidateEditor({ approval, workspaceSlug, onSaved }: Pr
     }
   };
   return (
-    <div className="mt-2">
+    <>
       <Button
         stretch="auto"
         variant="secondary"
-        size="sm"
+        size="lg"
         label={t("agent_teams_manage_candidates")}
         onClick={() => {
           setSelected((approval.candidates ?? []).map((candidate) => candidate.id));
@@ -70,7 +70,7 @@ export function ApprovalCandidateEditor({ approval, workspaceSlug, onSaved }: Pr
         }}
       />
       {open && (
-        <div className="mt-2 grid gap-2 rounded-md border border-subtle bg-layer-1 p-3">
+        <div className="grid w-full gap-2 rounded-md border border-subtle bg-layer-1 p-3">
           <MemberMultiSelect
             users={users}
             value={selected}
@@ -83,14 +83,14 @@ export function ApprovalCandidateEditor({ approval, workspaceSlug, onSaved }: Pr
             <Button
               stretch="auto"
               variant="secondary"
-              size="sm"
+              size="lg"
               label={t("agent_teams_panel_cancel")}
               onClick={() => setOpen(false)}
             />
             <Button
               stretch="auto"
               variant="primary"
-              size="sm"
+              size="lg"
               label={t("agent_teams_panel_save")}
               disabled={saving}
               onClick={() => void save()}
@@ -98,6 +98,6 @@ export function ApprovalCandidateEditor({ approval, workspaceSlug, onSaved }: Pr
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "이 프로젝트만",
   "agent_teams_panel_timeline": "실행 타임라인",
   "agent_teams_panel_cancel": "실행 취소",
+  "agent_teams_cancel_execution_confirm_title": "이번 실행을 취소할까요?",
+  "agent_teams_cancel_execution_confirm_description": "현재 워크플로가 중지되며 계속할 수 없습니다.",
   "agent_teams_panel_view_full_run": "전체 실행 보기",
   "agent_teams_chat_title": "대화",
   "agent_teams_chat_new_session": "새 대화",

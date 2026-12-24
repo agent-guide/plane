@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Yalnızca bu proje",
   "agent_teams_panel_timeline": "Yürütme zaman çizelgesi",
   "agent_teams_panel_cancel": "Çalıştırmayı iptal et",
+  "agent_teams_cancel_execution_confirm_title": "Bu yürütme iptal edilsin mi?",
+  "agent_teams_cancel_execution_confirm_description": "Mevcut iş akışı durdurulacak ve devam ettirilemeyecek.",
   "agent_teams_panel_view_full_run": "Tüm çalıştırmayı gör",
   "agent_teams_chat_title": "Sohbetler",
   "agent_teams_chat_new_session": "Yeni konuşma",

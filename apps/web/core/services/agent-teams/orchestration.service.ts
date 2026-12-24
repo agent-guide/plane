@@ -822,6 +822,15 @@ export async function repairWorkItemStatus(
   );
 }
 
+/** 收件箱确认人取消当前执行：权限与该确认单的作答身份一致。 */
+export async function cancelApprovalExecution(workspace: string, approvalId: string): Promise<void> {
+  await request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
+    method: "POST",
+    headers: csrfHeaders(),
+    body: JSON.stringify({ cancelExecution: true }),
+  });
+}
+
 /** 取消当前执行（非终态；终态 409）。 */
 export async function cancelWorkItemExecution(workspace: string, projectId: string, issueId: string): Promise<void> {
   await request(`${PJ(workspace, projectId)}/work-items/${issueId}/runtime/`, {
@@ -1118,6 +1127,7 @@ export const orchestrationService = {
   executeWorkItemStatusAction,
   repairWorkItemStatus,
   cancelWorkItemExecution,
+  cancelApprovalExecution,
   listMyApprovals,
   previewWorkflowDispatch,
   previewApprovalRedo,

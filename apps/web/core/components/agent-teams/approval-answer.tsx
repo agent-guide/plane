@@ -27,6 +27,7 @@ import { TextArea } from "@/core/ui-compat";
 import type { ApprovalAnswer, ApprovalDecision, BranchSupplement } from "@/services/agent-teams/orchestration.service";
 import { saveApprovalBranchSupplement } from "@/services/agent-teams/orchestration.service";
 import { NextStepPicker } from "@/components/agent-teams/next-step-picker";
+import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel-button";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 
 export type ApprovalAnswerOption = { label: string; value: string; terminal?: boolean };
@@ -66,6 +67,10 @@ type ApprovalAnswerAreaProps = {
   attachmentIds?: string[];
   onTextChange: (value: string) => void;
   onAnswer: (answer: ApprovalAnswer) => void;
+  /** 人工确认单可取消整个执行；由工作卡/收件箱入口接同一个既有取消链。 */
+  onCancelExecution?: () => Promise<void>;
+  /** 管理员操作入口（如调整确认人），与批准/驳回/取消同一操作行。 */
+  actionSlot?: ReactNode;
 };
 
 export function ApprovalAnswerArea(props: ApprovalAnswerAreaProps) {
@@ -83,6 +88,8 @@ function ApprovalAnswerAreaContent({
   attachmentIds,
   onTextChange,
   onAnswer,
+  onCancelExecution,
+  actionSlot,
 }: ApprovalAnswerAreaProps) {
   const { t } = useTranslation();
   const [selectedSteps, setSelectedSteps] = useState<string[]>([]);
@@ -180,7 +187,7 @@ function ApprovalAnswerAreaContent({
       <Button
         stretch="auto"
         variant="primary"
-        size="sm"
+        size="lg"
         loading={busy}
         disabled={busy || supplementUploadPending}
         label={t("agent_teams_branch_selection_confirm")}
@@ -190,7 +197,7 @@ function ApprovalAnswerAreaContent({
         <Button
           stretch="auto"
           variant="secondary"
-          size="sm"
+          size="lg"
           disabled={busy}
           label={t("agent_teams_branch_selection_retry")}
           onClick={() =>
@@ -213,7 +220,7 @@ function ApprovalAnswerAreaContent({
             stretch="auto"
             key={option.value}
             variant={terminal ? "danger-outline" : "primary"}
-            size="sm"
+            size="lg"
             loading={answering === option.value}
             disabled={
               busy ||
@@ -231,6 +238,10 @@ function ApprovalAnswerAreaContent({
           />
         );
       })}
+      {approval.humanNode && onCancelExecution ? (
+        <ExecutionCancelButton disabled={busy} onCancel={onCancelExecution} />
+      ) : null}
+      {actionSlot}
     </div>
   );
 
@@ -263,7 +274,7 @@ function ApprovalAnswerAreaContent({
           <Button
             stretch="auto"
             variant="primary"
-            size="sm"
+            size="lg"
             loading={busy}
             disabled={busy || (!hasReason && !attachmentCount)}
             onClick={submitAnswer}

@@ -30,6 +30,7 @@ import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 import type { ApprovalAnswer, OrchestrationRuntimeArtifact } from "@/services/agent-teams/orchestration.service";
 import { orchestrationService } from "@/services/agent-teams/orchestration.service";
 import { usePendingApprovals } from "@/services/agent-teams/runtime-swr";
+import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 
 export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane({
   workspaceSlug,
@@ -82,6 +83,30 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
 
   const options = selected.options ?? [];
   const isNextStepOnly = selected.kind === "branch_selection";
+  const handleCancelExecution = async () => {
+    setErrorKey("");
+    try {
+      await orchestrationService.cancelApprovalExecution(workspaceSlug, selected.id);
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      setErrorKey(code || "answer");
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: t("error"),
+        message: code ? t(`agent_teams_error_${code}`) : String((error as Error)?.message ?? error),
+      });
+      throw error;
+    }
+    setSelected(null);
+    setTextAnswer("");
+    setAttachments([]);
+    try {
+      await mutateApprovals();
+    } catch {
+      setToast({ type: TOAST_TYPE.ALERT, title: t("agent_teams_runtime_stale") });
+    }
+    mutate((key) => Array.isArray(key) && key[0] === "orchestration" && key[1] === "work-item-runtime");
+  };
 
   return (
     // Full-width pane: header pins to the top, everything below scrolls in
@@ -198,6 +223,7 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
             />
           }
           onAnswer={(answer) => void handleAnswer(answer)}
+          onCancelExecution={handleCancelExecution}
         />
       </div>
 

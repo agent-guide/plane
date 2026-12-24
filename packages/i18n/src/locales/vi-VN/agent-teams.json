@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Chỉ dự án này",
   "agent_teams_panel_timeline": "Dòng thời gian thực thi",
   "agent_teams_panel_cancel": "Hủy thực thi",
+  "agent_teams_cancel_execution_confirm_title": "Hủy lần thực thi này?",
+  "agent_teams_cancel_execution_confirm_description": "Quy trình hiện tại sẽ dừng và không thể tiếp tục.",
   "agent_teams_panel_view_full_run": "Xem toàn bộ lượt chạy",
   "agent_teams_chat_title": "Trò chuyện",
   "agent_teams_chat_new_session": "Hội thoại mới",

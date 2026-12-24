@@ -1496,11 +1496,26 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         if approval.result != BusinessApproval.Result.PENDING:
             return Response(error_payload("approval_already_settled", "already answered"), status=409)
         decision = request.data.get("decision")
-        if decision not in ("approved", "rejected"):
-            return Response({"error": "decision must be approved/rejected"}, status=400)
         _definition = _frozen_definition(approval.execution)
         _node_def = next((n for n in (_definition.get("nodes") or [])
                           if n.get("key") == approval.node_ref), {})
+        # 收件箱确认人由团队/候选人授权，不保证是项目成员；取消当前执行复用同一作答身份。
+        if request.data.get("cancelExecution") is True:
+            if _node_def.get("type") != "human_approval":
+                return Response(error_payload("workflow_node_invalid", "Only human approvals can cancel execution"), status=400)
+            from . import execution as execution_svc
+            try:
+                cancelled = execution_svc.cancel_execution(
+                    execution=approval.execution, event_id=f"approval-cancel:{approval.id}")
+            except TeamDomainError as exc:
+                return _error_response(exc)
+            approval.refresh_from_db()
+            return Response({
+                "id": str(approval.id), "result": approval.result,
+                "businessStatus": cancelled.business_status,
+            })
+        if decision not in ("approved", "rejected"):
+            return Response({"error": "decision must be approved/rejected"}, status=400)
         # 人工确认节点通过前的校验先于一切状态变更。
         _answer_error = _human_step_answer_error(
             request, approval, definition=_definition, node=_node_def, decision=decision)

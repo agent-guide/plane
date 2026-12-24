@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Tylko ten projekt",
   "agent_teams_panel_timeline": "Oś czasu wykonania",
   "agent_teams_panel_cancel": "Anuluj uruchomienie",
+  "agent_teams_cancel_execution_confirm_title": "Anulować to wykonanie?",
+  "agent_teams_cancel_execution_confirm_description": "Bieżący przepływ pracy zostanie zatrzymany i nie będzie można go wznowić.",
   "agent_teams_panel_view_full_run": "Zobacz pełne uruchomienie",
   "agent_teams_chat_title": "Rozmowy",
   "agent_teams_chat_new_session": "Nowa rozmowa",

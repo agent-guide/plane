@@ -45,19 +45,19 @@ export function CommentBox(props: CommentBoxProps) {
   return (
     <div
       className={cn(
-        "w-full overflow-hidden rounded-xl border border-subtle-1 bg-layer-2 transition-[background-color,border-color,box-shadow]",
-        "hover:border-strong hover:bg-layer-2-hover",
-        "focus-within:border-accent-strong focus-within:bg-layer-2-hover focus-within:ring-2 focus-within:ring-accent-strong/20 focus-within:hover:border-accent-strong",
+        "w-full overflow-hidden rounded-lg border border-subtle-1 bg-layer-2 transition-[background-color,border-color,box-shadow]",
+        "hover:border-strong",
+        "focus-within:border-accent-strong focus-within:ring-2 focus-within:ring-accent-strong/20 focus-within:hover:border-accent-strong",
         className
       )}
     >
       <div className="flex min-h-16 w-full items-start p-3">{editor}</div>
-      <div className="flex min-h-9 w-full items-center justify-between gap-2 pr-1.5 pl-1">
+      <div className="flex min-h-13 w-full items-center justify-between gap-2 px-2 py-2">
         <div className="min-w-0 flex-1">{toolbar}</div>
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="lg"
           stretch="auto"
           label={submitLabel}
           onMouseDown={preserveEditorFocus}

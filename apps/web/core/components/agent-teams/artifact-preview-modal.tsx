@@ -170,7 +170,7 @@ export const AgentArtifactPreviewModal = function AgentArtifactPreviewModal({
                 <Button
                   stretch="auto"
                   variant="secondary"
-                  size="sm"
+                  size="lg"
                   onClick={() => void load(artifact)}
                   icon={<RefreshCw className="size-3.5" aria-hidden />}
                   label={t("agent_teams_artifact_retry")}

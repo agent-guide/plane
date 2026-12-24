@@ -107,6 +107,8 @@
   "agent_teams_inbox_filter_this_project": "Alleen dit project",
   "agent_teams_panel_timeline": "Uitvoeringstijdlijn",
   "agent_teams_panel_cancel": "Run annuleren",
+  "agent_teams_cancel_execution_confirm_title": "Deze uitvoering annuleren?",
+  "agent_teams_cancel_execution_confirm_description": "De huidige workflow stopt en kan niet worden hervat.",
   "agent_teams_panel_view_full_run": "Volledige run bekijken",
   "agent_teams_chat_title": "Chats",
   "agent_teams_chat_new_session": "Nieuw gesprek",

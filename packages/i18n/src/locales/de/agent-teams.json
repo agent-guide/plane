@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Nur dieses Projekt",
   "agent_teams_panel_timeline": "Ausführungszeitlinie",
   "agent_teams_panel_cancel": "Ausführung abbrechen",
+  "agent_teams_cancel_execution_confirm_title": "Diese Ausführung abbrechen?",
+  "agent_teams_cancel_execution_confirm_description": "Der aktuelle Workflow wird beendet und kann nicht fortgesetzt werden.",
   "agent_teams_panel_view_full_run": "Vollständige Ausführung",
   "agent_teams_chat_title": "Chats",
   "agent_teams_chat_new_session": "Neue Konversation",

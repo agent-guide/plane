@@ -107,6 +107,8 @@
   "agent_teams_inbox_filter_this_project": "მხოლოდ ეს პროექტი",
   "agent_teams_panel_timeline": "შესრულების დროის ღერძი",
   "agent_teams_panel_cancel": "შესრულების გაუქმება",
+  "agent_teams_cancel_execution_confirm_title": "გაუქმდეს ეს შესრულება?",
+  "agent_teams_cancel_execution_confirm_description": "მიმდინარე სამუშაო პროცესი შეჩერდება და მისი გაგრძელება შეუძლებელი იქნება.",
   "agent_teams_panel_view_full_run": "სრული შესრულების ნახვა",
   "agent_teams_chat_title": "საუბარი",
   "agent_teams_chat_new_session": "ახალი სესია",

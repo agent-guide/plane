@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Len tento projekt",
   "agent_teams_panel_timeline": "Časová osa behu",
   "agent_teams_panel_cancel": "Zrušiť beh",
+  "agent_teams_cancel_execution_confirm_title": "Zrušiť toto spustenie?",
+  "agent_teams_cancel_execution_confirm_description": "Aktuálny pracovný postup sa zastaví a nebude možné ho obnoviť.",
   "agent_teams_panel_view_full_run": "Zobraziť celý beh",
   "agent_teams_chat_title": "Chaty",
   "agent_teams_chat_new_session": "Nová konverzácia",

@@ -109,6 +109,8 @@
   "agent_teams_inbox_filter_this_project": "Только этот проект",
   "agent_teams_panel_timeline": "Хронология выполнения",
   "agent_teams_panel_cancel": "Отменить запуск",
+  "agent_teams_cancel_execution_confirm_title": "Отменить это выполнение?",
+  "agent_teams_cancel_execution_confirm_description": "Текущий рабочий процесс остановится, и его нельзя будет продолжить.",
   "agent_teams_panel_view_full_run": "Показать запуск целиком",
   "agent_teams_chat_title": "Чаты",
   "agent_teams_chat_new_session": "Новый диалог",

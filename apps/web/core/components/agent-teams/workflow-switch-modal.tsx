@@ -134,7 +134,7 @@ export function WorkflowSwitchModal({
             <PropelButton
               stretch="auto"
               variant="primary"
-              size="sm"
+              size="lg"
               onClick={() => {
                 handleClose();
                 window.location.assign(`/${workspaceSlug}/projects/${projectId}/workflows`);
@@ -175,7 +175,7 @@ export function WorkflowSwitchModal({
                         <button
                           key={version.id}
                           type="button"
-                          className="flex w-full items-center gap-2 px-3.5 py-2 pl-9 text-left hover:bg-layer-2-hover"
+                          className="flex w-full items-center gap-2 px-3.5 py-2 pl-9 text-left hover:bg-layer-transparent-hover"
                           onClick={() => setSelected(version.id)}
                         >
                           <span className="w-4 shrink-0">

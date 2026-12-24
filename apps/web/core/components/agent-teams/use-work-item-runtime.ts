@@ -236,10 +236,23 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
   const handleCancel = useCallback(async () => {
     setCancelling(true);
     try {
-      await orchestrationService.cancelWorkItemExecution(workspaceSlug, projectId, issueId);
-      await refresh();
-    } catch {
-      // Cancel failures keep the stream state; status re-poll reconciles.
+      try {
+        await orchestrationService.cancelWorkItemExecution(workspaceSlug, projectId, issueId);
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("error"),
+          message: code ? t(`agent_teams_error_${code}`) : String((error as Error)?.message ?? error),
+        });
+        throw error;
+      }
+      try {
+        await refresh();
+      } catch {
+        // 取消已经成功；刷新失败只提示数据未更新，不能引导用户再次取消。
+        setToast({ type: TOAST_TYPE.ALERT, title: t("agent_teams_runtime_stale") });
+      }
     } finally {
       setCancelling(false);
     }
