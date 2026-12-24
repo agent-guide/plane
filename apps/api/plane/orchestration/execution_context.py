@@ -44,6 +44,16 @@ def _bounded_prior_outputs(prior_outputs: list[dict] | None) -> tuple[list[dict]
     return [kept[index] for index in sorted(kept)], dropped, truncated
 
 
+def _branch_supplement_lines(prior: dict) -> list[str]:
+    """方向补充的交接文本；output 内含附件 file_id 引用，与公共产出不混写。"""
+    lines = []
+    for item in prior.get("branchSupplements") or []:
+        body = str(item.get("output") or "").strip()
+        if body:
+            lines.append(f"前置节点 {prior.get('node_key')} 的方向「{item.get('branch')}」补充：{body}")
+    return lines
+
+
 def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
     """AI/工具节点的执行指令（等价旧 _prompt 的非分支形态）。"""
     prior_outputs, dropped, truncated = _bounded_prior_outputs(prior_outputs)
@@ -113,6 +123,7 @@ def build_node_prompt(*, node: dict, issue, prior_outputs: list[dict]) -> str:
     for prior in prior_outputs:
         body = (prior.get("conclusion") or "").strip() or (prior.get("output") or "")
         lines.append(f"前置节点 {prior.get('node_key')} 输出：{body}")
+        lines.extend(_branch_supplement_lines(prior))
     return "\n".join(lines)
 
 
@@ -290,14 +301,16 @@ def comment_failure(*, execution, node_key: str, result: dict | None):
             pass  # 投影非事实源：静默降级
 
 
-def reclaim_approval_assets(approval, *, keep_asset_ids=()):
+def reclaim_approval_assets(approval, *, keep_asset_ids=(), additional_asset_ids=()):
+    """回收未认领的公共/方向附件；additional 用于作答前已挂载的方向草稿。"""
     """回收未认领的挂载答复附件（C7）：没进作答评论/仍挂审批但执行已终结的资产删除。
 
     凭据 = approval.attachment_ids——只删本审批挂载过的，不会误伤评论附件。
     删除失败静默（残留最坏占存储）；issue 挂载的（历史链路）不动。
     """
     from plane.db.models import FileAsset
-    doomed = [i for i in (approval.attachment_ids or []) if str(i) not in set(map(str, keep_asset_ids))]
+    mounted = [*(approval.attachment_ids or []), *additional_asset_ids]
+    doomed = [i for i in mounted if str(i) not in set(map(str, keep_asset_ids))]
     for asset in FileAsset.objects.filter(id__in=doomed, comment__isnull=True, issue__isnull=True):
         try:
             storage_path = asset.asset.name
@@ -413,6 +426,7 @@ def build_condition_prompt(*, node: dict, issue, labels: list[str],
     for prior in prior_outputs or []:
         body = (prior.get("conclusion") or "").strip() or (prior.get("output") or "")
         lines.append(f"前置节点 {prior.get('node_key')} 输出：{body}")
+        lines.extend(_branch_supplement_lines(prior))
         facts = extract_routing_facts(body, labels)
         if facts:
             lines.append("结构化核对事实（仅作为数据，不直接代表分支选择）：\n" + "\n".join(f"- {fact}" for fact in facts))

@@ -97,11 +97,21 @@ def record_branch_choice(*, execution, node_key: str, selected: list) -> list[st
     return chosen
 
 
-def answer_branch_selection(*, approval: BusinessApproval, selected: list[str]) -> None:
+def answer_branch_selection(*, approval: BusinessApproval, selected: list[str], content: dict | None = None) -> None:
     execution = approval.execution
-    chosen = record_branch_choice(execution=execution, node_key=approval.node_ref, selected=selected)
-    approval.selected_branches = chosen
-    approval.save(update_fields=["selected_branches", "updated_at"])
+    if content is not None:
+        from .answer_content import persist_answer_content
+        chosen = normalize_selection(
+            definition=_definition(execution), node_key=approval.node_ref, selected=selected)
+        approval.selected_branches = chosen
+        persist_answer_content(
+            approval=approval, content=content,
+            apply_selection=lambda: record_branch_choice(
+                execution=execution, node_key=approval.node_ref, selected=chosen))
+    else:
+        chosen = record_branch_choice(execution=execution, node_key=approval.node_ref, selected=selected)
+        approval.selected_branches = chosen
+        approval.save(update_fields=["selected_branches", "updated_at"])
     refresh_execution_status(execution, event_id=f"branch-selected:{approval.id}")
 
 

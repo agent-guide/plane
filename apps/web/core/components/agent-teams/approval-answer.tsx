@@ -17,13 +17,17 @@
  * - 作答进行中走按钮 spinner（非「…」占位）
  * - 文本域最小高度 3 行；仅员工求助的自由文本形态 Enter 提交 / Shift+Enter 换行
  */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@makeplane/propel/components/button";
+import { Dialog, DialogContent, DialogTitle } from "@makeplane/propel/components/dialog";
+import { Paperclip } from "lucide-react";
 import { TextArea } from "@/core/ui-compat";
-import type { ApprovalAnswer, ApprovalDecision } from "@/services/agent-teams/orchestration.service";
+import type { ApprovalAnswer, ApprovalDecision, BranchSupplement } from "@/services/agent-teams/orchestration.service";
+import { saveApprovalBranchSupplement } from "@/services/agent-teams/orchestration.service";
 import { NextStepPicker } from "@/components/agent-teams/next-step-picker";
+import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 
 export type ApprovalAnswerOption = { label: string; value: string; terminal?: boolean };
 
@@ -38,6 +42,8 @@ export interface ApprovalAnswerPayload {
   contentRequired?: boolean;
   /** 人工确认节点配置了分支走向：处理人批准前必须选一项。 */
   nextSteps?: { options: ApprovalAnswerOption[]; selectionMode: "single" | "multiple" } | null;
+  /** 已挂载的方向草稿，刷新后恢复说明与附件摘要。 */
+  initialSupplements?: BranchSupplement[];
   /** 只选下一步的确认单；humanDecided 的节点从不调模型，没有「让系统重新判断」。 */
   nextStepOnly?: { selectionMode: "single" | "multiple"; humanDecided: boolean };
 }
@@ -47,16 +53,10 @@ const DEFAULT_ACTIONS = [
   { label: "reject", value: "reject", terminal: true },
 ];
 
-export function ApprovalAnswerArea({
-  approval,
-  answering,
-  textAnswer,
-  attachmentSlot,
-  attachmentIds,
-  onTextChange,
-  onAnswer,
-}: {
+type ApprovalAnswerAreaProps = {
   approval: ApprovalAnswerPayload;
+  workspaceSlug: string;
+  approvalId: string;
   /** 进行中的作答键（防重复点击 + 按钮内 loading 态）。 */
   answering: string;
   textAnswer: string;
@@ -66,11 +66,45 @@ export function ApprovalAnswerArea({
   attachmentIds?: string[];
   onTextChange: (value: string) => void;
   onAnswer: (answer: ApprovalAnswer) => void;
-}) {
+};
+
+export function ApprovalAnswerArea(props: ApprovalAnswerAreaProps) {
+  // 审批中心会复用同一组件位置切换确认单；按确认单重建内部草稿，杜绝跨单串值。
+  return <ApprovalAnswerAreaContent key={props.approvalId} {...props} />;
+}
+
+function ApprovalAnswerAreaContent({
+  approval,
+  workspaceSlug,
+  approvalId,
+  answering,
+  textAnswer,
+  attachmentSlot,
+  attachmentIds,
+  onTextChange,
+  onAnswer,
+}: ApprovalAnswerAreaProps) {
   const { t } = useTranslation();
   const [selectedSteps, setSelectedSteps] = useState<string[]>([]);
   const [stepMissing, setStepMissing] = useState(false);
-  const firstStepInput = useRef<HTMLInputElement | null>(null);
+  const [supplementBranch, setSupplementBranch] = useState<string | null>(null);
+  const [supplementSaving, setSupplementSaving] = useState(false);
+  const [supplementSaveFailed, setSupplementSaveFailed] = useState(false);
+  const [supplementDrafts, setSupplementDrafts] = useState<
+    Record<string, { reason: string; attachments: AnswerAttachment[] }>
+  >(() =>
+    Object.fromEntries(
+      (approval.initialSupplements ?? []).map((item) => [
+        item.branch,
+        {
+          reason: item.reason,
+          attachments: (item.attachments ?? []).map((attachment) =>
+            Object.assign({}, attachment, { status: "done" as const })
+          ),
+        },
+      ])
+    )
+  );
   const busy = answering !== "";
   const attachmentCount = attachmentIds?.length ?? 0;
 
@@ -87,46 +121,7 @@ export function ApprovalAnswerArea({
     setStepMissing(false);
   };
 
-  // ── 只选下一步 ───────────────────────────────────────────────────────────
-  if (approval.nextStepOnly) {
-    return (
-      <fieldset className="grid gap-2" disabled={busy}>
-        <legend className="sr-only">{requiredMessage}</legend>
-        <NextStepPicker
-          options={approval.options}
-          selectionMode={approval.nextStepOnly.selectionMode}
-          value={selectedSteps}
-          onChange={chooseSteps}
-          invalid={stepMissing}
-          requiredMessage={requiredMessage}
-          firstInputRef={firstStepInput}
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            stretch="auto"
-            variant="primary"
-            size="sm"
-            loading={busy}
-            disabled={busy}
-            label={t("agent_teams_branch_selection_confirm")}
-            onClick={() => onAnswer({ decision: "approved", selectedBranches: selectedSteps })}
-          />
-          {approval.nextStepOnly.humanDecided ? null : (
-            <Button
-              stretch="auto"
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              label={t("agent_teams_branch_selection_retry")}
-              onClick={() => onAnswer({ decision: "rejected", retryRouting: true })}
-            />
-          )}
-        </div>
-      </fieldset>
-    );
-  }
-
-  // ── 批准 / 驳回 / 自定义表态 ─────────────────────────────────────────────
+  // ── 批准 / 驳回 / 自定义表态 / 兜底选路共用同一确认单 ─────────────────────
   const options = approval.options ?? [];
   const actions = options.length > 0 ? options : DEFAULT_ACTIONS;
   // 人工确认节点的默认动作：后端只存 ASCII 语义值（Approve/Reject——库字符集
@@ -139,12 +134,14 @@ export function ApprovalAnswerArea({
         ? t("agent_teams_panel_approve")
         : t("agent_teams_inbox_confirm_reject")
       : option.label;
-  const nextSteps = approval.nextSteps ?? null;
+  const nextSteps = approval.nextStepOnly
+    ? { options: approval.options, selectionMode: approval.nextStepOnly.selectionMode }
+    : (approval.nextSteps ?? null);
   const submit = (decision: ApprovalDecision, option?: ApprovalAnswerOption) => {
     if (decision === "approved" && nextSteps && selectedSteps.length === 0) {
       // 驳回与终止选项不需要先选下一步，只有批准才拦。
       setStepMissing(true);
-      firstStepInput.current?.focus();
+      // 方向选择组件在 invalid 后自行把焦点交回第一个选项。
       return;
     }
     onAnswer({
@@ -153,14 +150,61 @@ export function ApprovalAnswerArea({
       attachmentIds: supplied,
       optionValue: option?.value,
       selectedBranches: nextSteps ? selectedSteps : undefined,
+      branchSupplements:
+        decision === "approved" && nextSteps
+          ? selectedSteps
+              .map((branch) => {
+                const draft = supplementDrafts[branch];
+                return {
+                  branch,
+                  reason: draft?.reason.trim() ?? "",
+                  attachmentIds: (draft?.attachments ?? [])
+                    .filter((attachment) => attachment.status === "done")
+                    .map((attachment) => attachment.id),
+                };
+              })
+              .filter((item) => item.reason || item.attachmentIds.length > 0)
+          : undefined,
     });
   };
   // 旧快照的内容必填约束仍生效；新人工节点通过时说明与附件均选填。
   const needsContent = approval.humanNode === true && approval.contentRequired === true;
   const contentReady = hasReason || attachmentCount > 0;
+  const supplementUploadPending = selectedSteps.some((branch) =>
+    (supplementDrafts[branch]?.attachments ?? []).some((attachment) => attachment.status !== "done")
+  );
   const freeTextAsk = approval.freeText && options.length === 0 && !approval.humanNode;
 
-  const actionButtons = (
+  const actionButtons = approval.nextStepOnly ? (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        stretch="auto"
+        variant="primary"
+        size="sm"
+        loading={busy}
+        disabled={busy || supplementUploadPending}
+        label={t("agent_teams_branch_selection_confirm")}
+        onClick={() => submit("approved")}
+      />
+      {approval.nextStepOnly.humanDecided ? null : (
+        <Button
+          stretch="auto"
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          label={t("agent_teams_branch_selection_retry")}
+          onClick={() =>
+            onAnswer({
+              decision: "rejected",
+              reason: textAnswer.trim(),
+              attachmentIds: supplied,
+              retryRouting: true,
+            })
+          }
+        />
+      )}
+    </div>
+  ) : (
     <div className="flex flex-wrap gap-2">
       {actions.map((option) => {
         const terminal = option.terminal === true;
@@ -174,7 +218,8 @@ export function ApprovalAnswerArea({
             disabled={
               busy ||
               (terminal && !(approval.humanNode ? contentReady : hasReason)) ||
-              (needsContent && !terminal && !contentReady)
+              (needsContent && !terminal && !contentReady) ||
+              (!terminal && supplementUploadPending)
             }
             title={
               approval.humanNode && terminal && !approval.customOptions
@@ -236,40 +281,164 @@ export function ApprovalAnswerArea({
       : t("agent_teams_inbox_answer_placeholder");
   // 新人工节点始终提供说明与附件；旧快照中的自定义选项仍按原定义显示。
   const showNote = approval.humanNode || approval.freeText || options.length > 0;
+  const activeDraft = supplementBranch ? supplementDrafts[supplementBranch] : undefined;
+  const updateActiveDraft = (patch: Partial<{ reason: string; attachments: AnswerAttachment[] }>) => {
+    if (!supplementBranch) return;
+    setSupplementDrafts((current) => ({
+      ...current,
+      [supplementBranch]: {
+        reason: current[supplementBranch]?.reason ?? "",
+        attachments: current[supplementBranch]?.attachments ?? [],
+        ...patch,
+      },
+    }));
+  };
+  const closeSupplement = async () => {
+    if (!supplementBranch || supplementSaving) return;
+    setSupplementSaving(true);
+    setSupplementSaveFailed(false);
+    try {
+      await saveApprovalBranchSupplement(workspaceSlug, approvalId, supplementBranch, activeDraft?.reason ?? "");
+      setSupplementBranch(null);
+    } catch {
+      setSupplementSaveFailed(true);
+    } finally {
+      setSupplementSaving(false);
+    }
+  };
   return (
-    <div className="flex flex-col gap-2">
-      {nextSteps ? (
-        <div className="grid gap-1.5">
-          <span className="text-12 font-medium text-secondary">{t("agent_teams_next_step_label")}</span>
-          <NextStepPicker
-            options={nextSteps.options}
-            value={selectedSteps}
-            selectionMode={nextSteps.selectionMode}
-            onChange={chooseSteps}
-            invalid={stepMissing}
-            requiredMessage={requiredMessage}
-            firstInputRef={firstStepInput}
-          />
-        </div>
-      ) : null}
-      {showNote ? (
-        <>
-          <TextArea
-            value={textAnswer}
-            onChange={(e) => onTextChange(e.target.value)}
-            placeholder={placeholder}
-            rows={3}
-            className="min-h-[72px] w-full text-[13px]"
-          />
-          {attachmentSlot}
-          {needsContent && !contentReady ? (
-            <p className="text-12 text-tertiary">{t("agent_teams_error_approval_content_required")}</p>
-          ) : approval.freeText ? (
-            <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
-          ) : null}
-        </>
-      ) : null}
-      {actionButtons}
-    </div>
+    <>
+      <div className="flex flex-col gap-2">
+        {nextSteps ? (
+          <div className="grid gap-1.5">
+            <span className="text-12 font-medium text-secondary">{t("agent_teams_next_step_label")}</span>
+            <NextStepPicker
+              options={nextSteps.options}
+              value={selectedSteps}
+              selectionMode={nextSteps.selectionMode}
+              onChange={chooseSteps}
+              invalid={stepMissing}
+              requiredMessage={requiredMessage}
+              renderAction={(option, checked) => {
+                if (!checked) return null;
+                const draft = supplementDrafts[option.value];
+                const hasContent = Boolean(draft?.reason.trim() || draft?.attachments.length);
+                return (
+                  <button
+                    type="button"
+                    className="flex shrink-0 items-center px-3 text-12 leading-5 text-secondary underline-offset-2 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => {
+                      setSupplementSaveFailed(false);
+                      setSupplementBranch(option.value);
+                    }}
+                    disabled={busy}
+                  >
+                    {t(hasContent ? "agent_teams_branch_supplement_edit" : "agent_teams_branch_supplement_add")}
+                  </button>
+                );
+              }}
+              renderContent={(option, checked) => {
+                if (!checked) return null;
+                const draft = supplementDrafts[option.value];
+                const hasContent = Boolean(draft?.reason.trim() || draft?.attachments.length);
+                if (!hasContent) return null;
+                return (
+                  <div className="grid gap-1.5 px-3 pb-2.5">
+                    {draft?.reason.trim() ? (
+                      <p className="line-clamp-2 text-12 whitespace-pre-wrap text-secondary">{draft.reason.trim()}</p>
+                    ) : null}
+                    {draft?.attachments.length ? (
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        {draft.attachments.map((attachment) => (
+                          <span
+                            key={attachment.id}
+                            className="inline-flex min-w-0 items-center gap-1 text-12 text-secondary"
+                          >
+                            <Paperclip className="size-3.5 shrink-0" aria-hidden />
+                            <span className="max-w-48 truncate">{attachment.name}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              }}
+            />
+            {supplementUploadPending ? (
+              <p className="text-12 text-danger-primary" role="alert">
+                {t("agent_teams_branch_supplement_upload_pending")}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {showNote ? (
+          <>
+            <TextArea
+              value={textAnswer}
+              onChange={(e) => onTextChange(e.target.value)}
+              placeholder={placeholder}
+              rows={3}
+              className="min-h-[72px] w-full text-[13px]"
+            />
+            {attachmentSlot}
+            {needsContent && !contentReady ? (
+              <p className="text-12 text-tertiary">{t("agent_teams_error_approval_content_required")}</p>
+            ) : approval.freeText ? (
+              <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
+            ) : null}
+          </>
+        ) : null}
+        {actionButtons}
+      </div>
+      <Dialog
+        open={supplementBranch !== null}
+        onOpenChange={(open) => {
+          if (!open) void closeSupplement();
+        }}
+      >
+        {supplementBranch ? (
+          <DialogContent size="sm" aria-label={supplementBranch}>
+            <div className="flex flex-col gap-4 p-5">
+              <DialogTitle>{supplementBranch}</DialogTitle>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-caption-sm-medium text-secondary">{t("agent_teams_branch_supplement_note")}</span>
+                <TextArea
+                  mode="primary"
+                  textAreaSize="sm"
+                  className="min-h-24 w-full resize-y text-13"
+                  value={activeDraft?.reason ?? ""}
+                  onChange={(event) => updateActiveDraft({ reason: event.target.value })}
+                  disabled={supplementSaving}
+                />
+              </label>
+              <ApprovalAttachmentUpload
+                workspaceSlug={workspaceSlug}
+                approvalId={approvalId}
+                branch={supplementBranch}
+                attachments={activeDraft?.attachments ?? []}
+                onAttachmentsChange={(attachments) => updateActiveDraft({ attachments })}
+                disabled={busy || supplementSaving}
+              />
+              {supplementSaveFailed ? (
+                <p className="text-12 text-danger-primary" role="alert">
+                  {t("agent_teams_branch_supplement_save_failed")}
+                </p>
+              ) : null}
+              <div className="flex justify-end border-t border-subtle pt-4">
+                <Button
+                  stretch="auto"
+                  variant="primary"
+                  size="lg"
+                  onClick={() => void closeSupplement()}
+                  loading={supplementSaving}
+                  disabled={busy || supplementSaving}
+                  label={t("agent_teams_branch_supplement_done")}
+                />
+              </div>
+            </div>
+          </DialogContent>
+        ) : null}
+      </Dialog>
+    </>
   );
 }

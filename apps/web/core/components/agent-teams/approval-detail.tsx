@@ -170,6 +170,7 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
                     selectionMode: selected.selectionMode ?? "single",
                     humanDecided: selected.humanDecided === true,
                   },
+                  initialSupplements: selected.branchSupplements ?? [],
                 }
               : {
                   freeText: selected.freeText,
@@ -178,9 +179,12 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
                   customOptions: selected.customOptions,
                   contentRequired: selected.contentRequired,
                   nextSteps: selected.nextSteps ?? null,
+                  initialSupplements: selected.branchSupplements ?? [],
                 }
           }
           answering={answering}
+          workspaceSlug={workspaceSlug}
+          approvalId={selected.id}
           textAnswer={textAnswer}
           onTextChange={setTextAnswer}
           attachmentIds={attachments.filter((a) => a.status === "done").map((a) => a.id)}

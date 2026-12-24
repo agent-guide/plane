@@ -74,8 +74,16 @@ while :; do
   [ $SECONDS -ge 90 ] && fail "90s 内未出现人工选路单"
   sleep 2
 done
-call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","selectedBranches":["普通处理","加急处理"]}' >/dev/null
+if [ "${PAUSE_BEFORE_ANSWER:-0}" = 1 ]; then
+  printf '%s %s\n' "$PID" "$ISSUE" > /tmp/routing-fallback-target.txt
+  ok "已在兜底选路单暂停，供浏览器验收"
+  exit 0
+fi
+call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","reason":"选路公共说明","selectedBranches":["普通处理","加急处理"],"branchSupplements":[{"branch":"普通处理","reason":"普通方向补充","attachmentIds":[]},{"branch":"加急处理","reason":"加急方向补充","attachmentIds":[]}]}' >/dev/null
 ok "人工同时选择两条合法分支，未重做上游"
+ROUTE_OUTPUT=$(cd "$API_DIR" && set -a && source .env && set +a && .venv/bin/python manage.py shell -c "from plane.orchestration.models import NodeRuntimeRecord; r=NodeRuntimeRecord.objects.get(execution__issue_id='$ISSUE',node_key='dispatch_start_1'); print(r.result.get('output')); print([x.get('output') for x in r.result.get('branchSupplements',[])])" 2>/dev/null | tail -2 | tr '\n' ' ')
+[[ "$ROUTE_OUTPUT" == *"选路公共说明"* && "$ROUTE_OUTPUT" == *"普通方向补充"* && "$ROUTE_OUTPUT" == *"加急方向补充"* ]] \
+  && ok "兜底选路同样保存公共说明和两个方向的补充" || fail "兜底选路未保存公共/方向补充：${ROUTE_OUTPUT}"
 SECONDS=0
 while :; do
   RUNNING=$(curl -s -b "$JAR" "$RUNTIME" | jq "len([s for s in d.get('activeSteps',[]) if s['status']=='running' and s.get('startedAt')])")

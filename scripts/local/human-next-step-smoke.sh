@@ -48,7 +48,7 @@ reject_detail() { echo "HTTP ${CODE}：$(head -c 200 /tmp/human-next-step-reject
 orm() {
   (cd "$API_DIR" && set -a && . ./.env && set +a && .venv/bin/python manage.py shell -c \
     "import json
-from plane.orchestration.models import NodeRuntimeRecord, WorkflowVersion
+from plane.orchestration.models import NodeRuntimeRecord, WorkflowVersion, ExecutionIssueLink
 print('SMOKE_JSON' + json.dumps($1, ensure_ascii=False, default=str))" 2>/dev/null) | sed -n 's/^SMOKE_JSON//p'
 }
 expect_reject() { # expect_reject <错误码> <说明>
@@ -93,8 +93,8 @@ step "③ 发布并启动：start →〔进入录入 | 补齐资料〕（${MODE}
 DISPATCH="{\"mode\":\"$MODE\"}"
 GRAPH="{\"version\":1,\"nodes\":[
 {\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"主管确认\",\"message\":\"请确认并选择下一步\",\"approverUserIds\":[\"$UID_ME\"]}},
-{\"id\":\"enter\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"进入录入\",\"message\":\"录入\",\"approverUserIds\":[\"$UID_ME\"]}},
-{\"id\":\"fix\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"补齐资料\",\"message\":\"补齐\",\"approverUserIds\":[\"$UID_ME\"]}}],
+{\"id\":\"enter\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"进入录入\",\"message\":\"录入\",\"approverUserIds\":[\"$UID_ME\"],\"childIssue\":true}},
+{\"id\":\"fix\",\"type\":\"human_confirm\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"补齐资料\",\"message\":\"补齐\",\"approverUserIds\":[\"$UID_ME\"],\"childIssue\":true}}],
 \"edges\":[
 {\"id\":\"e1\",\"source\":\"start\",\"target\":\"enter\",\"label\":\"进入录入\",\"dispatch\":$DISPATCH},
 {\"id\":\"e2\",\"source\":\"start\",\"target\":\"fix\",\"label\":\"补齐资料\",\"dispatch\":$DISPATCH}]}"
@@ -141,10 +141,12 @@ STATE=$(orm "[r.status for r in NodeRuntimeRecord.objects.filter(execution_id='$
 step "⑤ 选择方向并批准（${MODE}）"
 if [ "$MODE" = single ]; then
   SELECTED='["进入录入"]'
+  SUPPLEMENTS='[{"branch":"进入录入","reason":"录入方向专属说明","attachmentIds":[]}]'
 else
   SELECTED='["进入录入", "补齐资料"]'
+  SUPPLEMENTS='[{"branch":"进入录入","reason":"录入方向专属说明","attachmentIds":[]},{"branch":"补齐资料","reason":"补料方向专属说明","attachmentIds":[]}]'
 fi
-call POST "$BASE/agent-teams/approvals/$AID/" --json "{\"decision\":\"approved\",\"reason\":\"资料齐全\",\"selectedBranches\":$SELECTED}" >/dev/null
+call POST "$BASE/agent-teams/approvals/$AID/" --json "{\"decision\":\"approved\",\"reason\":\"资料齐全\",\"selectedBranches\":$SELECTED,\"branchSupplements\":$SUPPLEMENTS}" >/dev/null
 # 分支上的步骤记录由 Airflow 传感器首次探测时才建：等传感器把两条分支都探到。
 SECONDS=0; ENTER=""; FIX=""
 while :; do
@@ -162,6 +164,8 @@ done
 echo "${ROWS}" | sed 's/^/     /'
 printf '%s' "${ROWS}" | grep -qF "[\"dispatch_start_1\", \"success\", $SELECTED]" \
   && ok "分派节点成功并记下处理人所选，全程不调模型" || fail "分派节点未成功或未记下所选下一步"
+BRANCH_OUTPUTS=$(orm "next((r.result or {}).get('branchSupplements') for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID', node_key='start_0'))")
+[[ "$BRANCH_OUTPUTS" == *"方向专属说明"* ]] && ok "所选方向的专属说明已写入节点产出" || fail "方向补充未写入节点产出：${BRANCH_OUTPUTS}"
 if [ "$MODE" = single ]; then
   printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
   [ -n "$ENTER" ] && ok "所选分支的步骤开始等待确认" || fail "90s 内未出现「进入录入」的待确认单"
@@ -170,6 +174,9 @@ else
   [ -n "$ENTER" ] && [ -n "$FIX" ] && ok "所选两步同时开始等待确认" || fail "多选后两步未同时出现待确认单"
   ! printf '%s' "${ROWS}" | grep -q '", "skipped",' && ok "多选没有误跳过所选分支" || fail "多选后仍有所选分支被跳过"
 fi
+CHILDREN=$(orm "sorted(link.issue.name for link in ExecutionIssueLink.objects.filter(execution_id='$EXID'))")
+if [ "$MODE" = single ]; then EXPECTED_CHILDREN='[]'; else EXPECTED_CHILDREN='["补齐资料", "进入录入"]'; fi
+[ "$CHILDREN" = "$EXPECTED_CHILDREN" ] && ok "子工作项数量符合单选互斥/多选并行规则" || fail "子工作项不符合走向规则：${CHILDREN}"
 for NEXT_AID in $ENTER $FIX; do
   # 后续节点没有选路工作：说明/附件通过时选填，但驳回不能空提交。
   CODE=$(post_code "$BASE/agent-teams/approvals/$NEXT_AID/" '{"decision":"rejected"}')

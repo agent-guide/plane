@@ -654,6 +654,8 @@ export interface OrchestrationTimelineEvent {
   answeredByName?: string | null;
   /** 审批事件：这个人在确认单上选的下一步（分支名称）。 */
   chosenBranches?: string[] | null;
+  /** 按方向分组的补充说明与附件；不与公共说明拼成普通文本。 */
+  branchSupplements?: BranchSupplement[];
   /** 审批事件：这个人在画布自定义表态选项里点到的哪一项。 */
   chosenOption?: { value: string; label: string } | null;
   /** 节点类型（definition 快照：ai / human_approval / condition…）。
@@ -864,6 +866,14 @@ export interface OrchestrationApprovalOption {
 
 export type ApprovalDecision = "approved" | "rejected";
 
+export type BranchSupplement = {
+  branch: string;
+  reason: string;
+  attachmentIds: string[];
+  /** 已挂载附件的展示信息，供确认单刷新后恢复摘要。 */
+  attachments?: { id: string; name: string }[];
+};
+
 /** 一次作答：决定固定，其余按确认单的形态带上的内容。 */
 export interface ApprovalAnswer {
   decision: ApprovalDecision;
@@ -874,6 +884,8 @@ export interface ApprovalAnswer {
   redoAction?: "redo_content" | "redispatch";
   /** 所选下一步（由审批人选下一步、系统判断失败后兜底）。 */
   selectedBranches?: string[];
+  /** 当前仍选中的方向所对应的选填说明与附件。 */
+  branchSupplements?: BranchSupplement[];
   /** 兜底选路单上要求系统重新判断。 */
   retryRouting?: boolean;
   /** 画布自定义表态选项里点到的那一项。 */
@@ -890,6 +902,7 @@ export interface OrchestrationApproval {
   humanDecided?: boolean;
   /** 人工确认节点配置了分支走向：处理人通过前必须选一项。 */
   nextSteps?: { options: OrchestrationApprovalOption[]; selectionMode: "single" | "multiple" } | null;
+  branchSupplements?: BranchSupplement[];
   question: string;
   options: OrchestrationApprovalOption[];
   freeText: boolean;
@@ -941,36 +954,53 @@ export type TAnswerAttachmentResult = {
   status: "ok" | "not_uploaded" | "read_failed" | "parse_failed" | "scan_or_empty";
 };
 
-/** 审批附件挂载（C7）：作答前随传随挂——刷新不丢；失败静默（仅影响刷新恢复）。 */
+/** 审批附件挂载：上传完成不等于可作答，挂载成功才允许附件进入 done。 */
 export async function registerApprovalAttachment(
   workspace: string,
   approvalId: string,
-  assetId: string
+  assetId: string,
+  branch?: string
 ): Promise<void> {
-  try {
-    await request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/attachments/`, {
-      method: "POST",
-      body: JSON.stringify({ asset_id: assetId }),
-      headers: csrfHeaders(),
-    });
-  } catch {
-    // 挂载失败不阻断上传/作答——本次会话内列表仍有效，仅刷新后不恢复
-  }
+  await request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/attachments/`, {
+    method: "POST",
+    body: JSON.stringify({ asset_id: assetId, branch }),
+    headers: csrfHeaders(),
+  });
 }
 
 export async function unregisterApprovalAttachment(
   workspace: string,
   approvalId: string,
-  assetId: string
-): Promise<void> {
+  assetId: string,
+  branch?: string
+): Promise<boolean> {
   try {
-    await request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/attachments/?asset_id=${assetId}`, {
-      method: "DELETE",
-      headers: csrfHeaders(),
-    });
+    const branchQuery = branch ? `&branch=${encodeURIComponent(branch)}` : "";
+    const result = await request<{ deleteAllowed?: boolean }>(
+      `${WS(workspace)}/agent-teams/approvals/${approvalId}/attachments/?asset_id=${assetId}${branchQuery}`,
+      {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      }
+    );
+    return result.deleteAllowed === true;
   } catch {
-    // 同上：静默降级（残留挂载由作答/终态回收兜底）
+    // 登记结果未知时保留底层文件，宁可稍后回收，也不能误删仍在引用的附件。
+    return false;
   }
+}
+
+export async function saveApprovalBranchSupplement(
+  workspace: string,
+  approvalId: string,
+  branch: string,
+  reason: string
+): Promise<void> {
+  await request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/attachments/`, {
+    method: "PATCH",
+    body: JSON.stringify({ branch, reason }),
+    headers: csrfHeaders(),
+  });
 }
 
 export type RedoPreview = {
@@ -1022,8 +1052,17 @@ export async function answerApproval(
   approvalId: string,
   answer: ApprovalAnswer
 ): Promise<{ id: string; result: string; attachmentResults?: TAnswerAttachmentResult[]; rerunCount?: number }> {
-  const { decision, reason, attachmentIds, targetNodeRef, redoAction, selectedBranches, retryRouting, optionValue } =
-    answer;
+  const {
+    decision,
+    reason,
+    attachmentIds,
+    targetNodeRef,
+    redoAction,
+    selectedBranches,
+    branchSupplements,
+    retryRouting,
+    optionValue,
+  } = answer;
   return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
     method: "POST",
     body: JSON.stringify({
@@ -1033,6 +1072,7 @@ export async function answerApproval(
       targetNodeRef,
       redoAction,
       selectedBranches,
+      branchSupplements,
       retryRouting,
       optionValue,
     }),

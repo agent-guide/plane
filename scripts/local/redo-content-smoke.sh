@@ -90,6 +90,12 @@ while :; do
     waiting_human)
       ok "到达 waiting_human"
       AID=$(curl -s -b "$JAR" "$PBASE/work-items/$ISSUE/runtime/" | jq "(d.get('pendingApprovals') or [{}])[0].get('id','')")
+      KIND=$(curl -s -b "$JAR" "$PBASE/work-items/$ISSUE/runtime/" | jq "(d.get('pendingApprovals') or [{}])[0].get('kind','human')")
+      if [ "$KIND" = branch_selection ]; then
+        # 系统判断失败后的选路单不是业务确认单：先合法选路，再做驳回重做。
+        call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","selectedBranches":["冒烟通过"]}' >/dev/null && ok "系统判断失败后的选路已完成"
+        continue
+      fi
       if [ "$REJECTED" = 0 ]; then
         call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"rejected","reason":"请重新生成","redoAction":"redo_content"}' >/dev/null && ok "已驳回，等待子图重跑"
         REJECTED=1

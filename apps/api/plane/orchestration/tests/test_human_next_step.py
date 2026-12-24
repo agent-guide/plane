@@ -387,6 +387,213 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         self.assertEqual(event["output"], "go on")
 
 
+class BranchSupplementTests(HumanNextStepTestBase):
+    def test_single_branch_supplement_is_saved_and_shown_on_the_timeline(self):
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        response = self._answer(approval, {
+            "decision": "approved", "reason": "common note", "selectedBranches": ["Enter"],
+            "branchSupplements": [{"branch": "Enter", "reason": "branch-only material", "attachmentIds": []}],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        approval.refresh_from_db()
+        self.assertEqual(approval.branch_supplements, [
+            {"branch": "Enter", "reason": "branch-only material", "attachmentIds": []}])
+        result = self._record(execution, CONFIRM).result
+        self.assertEqual(result["output"], "common note")
+        self.assertEqual(result["branchSupplements"][0]["output"], "branch-only material")
+        client = Client()
+        client.force_login(self.owner)
+        runtime = client.get(
+            f"/api/workspaces/{self.ws.slug}/projects/{execution.issue.project_id}"
+            f"/work-items/{execution.issue_id}/runtime/").json()
+        event = next(e for segment in runtime["executions"] for e in segment["timeline"]
+                     if e["kind"] == "approval" and e["status"] == "approved")
+        self.assertEqual(event["output"], "common note")
+        self.assertEqual(event["branchSupplements"][0]["branch"], "Enter")
+        self.assertEqual(event["branchSupplements"][0]["output"], "branch-only material")
+
+    def test_multiple_branch_supplements_keep_their_own_content(self):
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)], mode="multiple")
+        response = self._answer(approval, {
+            "decision": "approved", "selectedBranches": ["Enter", "Fix"],
+            "branchSupplements": [
+                {"branch": "Fix", "reason": "fix file", "attachmentIds": []},
+                {"branch": "Enter", "reason": "enter file", "attachmentIds": []},
+            ],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        approval.refresh_from_db()
+        # 存储顺序跟所选方向一致，而非请求里的乱序。
+        self.assertEqual([x["branch"] for x in approval.branch_supplements], ["Enter", "Fix"])
+        outputs = self._record(execution, CONFIRM).result["branchSupplements"]
+        self.assertEqual([x["output"] for x in outputs], ["enter file", "fix file"])
+
+    def test_unselected_or_duplicate_branch_supplement_is_rejected_without_state_change(self):
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        for supplements in (
+            [{"branch": "Fix", "reason": "not selected", "attachmentIds": []}],
+            [{"branch": "Enter", "reason": "a", "attachmentIds": []},
+             {"branch": "Enter", "reason": "b", "attachmentIds": []}],
+        ):
+            response = self._answer(approval, {
+                "decision": "approved", "selectedBranches": ["Enter"], "branchSupplements": supplements})
+            self.assertEqual(response.status_code, 400, response.content)
+            self.assertEqual(response.json()["code"], "next_step_required")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+        self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.WAITING_HUMAN)
+
+    def test_invalid_branch_attachment_is_visible_and_does_not_approve(self):
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        approval.branch_supplements = [{"branch": "Enter", "reason": "keep this draft", "attachmentIds": []}]
+        approval.save(update_fields=["branch_supplements"])
+        response = self._answer(approval, {
+            "decision": "approved", "selectedBranches": ["Enter"],
+            "branchSupplements": [{"branch": "Enter", "reason": "", "attachmentIds": [
+                "00000000-0000-0000-0000-000000000001"]}],
+        })
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "approval_content_required")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+        self.assertEqual(approval.branch_supplements[0]["reason"], "keep this draft")
+        self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.WAITING_HUMAN)
+
+    def test_unuploaded_asset_cannot_support_approval_or_rejection(self):
+        from plane.db.models import FileAsset
+        _execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        asset = FileAsset.objects.create(
+            workspace=self.ws, user=self.owner, asset=f"pending/{approval.id}.txt",
+            attributes={"name": "pending.txt"}, size=7, is_uploaded=False)
+        response = self._answer(approval, {
+            "decision": "approved", "selectedBranches": ["Enter"],
+            "branchSupplements": [{"branch": "Enter", "reason": "", "attachmentIds": [str(asset.id)]}],
+        })
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "approval_content_required")
+        response = self._answer(approval, {"decision": "rejected", "attachment_ids": [str(asset.id)]})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "approval_content_required")
+        approval.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+
+    def test_branch_assets_are_not_public_and_deselected_assets_are_reclaimed(self):
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from plane.db.models import FileAsset
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        assets = []
+        for name in ("enter.txt", "fix.txt"):
+            path = default_storage.save(f"branch-supplement/{name}-{execution.id}", ContentFile(name.encode()))
+            assets.append(FileAsset.objects.create(
+                workspace=self.ws, user=self.owner, asset=path, attributes={"name": name},
+                size=len(name), is_uploaded=True))
+        client = Client()
+        client.force_login(self.owner)
+        for branch, asset in (("Enter", assets[0]), ("Fix", assets[1])):
+            response = client.post(
+                f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{approval.id}/attachments/",
+                {"asset_id": str(asset.id), "branch": branch}, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+        approval.refresh_from_db()
+        self.assertEqual(approval.attachment_ids, [])
+        self.assertEqual(len(approval.branch_supplements), 2)
+        listed = client.get(f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/").json()
+        restored = next(item for item in listed if item["id"] == approval.id)
+        self.assertEqual(
+            {entry["branch"]: entry["attachments"][0]["name"] for entry in restored["branchSupplements"]},
+            {"Enter": "enter.txt", "Fix": "fix.txt"})
+        saved = client.patch(
+            f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{approval.id}/attachments/",
+            {"branch": "Enter", "reason": "persisted note"}, content_type="application/json")
+        self.assertEqual(saved.status_code, 200, saved.content)
+        approval.refresh_from_db()
+        enter_draft = next(item for item in approval.branch_supplements if item["branch"] == "Enter")
+        self.assertEqual(enter_draft["reason"], "persisted note")
+        self.assertEqual(enter_draft["attachmentIds"], [str(assets[0].id)])
+
+        response = self._answer(approval, {
+            "decision": "approved", "reason": "public note", "selectedBranches": ["Enter"],
+            "branchSupplements": [{"branch": "Enter", "reason": "enter only", "attachmentIds": [str(assets[0].id)]}],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        result = self._record(execution, CONFIRM).result
+        self.assertEqual(result["output"], "public note")
+        self.assertIn(str(assets[0].id), result["branchSupplements"][0]["output"])
+        self.assertNotIn(str(assets[1].id), result["output"])
+        self.assertTrue(FileAsset.objects.filter(id=assets[0].id).exists())
+        self.assertFalse(FileAsset.objects.filter(id=assets[1].id).exists())
+        runtime = client.get(
+            f"/api/workspaces/{self.ws.slug}/projects/{execution.issue.project_id}"
+            f"/work-items/{execution.issue_id}/runtime/").json()
+        event = next(e for segment in runtime["executions"] for e in segment["timeline"]
+                     if e["kind"] == "approval" and e["status"] == "approved")
+        self.assertEqual(event["branchSupplements"][0]["attachments"], [
+            {"id": str(assets[0].id), "name": "enter.txt"}])
+
+    def test_shared_asset_can_be_deleted_only_after_its_last_reference_is_removed(self):
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from plane.db.models import FileAsset
+        _execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        path = default_storage.save(f"branch-supplement/shared-{approval.id}.txt", ContentFile(b"shared"))
+        asset = FileAsset.objects.create(
+            workspace=self.ws, user=self.owner, asset=path, attributes={"name": "shared.txt"},
+            size=6, is_uploaded=True)
+        client = Client()
+        client.force_login(self.owner)
+        url = f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{approval.id}/attachments/"
+        self.assertEqual(client.post(url, {"asset_id": str(asset.id)}, content_type="application/json").status_code, 200)
+        self.assertEqual(client.post(
+            url, {"asset_id": str(asset.id), "branch": "Enter"}, content_type="application/json").status_code, 200)
+        first = client.delete(f"{url}?asset_id={asset.id}&branch=Enter")
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertFalse(first.json()["deleteAllowed"])
+        self.assertTrue(FileAsset.objects.filter(id=asset.id).exists())
+        second = client.delete(f"{url}?asset_id={asset.id}")
+        self.assertEqual(second.status_code, 200, second.content)
+        self.assertTrue(second.json()["deleteAllowed"])
+
+    def test_reject_does_not_store_branch_supplements(self):
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
+        # 上传期间产生的方向草稿也必须在驳回成功后作废。
+        approval.branch_supplements = [{"branch": "Enter", "reason": "draft", "attachmentIds": []}]
+        approval.save(update_fields=["branch_supplements"])
+        response = self._answer(approval, {
+            "decision": "rejected", "reason": "redo", "redoAction": "redo_content",
+            "branchSupplements": [{"branch": "Enter", "reason": "not work output", "attachmentIds": []}],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        approval.refresh_from_db()
+        self.assertEqual(approval.branch_supplements, [])
+        self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.PENDING)
+
+    def test_downstream_receives_only_related_branch_supplements_and_join_receives_all(self):
+        from types import SimpleNamespace
+        from plane.orchestration.worker import _branch_supplements_for_target
+        canvas = _canvas(approvers=[str(self.owner.id)], mode="multiple")
+        canvas["nodes"].append({"id": "join", "type": "human_confirm", "data": {"name": "join"}})
+        canvas["edges"].extend([{"source": "enter", "target": "join"}, {"source": "fix", "target": "join"}])
+        definition = compile_graph(canvas)
+        record = SimpleNamespace(node_key=CONFIRM, result={"branchSupplements": [
+            {"branch": "Enter", "output": "enter only"},
+            {"branch": "Fix", "output": "fix only"},
+        ]})
+        self.assertEqual([x["output"] for x in _branch_supplements_for_target(
+            definition=definition, record=record, target_key=ENTER)], ["enter only"])
+        self.assertEqual([x["output"] for x in _branch_supplements_for_target(
+            definition=definition, record=record, target_key=FIX)], ["fix only"])
+        join_key = next(n["key"] for n in definition["nodes"] if n["name"] == "join")
+        self.assertEqual(len(_branch_supplements_for_target(
+            definition=definition, record=record, target_key=join_key)), 2)
+
+        from plane.orchestration.execution_context import build_node_prompt
+        prompt = build_node_prompt(node={"key": ENTER}, issue=SimpleNamespace(name="task", description_html=""),
+                                   prior_outputs=[{"node_key": CONFIRM, "output": "common",
+                                                   "branchSupplements": [{"branch": "Enter", "output": "enter only"}]}])
+        self.assertIn("方向「Enter」补充：enter only", prompt)
+
+
 class ChosenOptionTests(HumanNextStepTestBase):
     OPTIONS = [{"label": "Conditional", "value": "conditional"}, {"label": "Stop", "value": "reject", "terminal": True}]
 

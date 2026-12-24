@@ -26,12 +26,15 @@ export function ApprovalAttachmentUpload({
   attachments,
   onAttachmentsChange,
   disabled,
+  branch,
 }: {
   workspaceSlug: string;
   approvalId?: string;
   attachments: AnswerAttachment[];
   onAttachmentsChange: (next: AnswerAttachment[]) => void;
   disabled?: boolean;
+  /** 有方向时挂载到 branch_supplements，不混入公共 attachment_ids。 */
+  branch?: string;
 }) {
   const { t } = useTranslation();
 
@@ -47,8 +50,8 @@ export function ApprovalAttachmentUpload({
             file,
             (progressEvent) => onProgress?.(Math.round((progressEvent.progress ?? 0) * 100))
           );
-          // C7：上传即挂载到审批——刷新/换人不丢（失败静默，见 service 注释）
-          if (approvalId) void registerApprovalAttachment(workspaceSlug, approvalId, res.asset_id);
+          // 上传完成只是拿到 asset_id；挂载成功后才允许进入 done，杜绝批准竞态。
+          if (approvalId) await registerApprovalAttachment(workspaceSlug, approvalId, res.asset_id, branch);
           return { id: res.asset_id, size: file.size };
         } catch (error) {
           showUploadFailedToast(t);
@@ -56,9 +59,13 @@ export function ApprovalAttachmentUpload({
         }
       }}
       onRemove={({ id }) => {
-        if (approvalId) void unregisterApprovalAttachment(workspaceSlug, approvalId, id);
-        // 与评论/会话一致：删除即回收底层资产（仅发生在作答提交前，未消费，安全）
-        void fileService.deleteWorkspaceAsset(workspaceSlug, id).catch(() => {});
+        if (approvalId) {
+          void unregisterApprovalAttachment(workspaceSlug, approvalId, id, branch).then((deleteAllowed) =>
+            deleteAllowed ? fileService.deleteWorkspaceAsset(workspaceSlug, id).catch(() => undefined) : undefined
+          );
+        } else {
+          void fileService.deleteWorkspaceAsset(workspaceSlug, id).catch(() => {});
+        }
       }}
       attachLabel={t("agent_teams_inbox_answer_attach")}
       uploadingLabel={t("agent_teams_inbox_uploading")}

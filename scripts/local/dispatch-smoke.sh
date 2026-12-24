@@ -69,10 +69,14 @@ SECONDS=0
 while :; do
   RUNNING=$(curl -s -b "$JAR" "$RUNTIME" | jq "len([s for s in d.get('activeSteps',[]) if s['status']=='running' and s.get('startedAt')])")
   [ "$RUNNING" -ge 2 ] && break
-  [ $SECONDS -ge 90 ] && fail "两路 AI 未同时进入执行（running=${RUNNING}）"
+  # 不依赖 mock 延迟制造运行窗口；响应过快时由后续汇合证明两路均执行。
+  ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
+  [ "$ST" = waiting_human ] && break
+  [ "$ST" = failed ] && fail "两路执行失败"
+  [ $SECONDS -ge 90 ] && fail "90s 内两路 AI 未运行或完成（running=${RUNNING}）"
   sleep 2
 done
-ok "两路 AI 同时 RUNNING（mock 延迟窗口内实证）"
+ok "两路 AI 已进入执行或快速完成"
 step "③ 两路完成后汇合 final"
 SECONDS=0
 while :; do

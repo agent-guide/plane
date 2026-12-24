@@ -85,6 +85,7 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
                     selectionMode: approval.selectionMode ?? "single",
                     humanDecided: approval.humanDecided === true,
                   },
+                  initialSupplements: approval.branchSupplements ?? [],
                 }
               : {
                   freeText: approval.freeText,
@@ -93,9 +94,12 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
                   customOptions: approval.customOptions,
                   contentRequired: approval.contentRequired,
                   nextSteps: approval.nextSteps ?? null,
+                  initialSupplements: approval.branchSupplements ?? [],
                 }
           }
           answering={answering}
+          workspaceSlug={workspaceSlug}
+          approvalId={approval.id}
           textAnswer={textAnswer}
           onTextChange={onTextChange}
           attachmentIds={attachments.filter((a) => a.status === "done").map((a) => a.id)}

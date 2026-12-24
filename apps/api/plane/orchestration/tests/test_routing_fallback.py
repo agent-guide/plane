@@ -1,7 +1,7 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-from plane.orchestration.models import BusinessApproval, NodeRuntimeRecord
+from plane.orchestration.models import NodeRuntimeRecord
 from plane.orchestration.routing_fallback import answer_branch_selection, open_branch_selection
 from plane.orchestration.services import TeamDomainError
 from plane.orchestration.tests.test_execution_events import ExecutionTestBase
@@ -59,6 +59,27 @@ class BranchSelectionFallbackTests(ExecutionTestBase):
         answer_branch_selection(approval=approval, selected=["普通", "加急", "普通"])
         self.assertEqual(approval.selected_branches, ["普通", "加急"])
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="b_3").status, "pending")
+
+    def test_fallback_selection_keeps_public_and_branch_specific_outputs(self):
+        execution, node = self._routing_execution("multiple")
+        approval = open_branch_selection(execution=execution, node=node)
+        answer_branch_selection(
+            approval=approval, selected=["普通", "加急"],
+            content={"output": "公共说明",
+                     "branchSupplements": [{"branch": "普通", "reason": "普通方向材料", "attachmentIds": []}],
+                     "branchOutputs": [{"branch": "普通", "reason": "普通方向材料", "attachmentIds": [],
+                                        "output": "普通方向材料"}]})
+        approval.refresh_from_db()
+        self.assertEqual(approval.branch_supplements[0]["reason"], "普通方向材料")
+        route = NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1")
+        self.assertEqual(route.result["output"], "公共说明")
+        self.assertEqual(route.result["branchSupplements"][0]["output"], "普通方向材料")
+        from plane.orchestration.worker import _branch_supplements_for_target
+        definition = self.version.definition
+        self.assertEqual(len(_branch_supplements_for_target(
+            definition=definition, record=route, target_key="a_2")), 1)
+        self.assertEqual(_branch_supplements_for_target(
+            definition=definition, record=route, target_key="b_3"), [])
 
     def test_retry_only_requeues_routing_node(self):
         from plane.orchestration.routing_fallback import retry_branch_selection

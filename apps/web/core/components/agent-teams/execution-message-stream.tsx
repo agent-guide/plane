@@ -47,6 +47,7 @@ import type { AnswerAttachment } from "@/components/agent-teams/approval-attachm
 import {
   orchestrationService,
   type ApprovalAnswer,
+  type BranchSupplement,
   type OrchestrationApproval,
   type OrchestrationTimelineEvent,
   type RedoPreview,
@@ -161,6 +162,7 @@ function HumanBubble({
   tone,
   member,
   attachments,
+  supplements = [],
   workspaceSlug,
   projectId,
   mine = true,
@@ -171,6 +173,7 @@ function HumanBubble({
   tone?: "danger";
   member?: string | null;
   attachments?: Array<{ id: string; name: string }>;
+  supplements?: BranchSupplement[];
   workspaceSlug: string;
   projectId: string;
   mine?: boolean;
@@ -180,6 +183,8 @@ function HumanBubble({
     return Number.isNaN(ts) ? "" : new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   })();
   const danger = tone === "danger";
+  const branchAssetIds = new Set(supplements.flatMap((item) => item.attachmentIds));
+  const commonAttachments = (attachments ?? []).filter((attachment) => !branchAssetIds.has(attachment.id));
   return (
     <div className={mine ? "mt-3 max-w-[72%] self-end" : "mt-3 max-w-[min(85%,72ch)] self-start"}>
       <ChatBubble side={mine ? "user" : "agent"}>
@@ -190,10 +195,45 @@ function HumanBubble({
           {timeText && <span className="ml-auto flex-shrink-0 tabular-nums">{timeText}</span>}
         </div>
         <div className={danger ? "text-danger-primary" : "text-tertiary"}>{label}</div>
-        {body && <div className={`mt-0.5 break-all ${danger ? "text-danger-primary" : "text-primary"}`}>{body}</div>}
-        {attachments?.length ? (
+        {body && (
+          <div className={`mt-0.5 break-words whitespace-pre-wrap ${danger ? "text-danger-primary" : "text-primary"}`}>
+            {body}
+          </div>
+        )}
+        {supplements.length ? (
+          <div className="mt-2 grid gap-2">
+            {supplements.map((supplement) => (
+              <section key={supplement.branch} className="rounded-md border border-subtle bg-layer-1/60 p-2.5">
+                <p className="text-12 font-medium text-primary">{supplement.branch}</p>
+                {supplement.reason ? (
+                  <p className="mt-1 text-12 break-words whitespace-pre-wrap text-secondary">{supplement.reason}</p>
+                ) : null}
+                {supplement.attachmentIds.length ? (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {supplement.attachmentIds.map((assetId) => {
+                      const attachment =
+                        supplement.attachments?.find((item) => item.id === assetId) ??
+                        attachments?.find((item) => item.id === assetId);
+                      return (
+                        <a
+                          key={assetId}
+                          href={getEditorAssetDownloadSrc({ assetId, workspaceSlug, projectId }) ?? "#"}
+                          download={attachment?.name}
+                          className="rounded bg-layer-3/60 px-1.5 py-0.5 text-caption-sm-regular text-secondary transition-colors hover:bg-layer-3 hover:text-accent-primary"
+                        >
+                          📎 {attachment?.name ?? assetId}
+                        </a>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </section>
+            ))}
+          </div>
+        ) : null}
+        {commonAttachments.length ? (
           <div className="mt-1 flex flex-wrap gap-1.5">
-            {attachments.map((a) => (
+            {commonAttachments.map((a) => (
               <a
                 key={a.id}
                 href={getEditorAssetDownloadSrc({ assetId: a.id, workspaceSlug, projectId }) ?? "#"}
@@ -583,6 +623,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
                   body={[chosen.join("\n"), event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
+                  supplements={event.branchSupplements ?? []}
                   workspaceSlug={workspaceSlug}
                   projectId={projectId}
                 />

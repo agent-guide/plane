@@ -26,6 +26,7 @@ from rest_framework.response import Response
 from . import services, workflows
 from .issue_activity import child_cards_json
 from .issue_status_actions import repair_issue_status
+from .answer_content import valid_answer_attachment_ids, choice_target
 from .execution_context import answer_attachment_results
 from .models import (
     AgentTeam, AgentTeamMember, BusinessApproval, ProjectTeamBinding,
@@ -241,6 +242,14 @@ def _approval_json(a: BusinessApproval):
                             for label in condition_branch_labels(definition, target["key"])],
                 "selectionMode": target.get("selectionMode", "single"),
             }
+    branch_supplements = []
+    for item in (a.branch_supplements or []):
+        branch_assets = FileAsset.objects.filter(id__in=(item.get("attachmentIds") or []))
+        branch_supplements.append({
+            **item,
+            "attachments": [{"id": str(asset.id), "name": (asset.attributes or {}).get("name")
+                             or asset.asset.name.rsplit("/", 1)[-1]} for asset in branch_assets],
+        })
     return {
         "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref, "kind": a.kind,
         "selectionMode": node.get("selectionMode", "single") if is_branch_selection else "single",
@@ -248,6 +257,7 @@ def _approval_json(a: BusinessApproval):
         "humanDecided": is_branch_selection and bool(node.get("byHuman")),
         "nextSteps": next_steps,
         "question": a.question, "options": a.options, "freeText": a.free_text,
+        "branchSupplements": branch_supplements,
         "result": a.result, "reason": a.reason,
         "answeredAt": a.answered_at.isoformat() if a.answered_at else None,
         "answeredBy": ({"id": str(a.answered_by_id),
@@ -285,21 +295,8 @@ def _human_step_answer_error(request, approval, *, definition: dict, node: dict,
     """
     if node.get("type") != "human_approval":
         return None
-    requested = [str(v) for v in (request.data.get("attachment_ids") or [])]
-    attached = {str(v) for v in (approval.attachment_ids or [])}
-    unmounted = [value for value in requested if value not in attached]
-    if unmounted:
-        # 仅真实存在且属于当前工作区的附件才算内容；任意伪造 ID 不能绕过
-        # 「驳回至少一项」。后续解析仍由 answer_attachment_results 逐件报告。
-        from django.core.exceptions import ValidationError
-        from plane.db.models import FileAsset
-        try:
-            attached.update(str(value) for value in FileAsset.objects.filter(
-                id__in=unmounted, workspace_id=approval.execution.binding.project.workspace_id,
-            ).values_list("id", flat=True))
-        except (ValidationError, ValueError):
-            # 非法 UUID 保持未附加，由下方统一返回可操作的 400。
-            logger.debug("人工作答附件 ID 非法 approval=%s", approval.id, exc_info=True)
+    attached = valid_answer_attachment_ids(
+        approval, [str(v) for v in (request.data.get("attachment_ids") or [])])
     has_content = bool(str(request.data.get("reason") or "").strip() or attached)
     if decision == BusinessApproval.Result.REJECTED and not has_content:
         return Response(error_payload("approval_content_required"), status=400)
@@ -332,16 +329,29 @@ def _chosen_option(approval, *, node: dict, value) -> dict | None:
                  if o.get("value") == value or o.get("label") == value), None)
 
 
-def _reclaim_approval_assets(approval, *, keep_asset_ids=()):
-    """回收未认领的挂载附件（C7）——实现见 execution_context（execution.py 复用）。"""
+def _reclaim_approval_assets(approval, *, keep_asset_ids=(), additional_asset_ids=()):
+    """回收未认领的挂载附件（含本次作答前的方向草稿）。"""
     from .execution_context import reclaim_approval_assets
-    reclaim_approval_assets(approval, keep_asset_ids=keep_asset_ids)
+    reclaim_approval_assets(approval, keep_asset_ids=keep_asset_ids, additional_asset_ids=additional_asset_ids)
 
 
-def _reclaim_unlinked(approval, merged_ids):
+def _reclaim_unlinked(approval, merged_ids, *, additional_asset_ids=()):
     """作答后回收未纳入本次作答的挂载附件（12-08 单一真值：纳入作答的即认领，
     不再投影成评论、不按 comment_id 认领）。"""
-    _reclaim_approval_assets(approval, keep_asset_ids={str(i) for i in (merged_ids or [])})
+    _reclaim_approval_assets(approval, keep_asset_ids={str(i) for i in (merged_ids or [])},
+                             additional_asset_ids=additional_asset_ids)
+
+
+def _discard_branch_supplements(approval):
+    """驳回成功后作废旧方向草稿，并回收只被这些草稿挂载的附件。"""
+    asset_ids = [str(asset_id) for item in (approval.branch_supplements or [])
+                 for asset_id in (item.get("attachmentIds") or [])]
+    approval.branch_supplements = []
+    approval.save(update_fields=["branch_supplements", "updated_at"])
+    if asset_ids:
+        _reclaim_approval_assets(
+            approval, keep_asset_ids={str(i) for i in (approval.attachment_ids or [])},
+            additional_asset_ids=asset_ids)
 
 
 def _frozen_definition(execution: WorkItemExecution) -> dict:
@@ -477,16 +487,26 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
         })
     results_by_key = {n.node_key: (n.result or {}) for n in records}
     for a in execution.approvals.order_by("created_at"):
-        answer_attachments = []
+        branch_supplements = (results_by_key.get(a.node_ref) or {}).get("branchSupplements") or []
+        from plane.db.models import FileAsset as _FA
+        answer_asset_ids = list(a.attachment_ids or []) + [
+            asset_id for supplement in branch_supplements for asset_id in (supplement.get("attachmentIds") or [])
+        ]
+        answer_assets = {
+            str(asset.id): {
+                "id": str(asset.id),
+                "name": (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1],
+            }
+            for asset in _FA.objects.filter(id__in=answer_asset_ids)
+        }
+        answer_attachments = [answer_assets[str(asset_id)] for asset_id in (a.attachment_ids or [])
+                              if str(asset_id) in answer_assets]
+        branch_supplements = [{
+            **supplement,
+            "attachments": [answer_assets[str(asset_id)] for asset_id in (supplement.get("attachmentIds") or [])
+                            if str(asset_id) in answer_assets],
+        } for supplement in branch_supplements]
         approval_node = definition_nodes.get(a.node_ref) or {}
-        if a.attachment_ids:
-            from plane.db.models import FileAsset as _FA
-            for _asset in _FA.objects.filter(id__in=a.attachment_ids):
-                answer_attachments.append({
-                    "id": str(_asset.id),
-                    "name": (_asset.attributes or {}).get("name")
-                            or _asset.asset.name.rsplit("/", 1)[-1],
-                })
         events.append({
             "id": f"approval:{a.id}:{a.result}", "kind": "approval",
             "status": a.result, "nodeKey": a.node_ref,
@@ -494,6 +514,7 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "memberName": _node_member_name(a.node_ref),
             "createdAt": (a.answered_at or a.created_at).isoformat(),
             "output": (a.reason if a.result != "pending" else None),
+            "branchSupplements": branch_supplements,
             "inTurn": a.in_turn,
             # 选下一步不是员工发起的求助：时间线按「已确认 + 所选下一步」呈现
             "agentAsk": (approval_node.get("type") in ("ai", "condition")
@@ -1567,16 +1588,32 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 approval.answered_by = None
                 approval.save(update_fields=["result", "answered_at", "answered_by"])
                 return Response(error_payload("workflow_node_invalid", "Choose branches to continue"), status=400)
+            _original_branch_supplements = approval.branch_supplements or []
+            _mounted_branch_asset_ids = [
+                str(asset_id) for item in _original_branch_supplements
+                for asset_id in (item.get("attachmentIds") or [])]
             try:
+                from .answer_content import assemble_answer_content
                 from .routing_fallback import answer_branch_selection
-                answer_branch_selection(approval=approval, selected=request.data.get("selectedBranches") or [])
+                _content = assemble_answer_content(
+                    approval=approval, data=request.data, definition=_definition)
+                answer_branch_selection(
+                    approval=approval, selected=request.data.get("selectedBranches") or [],
+                    content=_content)
+                _reclaim_unlinked(
+                    approval, _content["mergedAssetIds"],
+                    additional_asset_ids=_content["mountedBranchAssetIds"])
             except TeamDomainError as exc:
                 approval.result = BusinessApproval.Result.PENDING
                 approval.answered_at = None
                 approval.answered_by = None
-                approval.save(update_fields=["result", "answered_at", "answered_by"])
+                approval.branch_supplements = _original_branch_supplements
+                approval.save(update_fields=["result", "answered_at", "answered_by", "branch_supplements"])
                 return _error_response(exc)
-            return Response(_approval_json(approval))
+            return Response({
+                **_approval_json(approval),
+                "attachmentResults": _content["attachmentResults"],
+            })
         if _node_type in ("ai", "condition"):
             if decision == BusinessApproval.Result.REJECTED:
                 if not _mark_rejected():
@@ -1672,6 +1709,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                         execution=approval.execution, event_id=f"approval:{approval.id}")
                 except Exception:
                     pass  # 执行已终态/冲突时审批记录仍成立
+                _discard_branch_supplements(approval)
                 return Response({"id": str(approval.id), "result": decision})
             # 默认形态驳回 = 重做（v2 定案 2026-11-15）：意见+附件作为修改
             # 要求注入上游最近 AI 节点重跑，跑完自动重新进入确认
@@ -1730,6 +1768,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                         execution=approval.execution, event_id=f"approval:{approval.id}")
                 except Exception:
                     logger.exception("驳回无上游可退时取消失败（审批记录仍成立）")
+                _discard_branch_supplements(approval)
                 _reclaim_unlinked(approval, _merged)
                 return Response({"id": str(approval.id), "result": decision,
                                  "attachmentResults": _results,
@@ -1797,6 +1836,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 logger.exception("人工驳回重做派发失败 execution=%s node=%s",
                                  approval.execution_id, approval.node_ref)
                 return Response(error_payload("engine_clear_failed", "Rerun preparation failed"), status=500)
+            _discard_branch_supplements(approval)
             _reclaim_unlinked(approval, _merged)
             _rerun = approval.execution.reruns.order_by("-created_at").first()
             return Response({"id": str(approval.id), "result": decision,
@@ -1806,46 +1846,44 @@ class ApprovalsEndpoint(OrchestrationBaseView):
         else:
             # 人工节点通过（v2）：拍板备注 + 附件内容落节点 output——下游节点
             # prompt 经 prior_outputs 携带（确认人说的「按 480 确认」下一段可见）
-            _merged = list(dict.fromkeys(
-                [str(a) for a in (request.data.get("attachment_ids") or [])]
-                + [str(a) for a in (approval.attachment_ids or [])]))
-            _blocks, _results = answer_attachment_results(
-                _merged, workspace_id=approval.execution.binding.project.workspace_id)
+            from .answer_content import assemble_answer_content, persist_answer_content
             from .node_runtime import NodeRuntimeRecord
             from .output_artifacts import persist_large_text_output
             from .execution import CHOSEN_OPTION_PREFIX
             from .graph_utils import human_choice_target
-            # 画布自定义表态选项：选了哪一项写进产出第一行，后面的步骤看得到
-            # 「有条件批准」而不只是「通过」。默认的批准不加这一行，产出与此前逐字一致。
+            # 旧快照的自定义表态仍按原规则写入公共产出第一行。
             _chosen = _chosen_option(approval, node=_node_def, value=request.data.get("optionValue"))
             _choice_line = f"{CHOSEN_OPTION_PREFIX}{_chosen.get('label')}" if _chosen is not None else ""
-            _answer_text = "\n".join(part for part in (
-                _choice_line, (approval.reason or "").strip(), "\n".join(_blocks) if _blocks else "",
-            ) if part)
-            _answer_record = NodeRuntimeRecord.objects.filter(
-                execution=approval.execution, node_key=approval.node_ref).first()
-            _answer_artifacts = persist_large_text_output(
-                execution=approval.execution, node_key=approval.node_ref,
-                text=_answer_text, attempt=_answer_record.attempt if _answer_record else 1,
-                producer_id=str(request.user.id))
             _next_step_target = human_choice_target(_definition, approval.node_ref)
+            _original_branch_supplements = approval.branch_supplements or []
             try:
-                # 节点产出与所选下一步同一个事务：下一步写不进去时节点记录也不留半截。
-                with transaction.atomic():
-                    NodeRuntimeRecord.objects.filter(
-                        execution=approval.execution, node_key=approval.node_ref
-                    ).update(result={
-                        "output": _answer_text, "choice": decision, "artifacts": _answer_artifacts,
+                _content = assemble_answer_content(
+                    approval=approval, data=request.data, definition=_definition)
+                _results = _content["attachmentResults"]
+                _answer_text = "\n".join(part for part in (
+                    _choice_line, _content["output"],
+                ) if part)
+                _answer_record = NodeRuntimeRecord.objects.filter(
+                    execution=approval.execution, node_key=approval.node_ref).first()
+                _answer_artifacts = persist_large_text_output(
+                    execution=approval.execution, node_key=approval.node_ref,
+                    text=_answer_text, attempt=_answer_record.attempt if _answer_record else 1,
+                    producer_id=str(request.user.id))
+                def _apply_selection():
+                    from .routing_fallback import apply_human_next_step
+                    apply_human_next_step(
+                        execution=approval.execution, node_ref=approval.node_ref,
+                        selected=request.data.get("selectedBranches") or [])
+
+                persist_answer_content(
+                    approval=approval, content=_content,
+                    result_extra={
+                        "output": _answer_text,
+                        "choice": decision, "artifacts": _answer_artifacts,
                         **({"chosenOption": {"value": _chosen.get("value"), "label": _chosen.get("label")}}
                            if _chosen is not None else {}),
-                    })
-                    if _next_step_target is not None:
-                        # 审批人选的下一步先于人工确认节点收口写入其后的分派节点：
-                        # 传感器读到人工节点成功时分派节点已是成功，不会再把它拉起去调模型。
-                        from .routing_fallback import apply_human_next_step
-                        apply_human_next_step(
-                            execution=approval.execution, node_ref=approval.node_ref,
-                            selected=request.data.get("selectedBranches") or [])
+                    },
+                    apply_selection=_apply_selection if _next_step_target is not None else None)
             except TeamDomainError as exc:
                 # 节点记录写入已随事务回滚；确认单回到待答，这次作答不算数。
                 logger.error("人工确认所选下一步写入失败 approval=%s code=%s", approval.id, exc.code)
@@ -1853,9 +1891,12 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 approval.reason = ""
                 approval.answered_at = None
                 approval.answered_by = None
-                approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
+                approval.branch_supplements = _original_branch_supplements
+                approval.save(update_fields=["result", "reason", "answered_at", "answered_by", "branch_supplements"])
                 return _error_response(exc)
-            _reclaim_unlinked(approval, _merged)
+            _reclaim_unlinked(
+                approval, _content["mergedAssetIds"],
+                additional_asset_ids=_content["mountedBranchAssetIds"])
             if getattr(approval, "in_turn", False):
                 # in-turn 求助（11-25 终态 §二）：员工 turn 仍阻塞在
                 # request_human_input 工具上等待——答复只需落审批记录（
@@ -1863,7 +1904,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 # 的 turn、丢失全部执行上下文（闭环验证实证：attempt 4 重跑
                 # 撞网关 turn_failed）。等待中的节点状态由 turn 自然收口。
                 # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
-                return Response({"id": approval.id, "result": approval.result})
+                return Response({"id": approval.id, "result": approval.result, "attachmentResults": _results})
             # 人工恢复命令（worker 兜底推进；本地无 worker 时由过渡内联处理）
             from .tasks import defer_command, node_lock
             defer_command(
@@ -1882,7 +1923,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             except Exception:
                 pass  # 执行未在等待态（终态/冲突）时审批仍成立
             # 12-08 单一真值：不再投影成评论（消息流读审批事件）。
-        return Response({"id": approval.id, "result": approval.result})
+        return Response({"id": approval.id, "result": approval.result, "attachmentResults": _results})
 
 
 class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
@@ -1893,19 +1934,50 @@ class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
     （指定审批人或团队 human 成员）；仅 PENDING 期可改。
     """
 
-    def _load(self, request, slug, approval_id):
+    def _load(self, request, slug, approval_id, *, for_update=False):
         approval = BusinessApproval.objects.filter(
             execution__binding__project__workspace__slug=slug, id=approval_id,
-        ).filter(_approval_visible_q(request.user)).select_related(
+        ).filter(_approval_visible_q(request.user))
+        if for_update:
+            approval = approval.select_for_update(of=("self",))
+        approval = approval.select_related(
             "execution", "execution__binding__team").prefetch_related("candidates").first()
         if approval and not approval.candidates.exists() and not ApprovalsEndpoint._user_in_execution_team(
                 request.user.id, approval):
             return None
         return approval
 
+    def _branch_is_valid(self, approval, branch: str) -> bool:
+        from .graph_utils import condition_branch_labels
+        definition = _frozen_definition(approval.execution)
+        target = choice_target(definition, approval.node_ref)
+        return bool(target and branch in condition_branch_labels(definition, target["key"]))
+
+    @transaction.atomic
+    def patch(self, request, slug, approval_id):
+        """保存方向说明草稿（附件仍走同端点 POST/DELETE），仅待答时允许。"""
+        approval = self._load(request, slug, approval_id, for_update=True)
+        if not approval:
+            return Response({"error": "not found"}, status=404)
+        if approval.result != BusinessApproval.Result.PENDING:
+            return Response(error_payload("approval_already_settled"), status=409)
+        branch = str(request.data.get("branch") or "")
+        if not self._branch_is_valid(approval, branch):
+            return Response(error_payload("next_step_required"), status=400)
+        drafts = list(approval.branch_supplements or [])
+        draft = next((item for item in drafts if item.get("branch") == branch), None)
+        if draft is None:
+            draft = {"branch": branch, "reason": "", "attachmentIds": []}
+            drafts.append(draft)
+        draft["reason"] = str(request.data.get("reason") or "")
+        approval.branch_supplements = drafts
+        approval.save(update_fields=["branch_supplements", "updated_at"])
+        return Response({"branchSupplements": drafts})
+
+    @transaction.atomic
     def post(self, request, slug, approval_id):
         from plane.db.models import FileAsset
-        approval = self._load(request, slug, approval_id)
+        approval = self._load(request, slug, approval_id, for_update=True)
         if not approval:
             return Response({"error": "not found"}, status=404)
         if approval.result != BusinessApproval.Result.PENDING:
@@ -1915,6 +1987,23 @@ class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
                 id=asset_id, workspace_id=approval.execution.binding.project.workspace_id,
                 is_uploaded=True).exists():
             return Response({"error": "asset not found in workspace"}, status=400)
+        branch = str(request.data.get("branch") or "")
+        if branch:
+            # 方向附件只挂到方向草稿，不进入公共 attachment_ids。
+            if not self._branch_is_valid(approval, branch):
+                return Response(error_payload("next_step_required"), status=400)
+            drafts = list(approval.branch_supplements or [])
+            draft = next((item for item in drafts if item.get("branch") == branch), None)
+            if draft is None:
+                draft = {"branch": branch, "reason": "", "attachmentIds": []}
+                drafts.append(draft)
+            ids = list(draft.get("attachmentIds") or [])
+            if asset_id not in ids:
+                ids.append(asset_id)
+            draft["attachmentIds"] = ids
+            approval.branch_supplements = drafts
+            approval.save(update_fields=["branch_supplements", "updated_at"])
+            return Response({"branchSupplements": drafts})
         ids = list(approval.attachment_ids or [])
         if asset_id not in ids:
             ids.append(asset_id)
@@ -1922,17 +2011,35 @@ class ApprovalAttachmentsEndpoint(OrchestrationBaseView):
             approval.save(update_fields=["attachment_ids", "updated_at"])
         return Response({"attachments": ids})
 
+    @transaction.atomic
     def delete(self, request, slug, approval_id):
-        approval = self._load(request, slug, approval_id)
+        approval = self._load(request, slug, approval_id, for_update=True)
         if not approval:
             return Response({"error": "not found"}, status=404)
         if approval.result != BusinessApproval.Result.PENDING:
             return Response({"error": "already answered"}, status=409)
         asset_id = str(request.query_params.get("asset_id") or "")
-        ids = [i for i in (approval.attachment_ids or []) if str(i) != asset_id]
-        approval.attachment_ids = ids
-        approval.save(update_fields=["attachment_ids", "updated_at"])
-        return Response({"attachments": ids})
+        branch = str(request.query_params.get("branch") or "")
+        drafts = list(approval.branch_supplements or [])
+        if branch:
+            for draft in drafts:
+                if draft.get("branch") == branch:
+                    draft["attachmentIds"] = [
+                        value for value in (draft.get("attachmentIds") or []) if str(value) != asset_id]
+            approval.branch_supplements = drafts
+            approval.save(update_fields=["branch_supplements", "updated_at"])
+        ids = list(approval.attachment_ids or [])
+        if not branch:
+            ids = [i for i in ids if str(i) != asset_id]
+            approval.attachment_ids = ids
+            approval.save(update_fields=["attachment_ids", "updated_at"])
+        # 同一 asset 可被公共说明或方向草稿共享；只有完全无引用才允许删除底层文件。
+        in_use = any(str(value) == asset_id for value in ids) or any(
+            str(value) == asset_id
+            for draft in drafts for value in (draft.get("attachmentIds") or []))
+        return Response({
+            "attachments": ids, "branchSupplements": drafts, "deleteAllowed": not in_use,
+        })
 
 
 class ConnectionsEndpoint(OrchestrationBaseView):

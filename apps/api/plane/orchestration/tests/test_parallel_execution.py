@@ -334,6 +334,55 @@ class ConcurrentCandidateAnswerTests(TransactionTestCase):
             BusinessApprovalCandidate(approval=self.approval, user=self.second),
         ])
 
+    def test_concurrent_branch_attachment_mounts_are_merged_under_the_approval_lock(self):
+        import threading
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from django.db import close_old_connections
+        from django.test import Client
+        from plane.db.models import FileAsset
+        # 给确认节点补一条人工选路内部节点，使 Enter 成为合法方向。
+        definition = dict(self.version.definition)
+        definition["nodes"] = [*definition["nodes"], {
+            "key": "route_2", "type": "condition", "name": "route", "byHuman": True,
+        }, {"key": "after_3", "type": "human_approval", "name": "after", "order": 3}]
+        definition["edges"] = [*definition["edges"],
+                               {"source": "confirm_1", "target": "route_2"},
+                               {"source": "route_2", "target": "after_3", "label": "Enter"}]
+        self.version.definition = definition
+        self.version.save(update_fields=["definition"])
+        assets = [FileAsset.objects.create(
+            workspace=self.ws, user=self.owner,
+            asset=default_storage.save(f"branch-race-{self.approval.id}-{index}.txt", ContentFile(b"x")),
+            attributes={"name": f"{index}.txt"}, size=1, is_uploaded=True) for index in (1, 2)]
+        barrier = threading.Barrier(2)
+        results = []
+        results_lock = threading.Lock()
+        def mount(user, asset):
+            close_old_connections()
+            client = Client()
+            client.force_login(user)
+            barrier.wait(timeout=10)
+            try:
+                response = client.post(
+                    f"/api/workspaces/{self.ws.slug}/agent-teams/approvals/{self.approval.id}/attachments/",
+                    {"asset_id": str(asset.id), "branch": "Enter"}, content_type="application/json")
+                with results_lock:
+                    results.append(response.status_code)
+            finally:
+                close_old_connections()
+        threads = [threading.Thread(target=mount, args=(user, asset))
+                   for user, asset in zip((self.first, self.second), assets)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(results, [200, 200])
+        self.approval.refresh_from_db()
+        draft = next(item for item in self.approval.branch_supplements if item["branch"] == "Enter")
+        self.assertEqual(set(draft["attachmentIds"]), {str(asset.id) for asset in assets})
+
     def _race(self, decisions):
         import threading
         from django.db import close_old_connections

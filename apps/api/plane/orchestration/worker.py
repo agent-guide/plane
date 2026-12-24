@@ -1104,6 +1104,24 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
         raise
 
 
+def _branch_supplements_for_target(*, definition: dict, record, target_key: str) -> list[dict]:
+    """人工节点的方向补充中，与目标下游相关的子集；汇合自然取并集。"""
+    from .graph_utils import descendants, human_choice_target
+    source = next((node for node in (definition.get("nodes") or [])
+                   if node.get("key") == record.node_key), {})
+    route = source if source.get("type") == "condition" else human_choice_target(definition, record.node_key)
+    if route is None:
+        return []
+    result = []
+    for item in (record.result or {}).get("branchSupplements") or []:
+        branch_targets = [edge.get("target") for edge in (definition.get("edges") or [])
+                          if edge.get("source") == route["key"] and edge.get("label") == item.get("branch")]
+        if any(target_key == branch_target or target_key in descendants(definition, branch_target)
+               for branch_target in branch_targets):
+            result.append(item)
+    return result
+
+
 def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                         human_answer: str | None) -> None:
     # 真调用：发布版本 definition 的节点（key=DAG 任务 id）→ 部署 →
@@ -1150,6 +1168,8 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
          "output": (r.result or {}).get("output", ""),
          "conclusion": (r.result or {}).get("conclusion", ""),
          "artifacts": (r.result or {}).get("artifacts", []),
+         "branchSupplements": _branch_supplements_for_target(
+             definition=definition, record=r, target_key=node_key),
          "upstream_distance": distances.get(r.node_key)}
         for r in prior_records
     ]
