@@ -224,7 +224,7 @@ def _approval_json(a: BusinessApproval):
                 "id": str(asset.id),
                 "name": (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1],
             })
-    from .graph_utils import condition_branch_labels, human_choice_target
+    from .graph_utils import condition_branch_labels, manual_dispatch_source
     definition = _frozen_definition(e)
     nodes = definition.get("nodes") or []
     node = next((n for n in nodes if n.get("key") == a.node_ref), {})
@@ -235,12 +235,13 @@ def _approval_json(a: BusinessApproval):
     # 分派节点，不另存一份。
     next_steps = None
     if node.get("type") == "human_approval":
-        target = human_choice_target(definition, a.node_ref)
+        target = manual_dispatch_source(definition, a.node_ref)
         if target is not None:
             next_steps = {
                 "options": [{"label": label, "value": label}
                             for label in condition_branch_labels(definition, target["key"])],
-                "selectionMode": target.get("selectionMode", "single"),
+                "selectionMode": (target.get("dispatch") or {}).get("mode")
+                or target.get("selectionMode", "single"),
             }
     branch_supplements = []
     for item in (a.branch_supplements or []):
@@ -304,8 +305,8 @@ def _human_step_answer_error(request, approval, *, definition: dict, node: dict,
         return None
     if node.get("freeText") and not has_content:
         return Response(error_payload("approval_content_required"), status=400)
-    from .graph_utils import human_choice_target
-    target = human_choice_target(definition, approval.node_ref)
+    from .graph_utils import manual_dispatch_source
+    target = manual_dispatch_source(definition, approval.node_ref)
     if target is not None:
         from .routing_fallback import normalize_selection
         try:
@@ -379,10 +380,9 @@ def _upcoming_steps(execution: WorkItemExecution) -> list[str]:
         return []
     definition = _frozen_definition(execution)
     started = set(execution.node_records.values_list("node_key", flat=True))
-    choices = {
-        node_key: chosen for node_key, chosen in NodeRuntimeRecord.objects.filter(
-            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).values_list("node_key", "result__chosenBranches") if chosen}
+    from .dispatch_state import choice_map
+    choices = choice_map(NodeRuntimeRecord.objects.filter(
+        execution=execution, status=NodeRuntimeRecord.Status.SUCCESS))
     pruned = pruned_node_keys(definition, choices) if choices else set()
     return [
         (n.get("name") or n.get("key"))
@@ -522,6 +522,7 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
                          and not approval_node.get("byHuman")),
             # 人在这张确认单上选了什么（供时间线展示；事实源是节点记录）
             "chosenBranches": (results_by_key.get(a.node_ref) or {}).get("chosenBranches")
+            or ((results_by_key.get(a.node_ref) or {}).get("dispatch") or {}).get("chosenBranches")
             or (a.selected_branches or None),
             "chosenOption": (results_by_key.get(a.node_ref) or {}).get("chosenOption"),
             "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
@@ -1530,14 +1531,15 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             candidates = nearest_redo_targets(
                 definition, approval.node_ref,
                 {"human_approval", "ai", "tool"} if action == "redo_content"
-                else {"human_approval", "ai", "condition"})
+                else {"human_approval", "ai", "tool", "condition"},
+                dispatch_only=action != "redo_content")
             requested = str(request.data.get("targetNodeRef") or "")
             target = next((n for n in candidates if n.get("key") == requested), None)
             if target is None and not requested and len(candidates) == 1:
                 target = candidates[0]
             payload = {"candidates": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
                                       for n in candidates]}
-            if target is None and len(candidates) > 1:
+            if target is None and (requested or len(candidates) > 1):
                 from .redo_action import suggest_redo_action
                 return Response({**error_payload("redo_target_required", "Choose which upstream step to redo"),
                                  **payload, "suggestedAction": suggest_redo_action(request.data.get("reason") or "")}, status=409)
@@ -1550,10 +1552,12 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             successful = set(approval.execution.node_records.filter(status="success").values_list("node_key", flat=True))
             return Response({
                 "target": {"key": target["key"], "name": target.get("name") or target["key"]},
-                "affectedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                "affectedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key"),
+                                   "nodeType": n.get("type")}
                                   for n in sorted(nodes, key=lambda n: order.get(n.get("key"), 0))
                                   if n.get("key") in affected],
-                "preservedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
+                "preservedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key"),
+                                    "nodeType": n.get("type")}
                                    for n in nodes if n.get("key") in successful and n.get("key") not in affected],
             })
         if decision == "approved":
@@ -1749,13 +1753,14 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             _target_candidates = nearest_redo_targets(
                 _definition, approval.node_ref,
                 {"human_approval", "ai", "tool"} if _redo_action == "redo_content"
-                else {"human_approval", "ai", "condition"})
+                else {"human_approval", "ai", "tool", "condition"},
+                dispatch_only=_redo_action != "redo_content")
             _requested_target = str(request.data.get("targetNodeRef") or "")
             _return_target = next(
                 (n for n in _target_candidates if n.get("key") == _requested_target), None)
             if _return_target is None and not _requested_target and len(_target_candidates) == 1:
                 _return_target = _target_candidates[0]
-            if _return_target is None and len(_target_candidates) > 1:
+            if _return_target is None and (_requested_target or len(_target_candidates) > 1):
                 approval.result = BusinessApproval.Result.PENDING
                 approval.reason = ""
                 approval.answered_at = None
@@ -1763,7 +1768,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                 approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
                 payload = error_payload("redo_target_required", "Choose which upstream step to redo")
                 from .redo_action import suggest_redo_action
-                payload["suggestedAction"] = suggest_redo_action(approval.reason)
+                payload["suggestedAction"] = suggest_redo_action(request.data.get("reason") or "")
                 payload["candidates"] = [
                     {"key": n.get("key"), "name": n.get("name") or n.get("key")}
                     for n in _target_candidates
@@ -1789,7 +1794,7 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                                  "attachmentResults": _results,
                                  "terminal": "cancelled"})
             try:
-                if _return_target.get("type") == "human_approval":
+                if _return_target.get("type") == "human_approval" and _redo_action != "redispatch":
                     _, _target_def = execution_svc.on_human_return(
                         execution_id=approval.execution_id, node_ref=approval.node_ref,
                         feedback=_feedback, event_id=f"approval:{approval.id}",
@@ -1865,11 +1870,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             from .node_runtime import NodeRuntimeRecord
             from .output_artifacts import persist_large_text_output
             from .execution import CHOSEN_OPTION_PREFIX
-            from .graph_utils import human_choice_target
+            from .graph_utils import manual_dispatch_source
             # 旧快照的自定义表态仍按原规则写入公共产出第一行。
             _chosen = _chosen_option(approval, node=_node_def, value=request.data.get("optionValue"))
             _choice_line = f"{CHOSEN_OPTION_PREFIX}{_chosen.get('label')}" if _chosen is not None else ""
-            _next_step_target = human_choice_target(_definition, approval.node_ref)
+            _next_step_target = manual_dispatch_source(_definition, approval.node_ref)
             _original_branch_supplements = approval.branch_supplements or []
             try:
                 _content = assemble_answer_content(
@@ -2528,10 +2533,9 @@ class DagNodeRuntimeBase(BaseAPIView):
         """
         from .node_runtime import NodeRuntimeRecord
         from .execution_context import pruned_node_keys
-        choices = dict(NodeRuntimeRecord.objects.filter(
-            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).values_list("node_key", "result__chosenBranches"))
-        choices = {k: v for k, v in choices.items() if v}
+        from .dispatch_state import choice_map
+        choices = choice_map(NodeRuntimeRecord.objects.filter(
+            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS))
         if node_key not in pruned_node_keys(definition, choices):
             return False
         NodeRuntimeRecord.objects.filter(
@@ -2615,7 +2619,53 @@ class DagNodeStartView(DagNodeRuntimeBase):
         from .execution_context import failure_retry_budget
         _retries = failure_retry_budget(definition, node_key)
         _failed_like = record.status in (NodeRuntimeRecord.Status.FAILED, NodeRuntimeRecord.Status.RETRYING)
+        from .dispatch_state import business_completed, dispatch_config, dispatch_state, record_dispatch_attempt
+        node = next((n for n in (definition.get("nodes") or [])
+                     if n.get("key") == node_key), {})
+        dispatch = dispatch_config(node)
+        if dispatch and business_completed(record.result):
+            # 业务已完成：无论分派失败、worker 重启还是 sensor 重打，都只续分派。
+            current_dispatch = dispatch_state(record.result)
+            if current_dispatch.get("status") == "success":
+                if record.status != NodeRuntimeRecord.Status.SUCCESS:
+                    record.status = NodeRuntimeRecord.Status.SUCCESS
+                    record.save(update_fields=["status", "updated_at"])
+                return Response({"accepted": True, "status": record.status})
+            dispatch_failed = current_dispatch.get("status") == "failed" or _failed_like
+            dispatch_retries = int(current_dispatch.get("failureRetries") or 0)
+            if dispatch_failed and dispatch_retries > _retries:
+                if ((current_dispatch.get("error") or {}).get("code") == "branch_unmatched"):
+                    from .routing_fallback import open_branch_selection
+                    approval = open_branch_selection(execution=execution, node=node)
+                    return Response({"accepted": True, "status": "waiting_human", "approvalId": str(approval.id)})
+                record.status = NodeRuntimeRecord.Status.FAILED
+                record.save(update_fields=["status", "updated_at"])
+                return Response({"accepted": True, "status": record.status, "error": "dispatch retries exhausted"})
+            if dispatch_failed:
+                result = record_dispatch_attempt(record.result, status="running", advance=True)
+                # failureRetries 是已经发生的失败次数；投递重试不再次扣减。
+                result["dispatch"]["failureRetries"] = dispatch_retries
+            else:
+                result = record_dispatch_attempt(record.result, status="running")
+            dispatch_attempt = result["dispatch"]["attempt"]
+            record.status = NodeRuntimeRecord.Status.RUNNING
+            record.result = result
+            record.save()
+            from .tasks import defer_command, node_lock
+            defer_command(
+                idempotency_key=(
+                    f"dispatch_call:{execution.id}:{node_key}:{record.attempt}:{dispatch_attempt}"),
+                task_name="orchestration.agent_invoke",
+                payload={"executionId": str(execution.id), "nodeKey": node_key,
+                         "attempt": dispatch_attempt, "dispatchOnly": True},
+                lock=node_lock(execution.id, node_key))
+            from .execution_status import refresh_execution_status
+            execution = refresh_execution_status(execution, event_id=request.data.get("eventId", ""))
+            return Response({"accepted": True, "status": record.status})
         if _failed_like and record.failure_retries >= _retries:
+            # 只有业务恢复使用业务预算；已完成业务的分派恢复已在上方独立处理。
+            record.status = NodeRuntimeRecord.Status.FAILED
+            record.save(update_fields=["status", "updated_at"])
             return Response({"accepted": True, "status": record.status, "error": "retries exhausted"})
         # 当前 attempt 的命令是否已投递（任意状态——等价旧 outbox 键存在判据，
         # 改查 procrastinate job 表：行完成后仍保留）
@@ -2638,9 +2688,7 @@ class DagNodeStartView(DagNodeRuntimeBase):
         # round_started_at 由 worker 真正开工时写入；此处 RUNNING 可能仍在队列等待。
         record.save()
         # 按发布版本 definition 的节点类型分派：人工节点 → handoff（waiting_human
-        # + 建待审批）；AI/条件节点 → agent.invoke 命令（worker 真调 agwmngr）
-        node = next((n for n in (definition.get("nodes") or [])
-                     if n.get("key") == node_key), {})
+        # + 建待审批）；AI/旧条件节点 → agent.invoke 命令（worker 真调 agwmngr）
         node_type = node.get("type")
         if node_type == "human_approval":
             # 驳回重做期间（上游 AI 节点在跑）不重建审批——否则新审批的

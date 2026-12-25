@@ -72,11 +72,12 @@ def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict
     if not nodes:
         raise TeamDomainError("workflow_empty", "A workflow needs at least one node")
 
-    nodes, edges = _expand_dispatch_nodes(nodes, edges, internal_router_id=internal_router_id)
+    dispatch_configs = _dispatch_configs(nodes, edges, internal_router_id=internal_router_id)
     _validate_connected(nodes, edges)
     ordered = _topological_order(nodes, edges)
     keys = _node_keys(ordered)
-    compiled = [_compile_node(node, keys[node["id"]], order) for order, node in enumerate(ordered)]
+    compiled = [_compile_node(node, keys[node["id"]], order, dispatch_configs.get(node["id"]))
+                for order, node in enumerate(ordered)]
     compiled_edges = [
         {k: v for k, v in {
             "source": keys[e["source"]], "target": keys[e["target"]], "label": e.get("label"),
@@ -86,7 +87,7 @@ def compile_graph(graph: dict, *, internal_router_id: str | None = None) -> dict
     ]
     # 子工作项只在并行分支上提供（状态专项设计 §8.2）：步骤不再并行时开关不生效。
     _drop_child_issue_outside_branches(compiled, compiled_edges)
-    _validate_condition_branches(compiled, compiled_edges)
+    _validate_dispatch_branches(compiled, compiled_edges)
     _validate_edge_labels(compiled, compiled_edges)
     _validate_status_writers(compiled, compiled_edges)
     return {"nodes": compiled, "edges": compiled_edges}
@@ -117,21 +118,16 @@ def _validate_connected(nodes: list, edges: list) -> None:
             "Workflow has disconnected nodes: " + ", ".join(names))
 
 
-def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str | None = None) -> tuple[list, list]:
-    """把出边 dispatch 配置降级为现有内部分派节点（单一上游情形）。"""
-    expanded_nodes = [dict(n) for n in nodes]
-    expanded_edges = [dict(e) for e in edges]
-    additions = []
+def _dispatch_configs(nodes: list, edges: list, *, internal_router_id: str | None = None) -> dict[str, dict]:
+    """把同一源节点的出边分派配置规范化到源节点，不生成内部执行节点。"""
+    configs: dict[str, dict] = {}
     for node in nodes:
         outgoing = [e for e in edges if e.get("source") == node.get("id")]
-        edge_config = next((e.get("dispatch") for e in outgoing if e.get("dispatch") is not None), None)
-        config = edge_config
+        config = next((e.get("dispatch") for e in outgoing if e.get("dispatch") is not None), None)
         if config is None:
             continue
-        if edge_config is not None:
-            # 出边是同一组分派的编辑载体；编译仍生成唯一内部动作。
-            if any(e.get("dispatch") != edge_config for e in outgoing):
-                raise TeamDomainError("workflow_graph_invalid", "Outgoing dispatch settings must match")
+        if any(e.get("dispatch") != config for e in outgoing):
+            raise TeamDomainError("workflow_graph_invalid", "Outgoing dispatch settings must match")
         if not isinstance(config, dict):
             raise TeamDomainError("workflow_graph_invalid", "dispatch must be an object")
         mode = str(config.get("mode") or "single")
@@ -139,48 +135,32 @@ def _expand_dispatch_nodes(nodes: list, edges: list, *, internal_router_id: str 
             raise TeamDomainError("workflow_graph_invalid", "dispatch.mode must be single or multiple")
         if not outgoing:
             raise TeamDomainError("workflow_graph_invalid", "dispatch requires outgoing edges")
-        # 谁来选下一步：
-        # - 人工确认节点：固定由处理人在通过前选择，不做系统判断；
-        # - 数字员工、工具节点：系统判断，失败后由 approverUserIds 兜底选。
         is_human_step = node.get("type") == NODE_TYPE_HUMAN_CONFIRM
         if config.get("byHuman") and not is_human_step:
             raise TeamDomainError(
                 "workflow_graph_invalid",
                 f"Only human confirmation steps may let the approver choose the next step: '{node.get('id')}'")
-        by_human = is_human_step
         try:
-            # 人工节点只读自己的处理人；系统判断字段不进入人工选路定义。
-            approvers = (_approver_user_ids(node.get("data") or {}) if is_human_step
-                         else _approver_user_ids({"approverUserIds": config.get("approverUserIds")}))
+            approvers = (None if is_human_step else _approver_user_ids(
+                {"approverUserIds": config.get("approverUserIds")}))
         except ValueError as exc:
             raise TeamDomainError("workflow_graph_invalid", str(exc))
-        if not by_human and not approvers:
+        if not is_human_step and not approvers:
             raise TeamDomainError(
                 "workflow_approver_unavailable",
                 f"Step '{(node.get('data') or {}).get('name') or node.get('id')}' needs someone to choose "
                 "the next step when automatic routing fails")
-        source_id = node["id"]
-        dispatch_id = f"dispatch_{source_id}"
-        additions.append({
-            "id": dispatch_id,
-            "type": NODE_TYPE_CONDITION,
-            "position": node.get("position"),
-            "data": {
-                "name": "选择处理方式",
-                "prompt": None if by_human else config.get("prompt"),
-                "expertId": None if by_human else (config.get("expertId") or internal_router_id),
-                "internalRouter": not by_human and not bool(config.get("expertId")),
-                "selectionMode": mode,
-                "byHuman": True if by_human else None,
-                "approverUserIds": approvers or None,
-            },
-        })
-        for edge in expanded_edges:
-            if edge.get("source") == source_id:
-                edge["source"] = dispatch_id
-        expanded_edges.append({"source": source_id, "target": dispatch_id})
-    expanded_nodes.extend(additions)
-    return expanded_nodes, expanded_edges
+        configs[node["id"]] = {
+            "mode": mode,
+            "byHuman": is_human_step,
+            **({} if is_human_step else {
+                "prompt": _text(config.get("prompt")),
+                "expertId": _text(config.get("expertId")) or internal_router_id,
+                "internalRouter": not bool(config.get("expertId")),
+                "approverUserIds": approvers,
+            }),
+        }
+    return configs
 
 
 def _topological_order(nodes: list, edges: list) -> list:
@@ -220,7 +200,7 @@ def _node_keys(ordered: list) -> dict[str, str]:
     return keys
 
 
-def _compile_node(node: dict, key: str, order: int) -> dict:
+def _compile_node(node: dict, key: str, order: int, dispatch: dict | None = None) -> dict:
     node_type = _CANVAS_TO_DEFINITION.get(node.get("type"))
     if node_type is None:
         raise TeamDomainError("workflow_node_type_unknown", f"Unknown canvas node type '{node.get('type')}'")
@@ -233,25 +213,9 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
         "retries": _optional_int(data.get("retries")),
     }
     try:
-        if node_type == "ai" or node_type == "condition":
-            # 条件节点的判断本身是一次 AI turn，命名 expert 与 AI 节点同构；
-            # 分支来自带 label 的出边，随整图拓扑校验
+        if node_type == "ai":
             compiled["expertId"] = _text(data.get("expertId"))
             compiled["prompt"] = _text(data.get("prompt"))
-            if node_type == "condition":
-                selection_mode = str(data.get("selectionMode") or "single").strip()
-                if selection_mode not in ("single", "multiple"):
-                    raise ValueError("selectionMode must be single or multiple")
-                if data.get("internalRouter"):
-                    compiled["internalRouter"] = True
-                if data.get("byHuman"):
-                    compiled["byHuman"] = True
-                dispatch_approvers = _approver_user_ids(data)
-                if dispatch_approvers:
-                    compiled["approverUserIds"] = dispatch_approvers
-                # single 是缺省且不进入规范形，保持既有定义哈希稳定
-                if selection_mode == "multiple":
-                    compiled["selectionMode"] = "multiple"
             # 连接绑定（连接管理设计 §6）：仅连接名进 definition，凭据永不入
             conn_map = data.get("connections")
             if isinstance(conn_map, dict) and conn_map:
@@ -276,6 +240,8 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
                 value = _text(data.get(field))
                 if value:
                     compiled[field] = value
+        if dispatch:
+            compiled["dispatch"] = {k: v for k, v in dispatch.items() if v is not None}
     except ValueError as exc:
         raise TeamDomainError("workflow_node_invalid", str(exc))
 
@@ -313,28 +279,27 @@ def _compile_node(node: dict, key: str, order: int) -> dict:
     return {k: v for k, v in compiled.items() if v is not None}
 
 
-def _validate_condition_branches(nodes: list, edges: list) -> None:
-    """条件节点按 label 路由：出边必须都有 label 且互不重复——否则执行时
-    agent 无法命名要走的分支（或选择有歧义），在编排期就拒绝。"""
-    condition_keys = {n["key"] for n in nodes if n["type"] == NODE_TYPE_CONDITION}
-    if not condition_keys:
+def _validate_dispatch_branches(nodes: list, edges: list) -> None:
+    """分派源的出边必须有唯一名称；自动分派必须有可验证的判断员工。"""
+    dispatch_keys = {n["key"] for n in nodes if n.get("dispatch")}
+    if not dispatch_keys:
         return
-    outgoing: dict[str, list[str | None]] = {key: [] for key in condition_keys}
+    outgoing: dict[str, list[str | None]] = {key: [] for key in dispatch_keys}
     for edge in edges:
-        if edge["source"] in condition_keys:
+        if edge["source"] in dispatch_keys:
             outgoing[edge["source"]].append(edge.get("label"))
     for key, labels in outgoing.items():
         if len(labels) < 2:
-            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' requires at least two outgoing branches")
+            raise TeamDomainError("workflow_graph_invalid", f"Dispatch node '{key}' requires at least two outgoing branches")
         if any(not str(label or "").strip() for label in labels):
-            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has an unlabelled branch")
+            raise TeamDomainError("workflow_graph_invalid", f"Dispatch node '{key}' has an unlabelled branch")
         if len({str(label).strip() for label in labels}) != len(labels):
-            raise TeamDomainError("workflow_graph_invalid", f"Condition node '{key}' has duplicate branch labels")
+            raise TeamDomainError("workflow_graph_invalid", f"Dispatch node '{key}' has duplicate branch labels")
     for node in nodes:
-        # 由审批人选下一步的节点不调模型，不需要判断员工。
-        if (node["type"] == NODE_TYPE_CONDITION and not node.get("byHuman")
-                and not node.get("expertId") and not node.get("internalRouter")):
-            raise TeamDomainError("workflow_node_invalid", f"Condition node '{node['key']}' requires an agent")
+        dispatch = node.get("dispatch") or {}
+        if (dispatch and not dispatch.get("byHuman")
+                and not dispatch.get("expertId") and not dispatch.get("internalRouter")):
+            raise TeamDomainError("workflow_node_invalid", f"Dispatch node '{node['key']}' requires an agent")
 
 
 def _drop_child_issue_outside_branches(nodes: list, edges: list) -> None:
@@ -386,7 +351,7 @@ def _validate_status_writers(nodes: list, edges: list) -> None:
             branch_paths = []
             for path in paths[source]:
                 branch = dict(path)
-                if node["type"] == "condition" and node.get("selectionMode") != "multiple":
+                if node.get("dispatch") and node["dispatch"].get("mode") != "multiple":
                     branch[source] = edge["target"]
                 branch_paths.append(branch)
             target = edge["target"]
@@ -421,12 +386,12 @@ def _validate_status_writers(nodes: list, edges: list) -> None:
 
 
 def _validate_edge_labels(nodes: list, edges: list) -> None:
-    condition_keys = {n["key"] for n in nodes if n["type"] == NODE_TYPE_CONDITION}
+    dispatch_keys = {n["key"] for n in nodes if n.get("dispatch")}
     for edge in edges:
-        if edge["source"] not in condition_keys and str(edge.get("label") or "").strip():
+        if edge["source"] not in dispatch_keys and str(edge.get("label") or "").strip():
             raise TeamDomainError(
                 "workflow_graph_invalid",
-                f"Only condition nodes may label outgoing edges: '{edge['source']}'")
+                f"Only dispatch nodes may label outgoing edges: '{edge['source']}'")
 
 
 def _text(value) -> str | None:

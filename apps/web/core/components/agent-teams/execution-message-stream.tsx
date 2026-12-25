@@ -28,7 +28,6 @@ import { CommentCreate } from "@/components/comments/comment-create";
 import { AgentRunSummaryCard, isRunSummaryComment } from "@/components/agent-teams/agent-run-summary-card";
 import { AgentRoundBubble } from "@/components/agent-teams/agent-round-bubble";
 import { ApprovalInlineCard } from "@/components/agent-teams/approval-inline-card";
-import { suggestRedoAction, type RedoAction } from "@/components/agent-teams/redo-action";
 import { ApprovalCandidateEditor } from "@/components/agent-teams/approval-candidate-editor";
 import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel-button";
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
@@ -46,12 +45,10 @@ import { useUser } from "@/hooks/store/user";
 // services
 import type { AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 import {
-  orchestrationService,
   type ApprovalAnswer,
   type BranchSupplement,
   type OrchestrationApproval,
   type OrchestrationTimelineEvent,
-  type RedoPreview,
 } from "@/services/agent-teams/orchestration.service";
 
 type Props = {
@@ -293,95 +290,18 @@ function StreamApprovalCard(props: {
   onCancelExecution: () => Promise<void>;
 }) {
   const { approval, workspaceSlug, answering, canManage, onSaved, onAnswer, onCancelExecution } = props;
-  const { t } = useTranslation();
   const [textAnswer, setTextAnswer] = useState("");
-  const [redoCandidates, setRedoCandidates] = useState<Array<{ key: string; name: string }>>([]);
-  const [redoPreview, setRedoPreview] = useState<RedoPreview | null>(null);
-  const [redoPreviewError, setRedoPreviewError] = useState("");
-  const [lastReject, setLastReject] = useState<ApprovalAnswer | null>(null);
-  const [redoAction, setRedoAction] = useState<RedoAction>("redispatch");
-  const [redoActionTouched, setRedoActionTouched] = useState(false);
   const [attachments, setAttachments] = useState<AnswerAttachment[]>(() =>
     (approval.attachments ?? []).map((a) => ({ id: a.id, name: a.name, status: "done" }))
   );
   useEffect(() => {
     setTextAnswer("");
-    setRedoCandidates([]);
-    setRedoPreview(null);
-    setRedoPreviewError("");
-    setLastReject(null);
-    setRedoAction("redispatch");
-    setRedoActionTouched(false);
     setAttachments((approval.attachments ?? []).map((a) => ({ id: a.id, name: a.name, status: "done" })));
     // 只在新单据时重置；轮询与其他卡片作答不覆盖本卡草稿。
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [approval.id]);
-  // confirmedRedo：用户在影响预览里确认了驳回（此前 reason 必填，现在以 answer 携带）。
-  const submit = async (answer: ApprovalAnswer, confirmedRedo = false) => {
-    const { decision, reason = "" } = answer;
-    let action = redoAction;
-    if (decision === "rejected") {
-      setLastReject(answer);
-      if (!redoActionTouched) {
-        action = suggestRedoAction(reason) ?? redoAction;
-        setRedoAction(action);
-      }
-    }
-    if (decision === "rejected" && !confirmedRedo && !answer.retryRouting) {
-      setRedoPreviewError("");
-      try {
-        const preview = await orchestrationService.previewApprovalRedo(
-          workspaceSlug,
-          approval.id,
-          reason,
-          answer.targetNodeRef,
-          action
-        );
-        setRedoPreview(preview);
-      } catch (error) {
-        const typed = error as { code?: string; candidates?: Array<{ key: string; name: string }> };
-        if (typed.code === "redo_target_required") setRedoCandidates(typed.candidates ?? []);
-        else setRedoPreviewError(t("agent_teams_redo_preview_failed"));
-      }
-      return;
-    }
-    try {
-      await onAnswer(approval.id, { ...answer, redoAction: action });
-      setRedoCandidates([]);
-      setRedoPreview(null);
-      setLastReject(null);
-    } catch (error) {
-      const typed = error as { code?: string; candidates?: Array<{ key: string; name: string }> };
-      if (typed.code === "redo_target_required") setRedoCandidates(typed.candidates ?? []);
-    }
-  };
   return (
     <div>
-      {approval.humanNode ? (
-        <div
-          className="mb-2 flex flex-wrap items-center gap-2 text-12 text-tertiary"
-          role="group"
-          aria-label={t("agent_teams_redo_action_hint")}
-        >
-          <span>{t("agent_teams_redo_action_hint")}</span>
-          {(["redo_content", "redispatch"] as const).map((action) => (
-            <Button
-              key={action}
-              stretch="auto"
-              variant={redoAction === action ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={redoAction === action}
-              onClick={() => {
-                setRedoPreview(null);
-                setRedoCandidates([]);
-                setRedoAction(action);
-                setRedoActionTouched(true);
-              }}
-              label={t(action === "redo_content" ? "agent_teams_redo_content" : "agent_teams_redispatch")}
-            />
-          ))}
-        </div>
-      ) : null}
       <ApprovalInlineCard
         approval={approval}
         workspaceSlug={workspaceSlug}
@@ -390,7 +310,7 @@ function StreamApprovalCard(props: {
         onTextChange={setTextAnswer}
         attachments={attachments}
         onAttachmentsChange={setAttachments}
-        onAnswer={(answer) => void submit(answer)}
+        onAnswer={(answer) => onAnswer(approval.id, answer)}
         onCancelExecution={onCancelExecution}
         actionSlot={
           canManage && approval.humanNode ? (
@@ -398,63 +318,6 @@ function StreamApprovalCard(props: {
           ) : null
         }
       />
-      {redoPreviewError ? (
-        <p className="mt-2 text-12 text-danger-primary" role="alert">
-          {redoPreviewError}
-        </p>
-      ) : null}
-      {redoPreview && lastReject ? (
-        <div className="mt-2 grid gap-2 rounded-md border border-warning-subtle bg-warning-subtle p-3" role="alert">
-          <p className="text-12 font-medium text-primary">{t("agent_teams_redo_preview_title")}</p>
-          <p className="text-12 text-secondary">
-            {t("agent_teams_redo_preview_affected", {
-              steps: redoPreview.affectedSteps.map((step) => step.name).join("、"),
-            })}
-          </p>
-          <p className="text-12 text-secondary">
-            {redoPreview.preservedSteps.length
-              ? t("agent_teams_redo_preview_preserved", {
-                  steps: redoPreview.preservedSteps.map((step) => step.name).join("、"),
-                })
-              : t("agent_teams_redo_preview_preserved_empty")}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              stretch="auto"
-              variant="primary"
-              size="lg"
-              disabled={!!answering}
-              label={t("agent_teams_redo_preview_confirm")}
-              onClick={() => void submit({ ...lastReject, targetNodeRef: redoPreview.target.key }, true)}
-            />
-            <Button
-              stretch="auto"
-              variant="secondary"
-              size="lg"
-              label={t("agent_teams_cancel")}
-              onClick={() => setRedoPreview(null)}
-            />
-          </div>
-        </div>
-      ) : null}
-      {redoCandidates.length > 0 && lastReject ? (
-        <div className="mt-2 rounded-md border border-subtle bg-layer-1 p-3">
-          <p className="mb-2 text-12 text-secondary">{t("agent_teams_error_redo_target_required")}</p>
-          <div className="flex flex-wrap gap-2">
-            {redoCandidates.map((candidate) => (
-              <Button
-                key={candidate.key}
-                stretch="auto"
-                variant="secondary"
-                size="sm"
-                label={candidate.name}
-                disabled={!!answering}
-                onClick={() => void submit({ ...lastReject, targetNodeRef: candidate.key })}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

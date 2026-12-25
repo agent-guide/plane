@@ -74,8 +74,9 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
       // C9：作答后失效工作卡执行面板缓存（两入口作答态互通）
       mutate((k) => Array.isArray(k) && k[0] === "orchestration" && k[1] === "work-item-runtime");
     } catch (error) {
-      // 有注册码就按码出产品文案（如「请先填写说明或附上文件」），没有才退到通用失败提示。
+      // 有注册码就按码出产品文案；同时交回共享驳回组件处理候选上级等后续交互。
       setErrorKey((error as { code?: string } | null)?.code || "answer");
+      throw error;
     } finally {
       setAnswering("");
     }
@@ -222,7 +223,7 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
               disabled={answering !== ""}
             />
           }
-          onAnswer={(answer) => void handleAnswer(answer)}
+          onAnswer={handleAnswer}
           onCancelExecution={handleCancelExecution}
         />
       </div>

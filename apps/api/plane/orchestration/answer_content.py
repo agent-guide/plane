@@ -34,9 +34,13 @@ def valid_answer_attachment_ids(approval, requested: list[str], *, include_all_m
 
 
 def choice_target(definition: dict, node_ref: str) -> dict | None:
-    """人工节点的内部选路节点，或兜底选路单所在的条件节点本身。"""
-    from .graph_utils import human_choice_target
-    target = human_choice_target(definition, node_ref)
+    """新定义的分派源节点本身；旧冻结快照仍返回原内部选路节点。"""
+    source = next((node for node in (definition.get("nodes") or [])
+                   if node.get("key") == node_ref and node.get("dispatch")), None)
+    if source is not None:
+        return source
+    from .graph_utils import manual_dispatch_source
+    target = manual_dispatch_source(definition, node_ref)
     if target is not None:
         return target
     return next((node for node in (definition.get("nodes") or [])
@@ -125,12 +129,18 @@ def persist_answer_content(*, approval, content: dict, result_extra: dict | None
     with transaction.atomic():
         approval.branch_supplements = content["branchSupplements"]
         approval.save(update_fields=["branch_supplements", "selected_branches", "updated_at"])
-        NodeRuntimeRecord.objects.filter(
+        record = NodeRuntimeRecord.objects.select_for_update().filter(
             execution=approval.execution, node_key=approval.node_ref,
-        ).update(result={
-            "output": content["output"],
-            "branchSupplements": content["branchOutputs"],
-            **(result_extra or {}),
-        })
+        ).first()
+        if record is not None:
+            record.result = {
+                **(record.result or {}),
+                # Agent 分派兜底的说明不能覆盖已完成业务产出。
+                "output": ((record.result or {}).get("output") or "")
+                if (record.result or {}).get("businessCompletedAt") else content["output"],
+                "branchSupplements": content["branchOutputs"],
+                **(result_extra or {}),
+            }
+            record.save(update_fields=["result", "updated_at"])
         if apply_selection is not None:
             apply_selection()

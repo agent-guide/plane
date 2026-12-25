@@ -190,6 +190,19 @@ def _validate_version_roster(version: "WorkflowVersion", team: AgentTeam) -> Non
         .values_list("user_id", flat=True))
     from .issue_state_sync import approver_user_ids_of
     for node in nodes:
+        dispatch = node.get("dispatch") or {}
+        if dispatch:
+            dispatch_approvers = dispatch.get("approverUserIds") or []
+            if any(str(u) not in {str(v) for v in human_ids} for u in dispatch_approvers):
+                raise TeamDomainError(
+                    "workflow_approver_not_in_team",
+                    f"Node '{node.get('name') or node.get('key')}' references a dispatch approver outside the team roster")
+            dispatch_expert = dispatch.get("expertId") or ""
+            if (dispatch_expert and dispatch_expert not in agent_ids
+                    and not dispatch.get("internalRouter")):
+                raise TeamDomainError(
+                    "workflow_agent_not_in_team",
+                    f"Node '{node.get('name') or node.get('key')}' references a dispatch agent outside the team roster")
         if node.get("type") in ("ai", "condition"):
             dispatch_approvers = approver_user_ids_of(node) if node.get("type") == "condition" else []
             if any(str(u) not in {str(v) for v in human_ids} for u in dispatch_approvers):

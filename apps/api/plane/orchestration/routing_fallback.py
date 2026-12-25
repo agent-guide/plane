@@ -14,7 +14,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from .execution_status import refresh_execution_status
-from .graph_utils import condition_branch_labels, human_choice_target, pruned_node_keys
+from .graph_utils import condition_branch_labels, manual_dispatch_source, pruned_node_keys
+from .dispatch_state import dispatch_config, dispatch_state, record_dispatch_attempt, selection_mode
 from .models import BusinessApproval, BusinessApprovalCandidate
 from .node_runtime import NodeRuntimeRecord
 from .services import TeamDomainError
@@ -26,7 +27,7 @@ HUMAN_DECIDED_QUESTION = "请选择下一步。"
 def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
     labels = condition_branch_labels(_definition(execution), node["key"])
     options = [{"label": label, "value": label} for label in labels]
-    human_decided = bool(node.get("byHuman"))
+    human_decided = bool((node.get("dispatch") or {}).get("byHuman") or node.get("byHuman"))
     with transaction.atomic():
         locked = type(execution).objects.select_for_update().get(id=execution.id)
         approval, _ = BusinessApproval.objects.get_or_create(
@@ -39,7 +40,8 @@ def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
             },
         )
         humans = locked.binding.team.members.filter(kind="human", enabled=True).select_related("user")
-        approver_ids = [str(v) for v in (node.get("approverUserIds") or [])]
+        approver_ids = [str(v) for v in (node.get("approverUserIds")
+                        or (node.get("dispatch") or {}).get("approverUserIds") or [])]
         if approver_ids:
             # 指定了选择人：只发给他们；人选不了时由团队负责人/工作区管理员调整候选人。
             humans = humans.filter(user_id__in=approver_ids)
@@ -47,15 +49,18 @@ def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
             BusinessApprovalCandidate(approval=approval, user=member.user)
             for member in humans if not approval.candidates.filter(user=member.user).exists()
         ])
-        if human_decided:
-            # 不是失败后的补救，节点记录上不留错误。
-            NodeRuntimeRecord.objects.filter(execution=locked, node_key=node["key"]).update(
-                status=NodeRuntimeRecord.Status.WAITING_HUMAN)
-        else:
-            NodeRuntimeRecord.objects.filter(execution=locked, node_key=node["key"]).update(
-                status=NodeRuntimeRecord.Status.WAITING_HUMAN,
-                result={"error_normalized": {"code": "branch_selection_required"}},
-            )
+        record, _ = NodeRuntimeRecord.objects.get_or_create(execution=locked, node_key=node["key"])
+        result = dict(record.result or {})
+        if not human_decided:
+            result["error_normalized"] = {"code": "branch_selection_required"}
+        if dispatch_config(node) and dispatch_state(result).get("status") != "waiting_human":
+            result = record_dispatch_attempt(
+                result, status="waiting_human",
+                error={"code": "branch_selection_required", "detail": "Automatic dispatch needs a human choice"})
+        NodeRuntimeRecord.objects.filter(id=record.id).update(
+            status=NodeRuntimeRecord.Status.WAITING_HUMAN,
+            result=result,
+        )
     refresh_execution_status(execution, event_id=f"branch-selection:{approval.id}")
     return approval
 
@@ -67,28 +72,45 @@ def normalize_selection(*, definition: dict, node_key: str, selected: list) -> l
     chosen = list(dict.fromkeys(str(v).strip() for v in selected if str(v).strip()))
     if not chosen or any(v not in labels for v in chosen):
         raise TeamDomainError("next_step_required", "Choose one or more valid branches")
-    if node.get("selectionMode") != "multiple" and len(chosen) != 1:
+    if selection_mode(node) != "multiple" and len(chosen) != 1:
         raise TeamDomainError("next_step_required", "Choose exactly one branch")
     return chosen
 
 
-def record_branch_choice(*, execution, node_key: str, selected: list) -> list[str]:
-    """把人选的分支写进分派节点记录（成功），并把没选中的分支标为跳过。"""
+def record_branch_choice(*, execution, node_key: str, selected: list,
+                         complete_node: bool = True, source: str = "human",
+                         expected_attempt: int | None = None) -> list[str]:
+    """把选择写入真实分派源；新定义不创建或依赖内部 condition 记录。"""
     definition = _definition(execution)
     chosen = normalize_selection(definition=definition, node_key=node_key, selected=selected)
+    node = next(n for n in definition.get("nodes", []) if n.get("key") == node_key)
     with transaction.atomic():
+        execution = type(execution).objects.select_for_update().get(id=execution.id)
+        if execution.business_status in ("completed", "failed", "cancelled"):
+            raise TeamDomainError("approval_already_settled", "Execution is already terminal")
         record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
         record = NodeRuntimeRecord.objects.select_for_update().get(id=record.id)
+        if expected_attempt is not None and dispatch_config(node):
+            current = (record.result or {}).get("dispatch") or {}
+            if (int(current.get("attempt") or 1) != expected_attempt
+                    or current.get("status") != "running"):
+                raise TeamDomainError("approval_already_settled", "Dispatch attempt is stale")
         result = dict(record.result or {})
         result.pop("error", None)
         result.pop("error_normalized", None)
-        result.update({"chosenBranches": chosen, "selectionSource": "human"})
-        record.status = NodeRuntimeRecord.Status.SUCCESS
+        if dispatch_config(node):
+            result = record_dispatch_attempt(
+                result, status="success", chosen=chosen, source=source)
+        else:
+            # 旧冻结快照继续在原 condition 记录中保存选择。
+            result.update({"chosenBranches": chosen, "selectionSource": source})
+        if complete_node or not dispatch_config(node):
+            record.status = NodeRuntimeRecord.Status.SUCCESS
         record.result = result
         record.save(update_fields=["status", "result", "updated_at"])
-        choices = dict(NodeRuntimeRecord.objects.filter(
-            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-        ).values_list("node_key", "result__chosenBranches"))
+        from .dispatch_state import choice_map
+        choices = choice_map(NodeRuntimeRecord.objects.filter(
+            execution=execution, status=NodeRuntimeRecord.Status.SUCCESS))
         choices[node_key] = chosen
         NodeRuntimeRecord.objects.filter(
             execution=execution, node_key__in=pruned_node_keys(definition, choices),
@@ -121,18 +143,23 @@ def apply_human_next_step(*, execution, node_ref: str, selected: list) -> list[s
     必须在人工确认节点收口之前调用：传感器读到人工节点成功时分派节点已是成功，
     不会再把它当待执行节点拉起。节点未勾选「由审批人选下一步」时返回 None。
     """
-    target = human_choice_target(_definition(execution), node_ref)
+    target = manual_dispatch_source(_definition(execution), node_ref)
     if target is None:
         return None
-    chosen = record_branch_choice(execution=execution, node_key=target["key"], selected=selected)
-    record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_ref)
-    record.result = {**(record.result or {}), "chosenBranches": chosen}
-    record.save(update_fields=["result", "updated_at"])
+    is_source = target["key"] == node_ref
+    chosen = record_branch_choice(
+        execution=execution, node_key=target["key"], selected=selected,
+        complete_node=not is_source)
+    if not is_source:
+        # 旧冻结快照保留人工源上的镜像字段。
+        record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_ref)
+        record.result = {**(record.result or {}), "chosenBranches": chosen}
+        record.save(update_fields=["result", "updated_at"])
     return chosen
 
 
 def requires_human_choice(*, definition: dict, node_ref: str) -> bool:
-    return human_choice_target(definition, node_ref) is not None
+    return manual_dispatch_source(definition, node_ref) is not None
 
 
 def retry_branch_selection(*, approval: BusinessApproval) -> None:
@@ -144,6 +171,24 @@ def retry_branch_selection(*, approval: BusinessApproval) -> None:
         # 这个节点从不调模型，没有可重试的自动分派。
         raise TeamDomainError("workflow_node_invalid", "Choose branches to continue")
     record = NodeRuntimeRecord.objects.select_for_update().get(execution=execution, node_key=approval.node_ref)
+    if dispatch_config(node):
+        result = record_dispatch_attempt(record.result, status="running", advance=True)
+        dispatch_attempt = result["dispatch"]["attempt"]
+        record.status = NodeRuntimeRecord.Status.RUNNING
+        record.result = result
+        record.save(update_fields=["status", "result", "updated_at"])
+        approval.result = BusinessApproval.Result.SUPERSEDED
+        approval.answered_at = timezone.now()
+        approval.answered_by = None
+        approval.save(update_fields=["result", "answered_at", "answered_by", "updated_at"])
+        refresh_execution_status(execution, event_id=f"branch-retry:{approval.id}:{dispatch_attempt}")
+        defer_command(
+            idempotency_key=f"dispatch_call:{execution.id}:{approval.node_ref}:{record.attempt}:{dispatch_attempt}",
+            task_name="orchestration.agent_invoke",
+            payload={"executionId": str(execution.id), "nodeKey": approval.node_ref,
+                     "attempt": dispatch_attempt, "dispatchOnly": True},
+            lock=node_lock(str(execution.id), approval.node_ref))
+        return
     attempt = snapshot_attempt(record, reason=AttemptReason.ASK_ANSWER, trigger="Retry automatic routing")
     record.failure_retries = 0
     record.human_answer = ""

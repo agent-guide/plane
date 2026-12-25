@@ -58,6 +58,10 @@ def _is_fork(node: dict, successors: dict[str, list[str]]) -> bool:
     """几条分支同时出发：普通多条出边，或可走多条的分派。只走一条的分派是互斥选择。"""
     if len(successors[node["key"]]) < 2:
         return False
+    dispatch = node.get("dispatch") or {}
+    if dispatch:
+        return dispatch.get("mode") == "multiple"
+    # 旧冻结快照仍按内部 condition 的 selectionMode 解释。
     return not (node.get("type") == "condition" and node.get("selectionMode") != "multiple")
 
 

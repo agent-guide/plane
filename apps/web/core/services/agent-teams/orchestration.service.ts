@@ -1014,8 +1014,8 @@ export async function saveApprovalBranchSupplement(
 
 export type RedoPreview = {
   target: { key: string; name: string };
-  affectedSteps: Array<{ key: string; name: string }>;
-  preservedSteps: Array<{ key: string; name: string }>;
+  affectedSteps: Array<{ key: string; name: string; nodeType?: string }>;
+  preservedSteps: Array<{ key: string; name: string; nodeType?: string }>;
 };
 
 export type DispatchPreviewResult = {

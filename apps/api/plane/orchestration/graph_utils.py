@@ -67,6 +67,20 @@ def human_choice_target(definition: dict, node_key: str) -> dict | None:
     )
 
 
+def manual_dispatch_source(definition: dict, node_key: str) -> dict | None:
+    """新定义直接返回人工源节点；旧冻结快照仍返回其内部选路节点。"""
+    source = next((n for n in (definition.get("nodes") or []) if n.get("key") == node_key), None)
+    if source and (source.get("dispatch") or {}).get("byHuman"):
+        return source
+    return human_choice_target(definition, node_key)
+
+
+def dispatch_source_keys(definition: dict) -> set[str]:
+    """新分派源与旧冻结 condition 都参与可达性计算。"""
+    return {n.get("key") for n in (definition.get("nodes") or [])
+            if n.get("dispatch") or n.get("type") == "condition"}
+
+
 def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None]) -> set[str]:
     """按各条件节点已选 label 集合计算不可达节点。
 
@@ -78,7 +92,7 @@ def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None
     keys = [n.get("key") for n in nodes]
     if not edges:
         return set()
-    condition_keys = {n.get("key") for n in nodes if n.get("type") == "condition"}
+    dispatch_keys = dispatch_source_keys(definition)
     targets = {e.get("target") for e in edges}
     frontier = [key for key in keys if key not in targets]
     reachable: set[str] = set()
@@ -87,7 +101,7 @@ def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None
         if current in reachable:
             continue
         reachable.add(current)
-        raw = choices.get(current) if current in condition_keys else None
+        raw = choices.get(current) if current in dispatch_keys else None
         if isinstance(raw, str):
             selected = {raw}
         elif isinstance(raw, (list, tuple, set)):
@@ -107,7 +121,8 @@ def pruned_node_keys(definition: dict, choices: dict[str, list[str] | str | None
     return {key for key in keys} - reachable
 
 
-def nearest_redo_targets(definition: dict, node_key: str, node_types: set[str]) -> list[dict]:
+def nearest_redo_targets(definition: dict, node_key: str, node_types: set[str],
+                         *, dispatch_only: bool = False) -> list[dict]:
     """每条上游路径最近的可重做节点；多条路径命中不同目标时全部返回。
 
     命中目标后不再沿该路径继续向上，避免把近端与共享远端祖先同时作为候选。
@@ -116,6 +131,8 @@ def nearest_redo_targets(definition: dict, node_key: str, node_types: set[str]) 
     edges = definition.get("edges") or []
     by_key = {n.get("key"): n for n in (definition.get("nodes") or [])}
     found: set[str] = set()
+    has_dispatch = any(n.get("dispatch") or n.get("type") == "condition"
+                       for n in (definition.get("nodes") or []))
 
     def walk(current: str, path: set[str]) -> None:
         parents = [e.get("source") for e in edges if e.get("target") == current]
@@ -123,7 +140,9 @@ def nearest_redo_targets(definition: dict, node_key: str, node_types: set[str]) 
             if parent in path:  # 定义已校验无环；防御非法历史定义
                 continue
             node = by_key.get(parent) or {}
-            if node.get("type") in node_types:
+            if node.get("type") in node_types and (
+                    not dispatch_only or not has_dispatch
+                    or node.get("dispatch") or node.get("type") == "condition"):
                 found.add(parent)
             else:
                 walk(parent, path | {parent})

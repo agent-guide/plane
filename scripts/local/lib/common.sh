@@ -60,6 +60,39 @@ DB_URL="${DB_URL:-$(grep -E '^DATABASE_URL=' "$API_DIR/.env" 2>/dev/null | tail 
 step() { echo "==== $* ===="; }
 ok()   { echo "  ✅ $*"; }
 fail() { echo "  ❌ $*" >&2; exit 1; }
+
+assert_execution_children() { # assert_execution_children <root_issue_id> <node_key=node_status>...
+  local issue_id=$1
+  shift
+  (
+    cd "$API_DIR" && set -a && source .env && set +a
+    .venv/bin/python manage.py shell -c "
+import json
+from plane.orchestration.issue_state_sync import CHILD_NODE_STATE_ROLES
+from plane.orchestration.models import ExecutionIssueLink, WorkItemExecution
+raw = '''$*'''.strip()
+expected = dict(item.split('=', 1) for item in raw.split()) if raw else {}
+execution = WorkItemExecution.objects.filter(issue_id='$issue_id').order_by('-created_at').first()
+assert execution is not None, '主卡没有执行记录'
+links = list(ExecutionIssueLink.objects.filter(execution=execution).select_related('issue__state'))
+actual = {link.node_key: link for link in links}
+assert set(actual) == set(expected), f'子卡分支不符: expected={sorted(expected)}, actual={sorted(actual)}'
+records = {record.node_key: record.status for record in execution.node_records.all()}
+result = []
+for key, status in expected.items():
+    link = actual[key]
+    child = link.issue
+    assert str(child.parent_id) == str(execution.issue_id), f'{key} 子卡父项错误'
+    assert str(child.project_id) == str(execution.issue.project_id), f'{key} 子卡项目错误'
+    assert records.get(key) == status, f'{key} 节点状态错误: {records.get(key)}'
+    expected_role = CHILD_NODE_STATE_ROLES[status]
+    assert child.state.external_id == expected_role, f'{key} 子卡状态错误: {child.state.external_id} != {expected_role}'
+    result.append({'node': key, 'issue': child.name, 'parent': str(child.parent_id), 'status': child.state.external_id})
+print(json.dumps(result, ensure_ascii=False))
+"
+  ) || fail "子卡数量、父子关系或终态不符合预期"
+  ok "子卡数量、父子关系、节点与子卡终态均正确：$*"
+}
 warn() { echo "  ⚠️  $*" >&2; }   # 非致命提示（smoke 12-02 实证缺失：set -e 下 127 直接中断）
 hint() { echo "  💡 $*"; }
 

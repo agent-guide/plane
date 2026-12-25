@@ -24,18 +24,27 @@ step "① 登录并创建独立并行项目"
 CSRF=$(curl -s -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
 curl -s -o /dev/null -b "$JAR" -c "$JAR" -X POST "$API/auth/sign-in/" -H "X-CSRFToken: $CSRF" -H 'Referer: http://localhost:3000/' --data-urlencode "email=$PLANE_ADMIN_EMAIL" --data-urlencode "password=$PLANE_ADMIN_PASSWORD"
 CSRF=$(curl -s -b "$JAR" -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
-call POST "$BASE/projects/" --json "{\"name\":\"parallel$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/dispatch-p.json
-PID=$(jq "d['id']" < /tmp/dispatch-p.json); PBASE="$BASE/projects/$PID"
 UID_ME=$(curl -s -b "$JAR" "$API/api/users/me/" | jq "d['id']")
-call POST "$BASE/agent-teams/" --json "{\"name\":\"dispatch-team-$STAMP\",\"objective\":\"parallel\"}" >/tmp/dispatch-t.json
-TID=$(jq "d['id']" < /tmp/dispatch-t.json)
-call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
-call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
-call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
-call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+if [ "${FIXED_PROJECT_ID:-}" ]; then
+  PID="$FIXED_PROJECT_ID"; TID="${FIXED_TEAM_ID:?固定项目必须同时提供 FIXED_TEAM_ID}"
+  PBASE="$BASE/projects/$PID"
+  if ! curl -s -b "$JAR" "$BASE/agent-teams/$TID/" | grep -q 'agent:orch-v2:chat-employee'; then
+    call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
+  fi
+  ok "复用固定验收项目与团队，不新建项目"
+else
+  call POST "$BASE/projects/" --json "{\"name\":\"parallel$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/dispatch-p.json
+  PID=$(jq "d['id']" < /tmp/dispatch-p.json); PBASE="$BASE/projects/$PID"
+  call POST "$BASE/agent-teams/" --json "{\"name\":\"dispatch-team-$STAMP\",\"objective\":\"parallel\"}" >/tmp/dispatch-t.json
+  TID=$(jq "d['id']" < /tmp/dispatch-t.json)
+  call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
+  call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
+  call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
+  call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+fi
 call POST "$PBASE/workflows/" --json "{\"name\":\"dispatch-flow-$STAMP\",\"description\":\"parallel\"}" >/tmp/dispatch-w.json
 WID=$(jq "d['id']" < /tmp/dispatch-w.json)
-GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"agent\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"普通处理\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"加急处理\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
+GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"agent\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"childIssue\":true,\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"childIssue\":true,\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"普通处理\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"加急处理\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\",\"approverUserIds\":[\"$UID_ME\"]}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
 call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":$GRAPH}" >/dev/null
 call POST "$PBASE/workflows/$WID/versions/" --json '{}' >/tmp/dispatch-v.json
 VID=$(jq "d['id']" < /tmp/dispatch-v.json)
@@ -81,9 +90,9 @@ if [ "${PAUSE_BEFORE_ANSWER:-0}" = 1 ]; then
 fi
 call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved","reason":"选路公共说明","selectedBranches":["普通处理","加急处理"],"branchSupplements":[{"branch":"普通处理","reason":"普通方向补充","attachmentIds":[]},{"branch":"加急处理","reason":"加急方向补充","attachmentIds":[]}]}' >/dev/null
 ok "人工同时选择两条合法分支，未重做上游"
-ROUTE_OUTPUT=$(cd "$API_DIR" && set -a && source .env && set +a && .venv/bin/python manage.py shell -c "from plane.orchestration.models import NodeRuntimeRecord; r=NodeRuntimeRecord.objects.get(execution__issue_id='$ISSUE',node_key='dispatch_start_1'); print(r.result.get('output')); print([x.get('output') for x in r.result.get('branchSupplements',[])])" 2>/dev/null | tail -2 | tr '\n' ' ')
-[[ "$ROUTE_OUTPUT" == *"选路公共说明"* && "$ROUTE_OUTPUT" == *"普通方向补充"* && "$ROUTE_OUTPUT" == *"加急方向补充"* ]] \
-  && ok "兜底选路同样保存公共说明和两个方向的补充" || fail "兜底选路未保存公共/方向补充：${ROUTE_OUTPUT}"
+ROUTE_OUTPUT=$(cd "$API_DIR" && set -a && source .env && set +a && .venv/bin/python manage.py shell -c "from plane.orchestration.models import NodeRuntimeRecord; r=NodeRuntimeRecord.objects.get(execution__issue_id='$ISSUE',node_key='start_0'); print(r.result.get('output')); print(r.result.get('dispatch',{}).get('chosenBranches')); print([x.get('output') for x in r.result.get('branchSupplements',[])])" 2>/dev/null | tail -3 | tr '\n' ' ')
+[[ "$ROUTE_OUTPUT" == *"['普通处理', '加急处理']"* && "$ROUTE_OUTPUT" == *"普通方向补充"* && "$ROUTE_OUTPUT" == *"加急方向补充"* && "$ROUTE_OUTPUT" != 选路公共说明* ]] \
+  && ok "兜底选择保存到 Agent 源节点，方向补充完整且未覆盖业务产出" || fail "源节点分派结果或产出不对：${ROUTE_OUTPUT}"
 SECONDS=0
 while :; do
   RUNNING=$(curl -s -b "$JAR" "$RUNTIME" | jq "len([s for s in d.get('activeSteps',[]) if s['status']=='running' and s.get('startedAt')])")
@@ -109,8 +118,10 @@ approve_node final
 SECONDS=0
 while :; do
   ST=$(curl -s -b "$JAR" "$RUNTIME" | jq "d.get('businessStatus') or ''")
-  [ "$ST" = completed ] && { ok "真实人工选路恢复并行汇合验收通过（completed）"; exit 0; }
+  [ "$ST" = completed ] && break
   [ "$ST" = failed ] && fail "执行失败"
   [ $SECONDS -ge 60 ] && fail "执行未收口（${ST}）"
   sleep 2
 done
+assert_execution_children "$ISSUE" agentA_1=success agentB_2=success
+ok "真实人工选路恢复并行汇合与子卡验收通过（completed）"

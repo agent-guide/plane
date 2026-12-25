@@ -24,18 +24,27 @@ step "① 登录并创建独立并行项目"
 CSRF=$(curl -s -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
 curl -s -o /dev/null -b "$JAR" -c "$JAR" -X POST "$API/auth/sign-in/" -H "X-CSRFToken: $CSRF" -H 'Referer: http://localhost:3000/' --data-urlencode "email=$PLANE_ADMIN_EMAIL" --data-urlencode "password=$PLANE_ADMIN_PASSWORD"
 CSRF=$(curl -s -b "$JAR" -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
-call POST "$BASE/projects/" --json "{\"name\":\"parallel$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/dispatch-p.json
-PID=$(jq "d['id']" < /tmp/dispatch-p.json); PBASE="$BASE/projects/$PID"
 UID_ME=$(curl -s -b "$JAR" "$API/api/users/me/" | jq "d['id']")
-call POST "$BASE/agent-teams/" --json "{\"name\":\"dispatch-team-$STAMP\",\"objective\":\"parallel\"}" >/tmp/dispatch-t.json
-TID=$(jq "d['id']" < /tmp/dispatch-t.json)
-call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
-call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
-call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
-call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+if [ "${FIXED_PROJECT_ID:-}" ]; then
+  PID="$FIXED_PROJECT_ID"; TID="${FIXED_TEAM_ID:?固定项目必须同时提供 FIXED_TEAM_ID}"
+  PBASE="$BASE/projects/$PID"
+  if ! curl -s -b "$JAR" "$BASE/agent-teams/$TID/" | grep -q 'agent:orch-v2:chat-employee'; then
+    call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
+  fi
+  ok "复用固定验收项目与团队，不新建项目"
+else
+  call POST "$BASE/projects/" --json "{\"name\":\"parallel$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/dispatch-p.json
+  PID=$(jq "d['id']" < /tmp/dispatch-p.json); PBASE="$BASE/projects/$PID"
+  call POST "$BASE/agent-teams/" --json "{\"name\":\"dispatch-team-$STAMP\",\"objective\":\"parallel\"}" >/tmp/dispatch-t.json
+  TID=$(jq "d['id']" < /tmp/dispatch-t.json)
+  call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
+  call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"agent\",\"role\":\"worker\",\"agentDefinitionId\":\"agent:orch-v2:chat-employee\",\"sequence\":2}" >/dev/null
+  call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
+  call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+fi
 call POST "$PBASE/workflows/" --json "{\"name\":\"dispatch-flow-$STAMP\",\"description\":\"parallel\"}" >/tmp/dispatch-w.json
 WID=$(jq "d['id']" < /tmp/dispatch-w.json)
-GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"message\":\"start\",\"approverUserIds\":[\"$UID_ME\"]}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"prompt\":\"分支失败验收\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"lead\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"customs\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
+GRAPH="{\"version\":1,\"nodes\":[{\"id\":\"start\",\"type\":\"human_confirm\",\"position\":{\"x\":80,\"y\":200},\"data\":{\"name\":\"start\",\"message\":\"start\",\"approverUserIds\":[\"$UID_ME\"]}},{\"id\":\"agentA\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":100},\"data\":{\"name\":\"agentA\",\"childIssue\":true,\"prompt\":\"分支失败验收\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"agentB\",\"type\":\"agent\",\"position\":{\"x\":360,\"y\":300},\"data\":{\"name\":\"agentB\",\"childIssue\":true,\"prompt\":\"只回答四个字：冒烟通过\",\"expertId\":\"agent:orch-v2:chat-employee\"}},{\"id\":\"final\",\"type\":\"human_confirm\",\"position\":{\"x\":640,\"y\":200},\"data\":{\"name\":\"final\",\"message\":\"final\",\"approverUserIds\":[\"$UID_ME\"]}}],\"edges\":[{\"source\":\"start\",\"target\":\"agentA\",\"label\":\"lead\",\"description\":\"主管处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"start\",\"target\":\"agentB\",\"label\":\"customs\",\"description\":\"报关处理\",\"dispatch\":{\"mode\":\"multiple\",\"prompt\":\"选择所有适用分支\"}},{\"source\":\"agentA\",\"target\":\"final\"},{\"source\":\"agentB\",\"target\":\"final\"}]}"
 call PATCH "$PBASE/workflows/$WID/" --json "{\"draft\":$GRAPH}" >/dev/null
 call POST "$PBASE/workflows/$WID/versions/" --json '{}' >/tmp/dispatch-v.json
 VID=$(jq "d['id']" < /tmp/dispatch-v.json)
@@ -80,4 +89,5 @@ FINAL=$(printf '%s' "$RUNTIME_JSON" | jq "len([a for a in d.get('pendingApproval
 [ "$GOOD" = "True" ] || fail "成功分支事实被覆盖"
 [ "$FINAL" = 0 ] || fail "失败分支仍错误汇合"
 [ "$ST" != completed ] || fail "单分支失败被误报完成"
+assert_execution_children "$ISSUE" agentA_1=failed agentB_2=success
 ok "失败分支错误可见，成功分支保留，final 未启动，执行未误报完成"

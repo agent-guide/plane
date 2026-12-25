@@ -48,17 +48,17 @@ def _canvas(*, mode="single", approvers=None):
     }
 
 
-CONFIRM, ROUTE, ENTER, FIX = "confirm_1", "dispatch_confirm_2", "enter_3", "fix_4"
+CONFIRM, ROUTE, ENTER, FIX = "confirm_1", "confirm_1", "enter_2", "fix_3"
 
 
 class HumanNextStepCompileTests(SimpleTestCase):
     def test_human_dispatch_always_needs_no_router_and_takes_step_approvers(self):
         definition = compile_graph(_canvas(approvers=["u1", "u1", "u2"]))
         route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
-        self.assertTrue(route["byHuman"])
-        self.assertNotIn("expertId", route)
-        self.assertNotIn("internalRouter", route)
-        self.assertNotIn("prompt", route)
+        self.assertTrue(route["dispatch"]["byHuman"])
+        self.assertNotIn("expertId", route["dispatch"])
+        self.assertNotIn("internalRouter", route["dispatch"])
+        self.assertNotIn("prompt", route["dispatch"])
         self.assertEqual(route["approverUserIds"], ["u1", "u2"])
         self.assertEqual(
             next(n for n in definition["nodes"] if n["key"] == CONFIRM)["approverUserIds"], ["u1", "u2"])
@@ -67,8 +67,8 @@ class HumanNextStepCompileTests(SimpleTestCase):
         definition = compile_graph(_canvas())
         route = next(n for n in definition["nodes"] if n["key"] == ROUTE)
         self.assertNotIn("approverUserIds", route)
-        self.assertTrue(route["byHuman"])
-        self.assertNotIn("internalRouter", route)
+        self.assertTrue(route["dispatch"]["byHuman"])
+        self.assertNotIn("internalRouter", route["dispatch"])
 
     def test_human_dispatch_does_not_accept_system_routing_fields(self):
         canvas = _canvas(approvers=["u2"])
@@ -79,11 +79,11 @@ class HumanNextStepCompileTests(SimpleTestCase):
                     "approverUserIds": ["u3"],
                 }
         route = next(n for n in compile_graph(canvas)["nodes"] if n["key"] == ROUTE)
-        self.assertTrue(route["byHuman"])
+        self.assertTrue(route["dispatch"]["byHuman"])
         self.assertEqual(route["approverUserIds"], ["u2"])
-        self.assertNotIn("prompt", route)
-        self.assertNotIn("expertId", route)
-        self.assertNotIn("internalRouter", route)
+        self.assertNotIn("prompt", route["dispatch"])
+        self.assertNotIn("expertId", route["dispatch"])
+        self.assertNotIn("internalRouter", route["dispatch"])
 
     def test_by_human_is_only_allowed_on_human_steps(self):
         graph = {
@@ -196,7 +196,7 @@ class HumanNextStepTestBase(TestCase):
             status=NodeRuntimeRecord.Status.SUCCESS, result={"output": "draft"})
         NodeRuntimeRecord.objects.create(execution=execution, node_key=CONFIRM, status=NodeRuntimeRecord.Status.RUNNING)
         # 传感器首次探测到节点时才建记录；这里提前建齐，断言直接读记录。
-        for key in (ROUTE, ENTER, FIX):
+        for key in (ENTER, FIX):
             NodeRuntimeRecord.objects.create(execution=execution, node_key=key)
         execution.business_status = "waiting_human"
         execution.save(update_fields=["business_status"])
@@ -294,11 +294,11 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         self.assertEqual(response.status_code, 200, response.content)
         route = self._record(execution, ROUTE)
         self.assertEqual(route.status, NodeRuntimeRecord.Status.SUCCESS)
-        self.assertEqual(route.result["chosenBranches"], ["Enter"])
-        self.assertEqual(route.result["selectionSource"], "human")
+        self.assertEqual(route.result["dispatch"]["chosenBranches"], ["Enter"])
+        self.assertEqual(route.result["dispatch"]["selectionSource"], "human")
         confirm = self._record(execution, CONFIRM)
         self.assertEqual(confirm.status, NodeRuntimeRecord.Status.SUCCESS)
-        self.assertEqual(confirm.result["chosenBranches"], ["Enter"])
+        self.assertEqual(confirm.result["dispatch"]["chosenBranches"], ["Enter"])
         self.assertEqual(self._record(execution, ENTER).status, NodeRuntimeRecord.Status.PENDING)
         self.assertEqual(self._record(execution, FIX).status, NodeRuntimeRecord.Status.SKIPPED)
         approval.refresh_from_db()
@@ -308,7 +308,7 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         execution, approval, _ = self._waiting(approvers=[str(self.owner.id)], mode="multiple")
         response = self._answer(approval, {"decision": "approved", "selectedBranches": ["Enter", "Fix"]})
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(self._record(execution, ROUTE).result["chosenBranches"], ["Enter", "Fix"])
+        self.assertEqual(self._record(execution, ROUTE).result["dispatch"]["chosenBranches"], ["Enter", "Fix"])
         self.assertEqual(self._record(execution, ENTER).status, NodeRuntimeRecord.Status.PENDING)
         self.assertEqual(self._record(execution, FIX).status, NodeRuntimeRecord.Status.PENDING)
 
@@ -320,7 +320,7 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         # 重新生成内容：上游业务节点与确认节点重做，所选下一步随之作废
         self.assertEqual(self._record(execution, "analyze_0").status, NodeRuntimeRecord.Status.PENDING)
         self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.PENDING)
-        self.assertNotIn("chosenBranches", self._record(execution, ROUTE).result)
+        self.assertFalse((self._record(execution, ROUTE).result.get("dispatch") or {}).get("chosenBranches"))
 
     def test_redo_clears_a_previously_chosen_next_step(self):
         execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
@@ -331,7 +331,7 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         for key in (CONFIRM, ROUTE, ENTER):
             record = self._record(execution, key)
             self.assertEqual(record.status, NodeRuntimeRecord.Status.PENDING, key)
-            self.assertNotIn("chosenBranches", record.result, key)
+            self.assertFalse((record.result.get("dispatch") or {}).get("chosenBranches"), key)
 
     def _finish_rerun(self, execution):
         from unittest.mock import Mock
@@ -346,7 +346,7 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
     def test_rejudging_the_next_step_asks_the_approver_again(self):
         from plane.orchestration.tests.conftest import DEFERRED
         execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
-        self._answer(approval, {"decision": "approved", "selectedBranches": ["Enter"]})
+        self._answer(approval, {"decision": "approved", "reason": "confirmed output", "selectedBranches": ["Enter"]})
         self.assertEqual(self._record(execution, FIX).status, NodeRuntimeRecord.Status.SKIPPED)
         # 下游人工步骤驳回并选「重新判断下一步」：分派节点及其下游重做，确认节点保持成功
         self._start_node(execution, ENTER)
@@ -354,11 +354,13 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
             execution=execution, node_ref=ENTER, result=BusinessApproval.Result.PENDING)
         response = self._answer(downstream, {"decision": "rejected", "reason": "choose again", "redoAction": "redispatch"})
         self.assertEqual(response.status_code, 200, response.content)
+        # 仅分派重做：真实人工源重新等待确认，原业务产出保留。
         self._finish_rerun(execution)
-        self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.SUCCESS)
+        self.assertEqual(self._record(execution, CONFIRM).status, NodeRuntimeRecord.Status.PENDING)
+        self.assertTrue(self._record(execution, CONFIRM).result.get("output"))
         route = self._record(execution, ROUTE)
         self.assertEqual(route.status, NodeRuntimeRecord.Status.PENDING)
-        self.assertNotIn("chosenBranches", route.result)
+        self.assertFalse((route.result.get("dispatch") or {}).get("chosenBranches"))
         self.assertEqual(self._record(execution, ENTER).status, NodeRuntimeRecord.Status.PENDING)
         self.assertEqual(self._record(execution, FIX).status, NodeRuntimeRecord.Status.PENDING)
         # 分派节点由审批人选：启动时不调模型，直接发选下一步的确认单
@@ -366,14 +368,14 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         self._start_node(execution, ROUTE)
         self.assertEqual(self._record(execution, ROUTE).status, NodeRuntimeRecord.Status.WAITING_HUMAN)
         reopened = BusinessApproval.objects.get(
-            execution=execution, node_ref=ROUTE, kind=BusinessApproval.Kind.BRANCH_SELECTION,
+            execution=execution, node_ref=ROUTE, kind=BusinessApproval.Kind.HUMAN,
             result=BusinessApproval.Result.PENDING)
         self.assertEqual([c.user_id for c in reopened.candidates.all()], [self.owner.id])
         self.assertFalse(any(task == "orchestration.agent_invoke" for task, _payload, _lock in DEFERRED.values()))
         self.assertEqual(self._answer(reopened, {"decision": "rejected", "retryRouting": True}).status_code, 400)
         response = self._answer(reopened, {"decision": "approved", "selectedBranches": ["Fix"]})
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(self._record(execution, ROUTE).result["chosenBranches"], ["Fix"])
+        self.assertEqual(self._record(execution, ROUTE).result["dispatch"]["chosenBranches"], ["Fix"])
         self.assertEqual(self._record(execution, ENTER).status, NodeRuntimeRecord.Status.SKIPPED)
         self.assertEqual(self._record(execution, FIX).status, NodeRuntimeRecord.Status.PENDING)
 
@@ -390,11 +392,11 @@ class HumanNextStepAnswerTests(HumanNextStepTestBase):
         confirm = self._record(execution, CONFIRM)
         self.assertEqual(confirm.status, NodeRuntimeRecord.Status.WAITING_HUMAN)
         self.assertNotIn("output", confirm.result)
-        self.assertNotIn("chosenBranches", self._record(execution, ROUTE).result)
+        self.assertFalse((self._record(execution, ROUTE).result.get("dispatch") or {}).get("chosenBranches"))
         # 确认单仍在待答：正常作答可以继续
         response = self._answer(approval, {"decision": "approved", "selectedBranches": ["Fix"]})
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(self._record(execution, ROUTE).result["chosenBranches"], ["Fix"])
+        self.assertEqual(self._record(execution, ROUTE).result["dispatch"]["chosenBranches"], ["Fix"])
 
     def test_timeline_shows_what_the_person_chose(self):
         execution, approval, _ = self._waiting(approvers=[str(self.owner.id)])
@@ -726,5 +728,5 @@ class RosterTests(HumanNextStepTestBase):
     def test_compiled_definition_carries_the_step_approver(self):
         version, _binding, _issue = self._publish(_canvas(approvers=[str(self.colleague.id)]))
         route = next(n for n in version.definition["nodes"] if n["key"] == ROUTE)
-        self.assertTrue(route["byHuman"])
+        self.assertTrue(route["dispatch"]["byHuman"])
         self.assertEqual(route["approverUserIds"], [str(self.colleague.id)])

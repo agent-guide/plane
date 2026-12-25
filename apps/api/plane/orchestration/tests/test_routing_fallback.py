@@ -104,3 +104,335 @@ class BranchSelectionFallbackTests(ExecutionTestBase):
             with self.assertRaises(TeamDomainError):
                 answer_branch_selection(approval=approval, selected=selected)
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1").status, "waiting_human")
+
+
+class SourceDispatchFallbackTests(ExecutionTestBase):
+    def _source_execution(self):
+        self.version.definition = {
+            "nodes": [
+                {"key": "work_0", "type": "ai", "order": 0, "expertId": "agent:t1:analyst", "retries": 2,
+                 "dispatch": {"mode": "single", "byHuman": False, "expertId": "agent:t1:analyst", "approverUserIds": []}},
+                {"key": "a_1", "type": "human_approval", "order": 1},
+                {"key": "b_2", "type": "human_approval", "order": 2},
+            ],
+            "edges": [
+                {"source": "work_0", "target": "a_1", "label": "普通"},
+                {"source": "work_0", "target": "b_2", "label": "加急"},
+            ],
+        }
+        self.version.save(update_fields=["definition"])
+        execution = self._execution()
+        NodeRuntimeRecord.objects.create(
+            execution=execution, node_key="work_0", status="failed",
+            result={"output": "已完成业务正文", "businessCompletedAt": "2026-12-24T00:00:00Z",
+                    "dispatch": {"status": "failed", "attempt": 1, "failureRetries": 1,
+                                 "attempts": [], "chosenBranches": []}})
+        NodeRuntimeRecord.objects.create(execution=execution, node_key="a_1", status="pending")
+        NodeRuntimeRecord.objects.create(execution=execution, node_key="b_2", status="pending")
+        return execution, self.version.definition["nodes"][0]
+
+    def test_fallback_and_answer_preserve_source_business_output(self):
+        execution, node = self._source_execution()
+        approval = open_branch_selection(execution=execution, node=node)
+        answer_branch_selection(
+            approval=approval, selected=["普通"],
+            content={"output": "兜底说明", "branchSupplements": [], "branchOutputs": []})
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        self.assertEqual(source.status, "success")
+        self.assertEqual(source.result["output"], "已完成业务正文")
+        self.assertEqual(source.result["dispatch"]["chosenBranches"], ["普通"])
+        self.assertEqual(source.result["dispatch"]["selectionSource"], "human")
+        self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="b_2").status, "skipped")
+
+    def test_retry_uses_dispatch_attempt_and_preserves_business_attempt(self):
+        from plane.orchestration.routing_fallback import retry_branch_selection
+        from plane.orchestration.tests.conftest import DEFERRED
+        execution, node = self._source_execution()
+        approval = open_branch_selection(execution=execution, node=node)
+        retry_branch_selection(approval=approval)
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        self.assertEqual(source.attempt, 1)
+        self.assertEqual(source.result["dispatch"]["attempt"], 2)
+        self.assertEqual(source.result["output"], "已完成业务正文")
+        entry = DEFERRED["dispatch_call:%s:work_0:1:2" % execution.id]
+        self.assertTrue(entry[1]["dispatchOnly"])
+
+    def test_dispatch_only_turn_uses_source_output_without_overwriting_it(self):
+        from unittest.mock import patch
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"].update({"status": "running", "attempt": 1, "failureRetries": 0})
+        source.save(update_fields=["status", "result"])
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="普通") as invoke:
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1, dispatch_only=True)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "success")
+        self.assertEqual(source.result["output"], "已完成业务正文")
+        self.assertEqual(source.result["dispatch"]["chosenBranches"], ["普通"])
+        self.assertEqual(source.result["dispatch"]["selectionSource"], "agent")
+        prompt = invoke.call_args.kwargs["prompt"]
+        self.assertIn("已完成业务正文", prompt)
+
+    def test_start_after_dispatch_failure_resumes_only_dispatch(self):
+        import os
+        from django.test import Client
+        from plane.orchestration.tests.conftest import DEFERRED
+        execution, _node = self._source_execution()
+        execution.engine_run_ref = str(execution.id)
+        execution.save(update_fields=["engine_run_ref"])
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.failure_retries = 2  # 业务预算已耗尽，也不能拦住独立分派恢复。
+        source.save(update_fields=["failure_retries"])
+        os.environ["ORCHESTRATION_INTERNAL_TOKEN"] = "source-dispatch-token"
+        response = Client().post(
+            f"/api/internal/workflow-runs/{execution.id}/nodes/work_0/start/",
+            {"eventId": "resume-dispatch", "payload": {"nodeKey": "work_0"}},
+            content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="source-dispatch-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.attempt, 1)
+        self.assertEqual(source.result["dispatch"]["attempt"], 2)
+        self.assertEqual(source.result["dispatch"]["failureRetries"], 1)
+        self.assertEqual(source.result["output"], "已完成业务正文")
+        self.assertTrue(DEFERRED[f"dispatch_call:{execution.id}:work_0:1:2"][1]["dispatchOnly"])
+
+    def test_start_opens_fallback_when_dispatch_retries_are_exhausted(self):
+        import os
+        from django.test import Client
+        from plane.orchestration.models import BusinessApproval
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.result["dispatch"].update({
+            "status": "failed", "failureRetries": 3,
+            "error": {"code": "branch_unmatched", "detail": "no branch"},
+        })
+        source.save(update_fields=["result"])
+        execution.engine_run_ref = str(execution.id)
+        execution.save(update_fields=["engine_run_ref"])
+        os.environ["ORCHESTRATION_INTERNAL_TOKEN"] = "source-dispatch-token"
+        response = Client().post(
+            f"/api/internal/workflow-runs/{execution.id}/nodes/work_0/start/",
+            {"eventId": "fallback-dispatch", "payload": {"nodeKey": "work_0"}},
+            content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="source-dispatch-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "waiting_human")
+        approval = BusinessApproval.objects.get(execution=execution, node_ref="work_0", kind="branch_selection")
+        self.assertEqual(approval.result, "pending")
+        source.refresh_from_db()
+        self.assertEqual(source.result["output"], "已完成业务正文")
+        self.assertEqual(source.result["dispatch"]["status"], "waiting_human")
+        self.assertEqual(source.result["dispatch"]["attempts"][-1]["status"], "waiting_human")
+
+    def test_dispatch_retry_budget_counts_failures_once_across_full_ladder(self):
+        import os
+        from unittest.mock import patch
+        from django.test import Client
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, node = self._source_execution()
+        node["retries"] = 1
+        self.version.save(update_fields=["definition"])
+        execution.engine_run_ref = str(execution.id)
+        execution.save(update_fields=["engine_run_ref"])
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"].update({"status": "running", "failureRetries": 0})
+        source.save(update_fields=["status", "result"])
+        os.environ["ORCHESTRATION_INTERNAL_TOKEN"] = "source-dispatch-token"
+
+        def fail_current(attempt):
+            with patch("plane.orchestration.worker.invoke_agent_node",
+                       side_effect=AgentTurnError("agent_error", "controlled failure")):
+                with self.assertRaises(AgentTurnError):
+                    handle_agent_invoke(
+                        execution_id=execution.id, node_key="work_0", attempt=attempt, dispatch_only=True)
+
+        def start():
+            return Client().post(
+                f"/api/internal/workflow-runs/{execution.id}/nodes/work_0/start/",
+                {"eventId": "retry-dispatch", "payload": {"nodeKey": "work_0"}},
+                content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="source-dispatch-token")
+
+        fail_current(1)
+        source.refresh_from_db()
+        self.assertEqual(source.result["dispatch"]["failureRetries"], 1)
+        response = start()
+        self.assertEqual(response.status_code, 200, response.content)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result["dispatch"]["attempt"], 2)
+        self.assertEqual(source.result["dispatch"]["failureRetries"], 1)
+        fail_current(2)
+        source.refresh_from_db()
+        self.assertEqual(source.result["dispatch"]["failureRetries"], 2)
+        response = start()
+        self.assertEqual(response.json()["status"], "failed")
+        self.assertEqual(response.json()["error"], "dispatch retries exhausted")
+
+    def test_stale_dispatch_failure_cannot_override_newer_attempt(self):
+        from unittest.mock import patch
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"].update({"status": "running", "attempt": 2, "failureRetries": 0})
+        source.save(update_fields=["status", "result"])
+        before = source.result
+        with patch("plane.orchestration.worker.invoke_agent_node",
+                   side_effect=AgentTurnError("agent_error", "late failure")):
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1, dispatch_only=True)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result, before)
+
+    def test_terminal_execution_ignores_late_dispatch_failure_without_new_approval(self):
+        from unittest.mock import patch
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.models import BusinessApproval
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"]["status"] = "running"
+        source.save(update_fields=["status", "result"])
+        execution.business_status = "cancelled"
+        execution.save(update_fields=["business_status"])
+        before = source.result
+        with patch("plane.orchestration.worker.invoke_agent_node",
+                   side_effect=AgentTurnError("branch_unmatched", "late invalid choice")):
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1, dispatch_only=True)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result, before)
+        self.assertFalse(BusinessApproval.objects.filter(execution=execution).exists())
+
+    def test_dispatch_failure_cas_rejects_redispatch_during_result_write(self):
+        from unittest.mock import patch
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.dispatch_state import record_dispatch_attempt
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"]["status"] = "running"
+        source.save(update_fields=["status", "result"])
+        original = record_dispatch_attempt
+
+        def concurrent_redispatch(result, **kwargs):
+            newer = {**source.result, "output": "新轮次业务产出",
+                     "dispatch": {**source.result["dispatch"], "status": "running", "attempt": 2}}
+            NodeRuntimeRecord.objects.filter(id=source.id).update(status="running", result=newer)
+            return original(result, **kwargs)
+
+        with patch("plane.orchestration.worker.invoke_agent_node",
+                   side_effect=AgentTurnError("agent_error", "late failure")), \
+             patch("plane.orchestration.dispatch_state.record_dispatch_attempt", side_effect=concurrent_redispatch):
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1, dispatch_only=True)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result["output"], "新轮次业务产出")
+        self.assertEqual(source.result["dispatch"]["attempt"], 2)
+        self.assertEqual(source.result["dispatch"]["status"], "running")
+
+    def test_dispatch_failure_cas_rejects_cancellation_during_result_write(self):
+        from unittest.mock import patch
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.dispatch_state import record_dispatch_attempt
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"]["status"] = "running"
+        source.save(update_fields=["status", "result"])
+        original = record_dispatch_attempt
+
+        def concurrent_cancel(result, **kwargs):
+            from plane.orchestration.models import WorkItemExecution
+            WorkItemExecution.objects.filter(id=execution.id).update(business_status="cancelled")
+            NodeRuntimeRecord.objects.filter(id=source.id).update(status="cancelled")
+            return original(result, **kwargs)
+
+        with patch("plane.orchestration.worker.invoke_agent_node",
+                   side_effect=AgentTurnError("agent_error", "late failure")), \
+             patch("plane.orchestration.dispatch_state.record_dispatch_attempt", side_effect=concurrent_cancel):
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1, dispatch_only=True)
+        source.refresh_from_db()
+        execution.refresh_from_db()
+        self.assertEqual(execution.business_status, "cancelled")
+        self.assertEqual(source.status, "cancelled")
+        self.assertEqual(source.result["dispatch"]["status"], "running")
+
+    def test_stale_dispatch_reply_cannot_override_a_newer_attempt(self):
+        from plane.orchestration.routing_fallback import record_branch_choice
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"].update({"status": "running", "attempt": 2})
+        source.save(update_fields=["status", "result"])
+        with self.assertRaises(TeamDomainError) as raised:
+            record_branch_choice(
+                execution=execution, node_key="work_0", selected=["普通"],
+                source="agent", expected_attempt=1)
+        self.assertEqual(raised.exception.code, "approval_already_settled")
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result["dispatch"]["chosenBranches"], [])
+        self.assertEqual(source.result["output"], "已完成业务正文")
+
+    def test_terminal_execution_rejects_late_dispatch_without_side_effects(self):
+        from plane.orchestration.routing_fallback import record_branch_choice
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"]["status"] = "running"
+        source.save(update_fields=["status", "result"])
+        execution.business_status = "cancelled"
+        execution.save(update_fields=["business_status"])
+        with self.assertRaises(TeamDomainError) as raised:
+            record_branch_choice(
+                execution=execution, node_key="work_0", selected=["普通"],
+                source="agent", expected_attempt=1)
+        self.assertEqual(raised.exception.code, "approval_already_settled")
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertEqual(source.result["dispatch"]["chosenBranches"], [])
+        self.assertEqual(source.result["output"], "已完成业务正文")
+
+    def test_business_completion_registers_artifact_before_dispatch(self):
+        from unittest.mock import patch
+        from plane.orchestration.models import WorkItemArtifact
+        from plane.orchestration.worker import handle_agent_invoke
+        from plane.orchestration.tests.conftest import DEFERRED
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result = {}
+        source.save(update_fields=["status", "result"])
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="普通"):
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "running")
+        self.assertTrue(source.result["businessCompletedAt"])
+        self.assertTrue(WorkItemArtifact.objects.filter(execution=execution).exists())
+        self.assertTrue(DEFERRED[f"dispatch_call:{execution.id}:work_0:1:1"][1]["dispatchOnly"])
+
+    def test_dispatch_enqueue_failure_preserves_completed_business_result(self):
+        from unittest.mock import patch
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result = {}
+        source.save(update_fields=["status", "result"])
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="普通"), \
+             patch("plane.orchestration.tasks.defer_command", side_effect=RuntimeError("queue down")):
+            with self.assertRaises(RuntimeError):
+                handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=1)
+        source.refresh_from_db()
+        self.assertEqual(source.result["output"], "普通")
+        self.assertTrue(source.result["businessCompletedAt"])
+        self.assertEqual(source.result["dispatch"]["status"], "failed")

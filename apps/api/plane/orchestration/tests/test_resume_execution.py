@@ -51,6 +51,22 @@ class ResumeExecutionTests(StartExecutionTestBase):
         # failed 节点不继承（将重跑）
         self.assertFalse(second.node_records.filter(node_key="agent_1_1").exists())
 
+    def test_resume_inherits_completed_business_with_pending_dispatch(self):
+        first = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
+        NodeRuntimeRecord.objects.create(
+            execution=first, node_key="agent_1_0", status=NodeRuntimeRecord.Status.FAILED,
+            attempt=3, result={"output": "保留业务正文", "businessCompletedAt": "2026-12-24T00:00:00Z",
+                               "dispatch": {"status": "failed", "attempt": 2, "chosenBranches": []}})
+        first.business_status = "failed"
+        first.save(update_fields=["business_status"])
+        second = self._retry("resume")
+        inherited = second.node_records.get(node_key="agent_1_0")
+        self.assertEqual(inherited.status, NodeRuntimeRecord.Status.FAILED)
+        self.assertEqual(inherited.attempt, 3)
+        self.assertEqual(inherited.result["output"], "保留业务正文")
+        self.assertEqual(inherited.result["dispatch"]["attempt"], 2)
+        self.assertEqual(inherited.result["dispatch"]["failureRetries"], 0)
+
     def test_restart_does_not_inherit(self):
         first = start_execution(issue=self.issue, binding=self.binding, user_id=self.owner.id)
         _run_to_failed_with_success(first)

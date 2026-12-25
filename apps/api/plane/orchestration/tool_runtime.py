@@ -47,6 +47,37 @@ def handle_tool_invoke(*, execution_id: str, node_key: str, attempt: int) -> Non
     artifacts = persist_large_text_output(
         execution=execution, node_key=node_key, text=output, attempt=attempt)
     from .worker import _internal_node_call
+    from .dispatch_state import dispatch_config, mark_business_completed
+    if dispatch_config(node):
+        if record is None:
+            raise ValueError(f"Tool node has no runtime record: {node_key}")
+        result = mark_business_completed(
+            {"output": output, "conclusion": output, "artifacts": artifacts,
+             "tool": str(node.get("toolName") or ""), "connection": connection_name},
+            has_dispatch=True)
+        record.result = result
+        record.status = NodeRuntimeRecord.Status.RUNNING
+        record.save(update_fields=["result", "status", "updated_at"])
+        from .tasks import defer_command, node_lock
+        try:
+            defer_command(
+                idempotency_key=f"dispatch_call:{execution.id}:{node_key}:{record.attempt}:1",
+                task_name="orchestration.agent_invoke",
+                payload={"executionId": str(execution.id), "nodeKey": node_key,
+                         "attempt": 1, "dispatchOnly": True},
+                lock=node_lock(str(execution.id), node_key))
+        except Exception as exc:
+            from .dispatch_state import record_dispatch_attempt
+            record.status = NodeRuntimeRecord.Status.FAILED
+            record.result = record_dispatch_attempt(
+                record.result, status="failed",
+                error={"code": "gateway_unreachable", "detail": str(exc)[:500]})
+            record.result["error"] = str(exc)[:2000]
+            record.result["error_normalized"] = {
+                "code": "gateway_unreachable", "detail": str(exc)[:500]}
+            record.save(update_fields=["status", "result", "updated_at"])
+            raise
+        return
     _internal_node_call(
         "POST", f"/api/internal/workflow-runs/{execution.engine_run_ref or execution.id}"
                 f"/nodes/{node_key}/finish/",

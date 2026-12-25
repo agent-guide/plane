@@ -107,6 +107,11 @@ def start_publish(*, workflow: WorkflowDefinition, user_id, version_id=None,
     # 成员收敛 §3.1（通用 Agent 取缔）：AI/条件节点的执行者必选——
     # 现状 worker 对空 expertId 直接报 no agent reference，发布期拦截属修复校验洞
     for node in ((draft_version.definition or {}).get("nodes") or []):
+        dispatch = node.get("dispatch") or {}
+        if dispatch and not dispatch.get("byHuman") and not (dispatch.get("expertId") or "").strip():
+            message = ("Platform routing is not configured" if dispatch.get("internalRouter")
+                       else f"Node '{node.get('name') or node.get('key')}' requires a dispatch agent")
+            raise TeamDomainError("workflow_agent_required", message)
         if (node.get("type") in ("ai", "condition") and not node.get("byHuman")
                 and not (node.get("expertId") or "").strip()):
             message = ("Platform routing is not configured" if node.get("internalRouter")

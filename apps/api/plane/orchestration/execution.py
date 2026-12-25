@@ -10,7 +10,7 @@
 """
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone as dj_tz
 
 from .models import OrchestrationInbox, WorkItemExecution
@@ -258,7 +258,8 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
     from .graph_utils import nearest_redo_targets
     definition = frozen_definition(ex)
     candidates = nearest_redo_targets(
-        definition, node_ref, {"ai", "tool"} if redo_action == "redo_content" else {"ai", "condition"})
+        definition, node_ref, {"ai", "tool"} if redo_action == "redo_content" else {"human_approval", "ai", "tool", "condition"},
+        dispatch_only=redo_action != "redo_content")
     target_def = next((n for n in candidates if n.get("key") == target_node_ref), None)
     if target_def is None:
         if target_node_ref is None and len(candidates) == 1:
@@ -271,8 +272,10 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
         feedback = f"{REDO_FEEDBACK_PREFIX}{feedback}"
     from .reruns import create_rerun
     ex, _ = create_rerun(execution=ex, source_node_key=node_ref, target_def=target_def,
-                         feedback=feedback, event_id=event_id, kind="redo",
-                         requested_by=requested_by, approval_id=approval_id)
+                         feedback=feedback, event_id=event_id,
+                         kind="redispatch" if redo_action == "redispatch" else "redo",
+                         requested_by=requested_by, approval_id=approval_id,
+                         preserve_target_content=(redo_action == "redispatch" and bool(target_def.get("dispatch"))))
     return ex, target_def
 
 
@@ -539,7 +542,9 @@ def _resume_inherit(issue) -> dict | None:
         return None
     version_id = (previous.frozen_context or {}).get("workflowVersionId")
     records = list(previous.node_records.filter(
-        status=NodeRuntimeRecord.Status.SUCCESS).order_by("updated_at"))
+        Q(status=NodeRuntimeRecord.Status.SUCCESS)
+        | Q(result__businessCompletedAt__isnull=False)
+    ).order_by("updated_at"))
     return {"version_id": version_id, "records": records} if records and version_id else None
 
 
@@ -631,13 +636,17 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
     # missing_deployments 返回 None 降级放行（预检不得成为启动新单点）。
     from .agent_directory import missing_deployments, resolve_agent_names
     _ws_id = str(binding.project.workspace_id)
-    _agent_ids = {
-        node.get("expertId")
-        for node in ((version.definition or {}).get("nodes") or [])
-        if node.get("type") in ("ai", "condition") and node.get("expertId")
-    }
+    _agent_ids = set()
+    for node in ((version.definition or {}).get("nodes") or []):
+        if node.get("type") in ("ai", "condition") and node.get("expertId"):
+            _agent_ids.add(node.get("expertId"))
+        dispatch = node.get("dispatch") or {}
+        if dispatch.get("expertId"):
+            _agent_ids.add(dispatch.get("expertId"))
     _missing = missing_deployments(list(_agent_ids), _ws_id)
-    if _missing is None and any(node.get("internalRouter") for node in (version.definition or {}).get("nodes", [])):
+    if _missing is None and any(
+            node.get("internalRouter") or (node.get("dispatch") or {}).get("internalRouter")
+            for node in (version.definition or {}).get("nodes", [])):
         raise TeamDomainError(
             "not_deployed",
             "Platform routing availability could not be verified; retry after the platform connection recovers",
@@ -675,11 +684,16 @@ def start_execution(*, issue, binding, user_id, workflow_version_id: str = "", m
             # 不重跑、时间线照常呈现，界面零标注（设计定案）
             if _inherit is not None:
                 for rec in _inherit["records"]:
+                    import copy
+                    inherited_result = copy.deepcopy(rec.result)
+                    if inherited_result.get("dispatch"):
+                        # 人工明确续跑开启新的分派失败预算；业务与分派序号不重置。
+                        inherited_result["dispatch"]["failureRetries"] = 0
                     NodeRuntimeRecord.objects.create(
                         execution=execution, node_key=rec.node_key,
-                        status=NodeRuntimeRecord.Status.SUCCESS,
-                        attempt=rec.attempt, result=rec.result,
-                        human_answer=rec.human_answer)
+                        status=rec.status,
+                        attempt=rec.attempt, result=inherited_result,
+                        human_answer=rec.human_answer, failure_retries=0)
             # 管理员标记的手工入口（状态专项设计 §10）：从这个步骤开始跑。它上游的
             # 步骤记为已跳过——这是管理员显式配置的入口，不是绕过审批；未标记的
             # 步骤永远不能从这里进入。同事务写入，与续跑继承同一机制。

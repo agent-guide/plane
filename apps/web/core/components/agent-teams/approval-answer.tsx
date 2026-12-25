@@ -28,6 +28,7 @@ import type { ApprovalAnswer, ApprovalDecision, BranchSupplement } from "@/servi
 import { saveApprovalBranchSupplement } from "@/services/agent-teams/orchestration.service";
 import { NextStepPicker } from "@/components/agent-teams/next-step-picker";
 import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel-button";
+import { ApprovalRedoFlow } from "@/components/agent-teams/approval-redo-flow";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 
 export type ApprovalAnswerOption = { label: string; value: string; terminal?: boolean };
@@ -66,7 +67,7 @@ type ApprovalAnswerAreaProps = {
   /** 已上传附件 id（作答随行提交；>0 时空文本也可提交——纯附件作答是合法场景）。 */
   attachmentIds?: string[];
   onTextChange: (value: string) => void;
-  onAnswer: (answer: ApprovalAnswer) => void;
+  onAnswer: (answer: ApprovalAnswer) => void | Promise<void>;
   /** 人工确认单可取消整个执行；由工作卡/收件箱入口接同一个既有取消链。 */
   onCancelExecution?: () => Promise<void>;
   /** 管理员操作入口（如调整确认人），与批准/驳回/取消同一操作行。 */
@@ -78,7 +79,21 @@ export function ApprovalAnswerArea(props: ApprovalAnswerAreaProps) {
   return <ApprovalAnswerAreaContent key={props.approvalId} {...props} />;
 }
 
-function ApprovalAnswerAreaContent({
+function ApprovalAnswerAreaContent(props: ApprovalAnswerAreaProps) {
+  return (
+    <ApprovalRedoFlow
+      workspaceSlug={props.workspaceSlug}
+      approvalId={props.approvalId}
+      enabled={props.approval.humanNode === true}
+      answering={props.answering}
+      onAnswer={async (answer) => await props.onAnswer(answer)}
+    >
+      {(submit) => <ApprovalAnswerForm {...props} onAnswer={submit} />}
+    </ApprovalRedoFlow>
+  );
+}
+
+function ApprovalAnswerForm({
   approval,
   workspaceSlug,
   approvalId,

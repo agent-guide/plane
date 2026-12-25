@@ -25,6 +25,26 @@ class DispatchPreviewTests(SimpleTestCase):
         self.assertIn("task_title", result["missing"])
         self.assertEqual(result["legalOutput"]["allowedLabels"], ["A", "B"])
         self.assertFalse(result["legalOutput"]["emptyAllowed"])
+    def test_preview_does_not_match_source_with_same_id_prefix(self):
+        graph = {
+            "version": 1,
+            "nodes": [
+                {"id": "work", "type": "human_confirm", "data": {"name": "work"}},
+                {"id": "work_retry", "type": "human_confirm", "data": {"name": "work retry"}},
+                *[{"id": key, "type": "human_confirm", "data": {"name": key.upper()}}
+                  for key in ("a", "b", "c", "d")],
+            ],
+            "edges": [
+                {"source": "work", "target": "a", "label": "A", "dispatch": {"mode": "single"}},
+                {"source": "work", "target": "b", "label": "B", "dispatch": {"mode": "single"}},
+                {"source": "a", "target": "work_retry"},
+                {"source": "work_retry", "target": "c", "label": "C", "dispatch": {"mode": "single"}},
+                {"source": "work_retry", "target": "d", "label": "D", "dispatch": {"mode": "single"}},
+            ],
+        }
+        result = build_dispatch_preview(
+            workflow=SimpleNamespace(draft=graph), node_id="work", sample="源节点结论")
+        self.assertEqual(result["legalOutput"]["allowedLabels"], ["A", "B"])
 
 
 class RealDispatchPreviewTests(ExecutionTestBase):

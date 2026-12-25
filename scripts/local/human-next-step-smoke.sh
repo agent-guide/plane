@@ -59,14 +59,20 @@ step "① 登录并创建独立项目"
 CSRF=$(curl -s -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
 curl -s -o /dev/null -b "$JAR" -c "$JAR" -X POST "$API/auth/sign-in/" -H "X-CSRFToken: $CSRF" -H "Referer: http://localhost:3000/" --data-urlencode "email=$PLANE_ADMIN_EMAIL" --data-urlencode "password=$PLANE_ADMIN_PASSWORD"
 CSRF=$(curl -s -b "$JAR" -c "$JAR" "$API/auth/get-csrf-token/" | jq "d['csrf_token']")
-call POST "$BASE/projects/" --json "{\"name\":\"nextstep$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/human-next-step-p.json
-PID=$(jq "d['id']" < /tmp/human-next-step-p.json); PBASE="$BASE/projects/$PID"
 UID_ME=$(curl -s -b "$JAR" "$API/api/users/me/" | jq "d['id']")
-call POST "$BASE/agent-teams/" --json "{\"name\":\"next-step-team-$STAMP\",\"objective\":\"next step\"}" >/tmp/human-next-step-t.json
-TID=$(jq "d['id']" < /tmp/human-next-step-t.json)
-call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
-call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
-call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+if [ "${FIXED_PROJECT_ID:-}" ]; then
+  PID="$FIXED_PROJECT_ID"; TID="${FIXED_TEAM_ID:?固定项目必须同时提供 FIXED_TEAM_ID}"
+  PBASE="$BASE/projects/$PID"
+  ok "复用固定验收项目与团队，不新建项目"
+else
+  call POST "$BASE/projects/" --json "{\"name\":\"nextstep$STAMP\",\"identifier\":\"$IDENT\",\"network\":2}" >/tmp/human-next-step-p.json
+  PID=$(jq "d['id']" < /tmp/human-next-step-p.json); PBASE="$BASE/projects/$PID"
+  call POST "$BASE/agent-teams/" --json "{\"name\":\"next-step-team-$STAMP\",\"objective\":\"next step\"}" >/tmp/human-next-step-t.json
+  TID=$(jq "d['id']" < /tmp/human-next-step-t.json)
+  call POST "$BASE/agent-teams/$TID/members/" --json "{\"kind\":\"human\",\"role\":\"owner\",\"userId\":\"$UID_ME\",\"sequence\":1}" >/dev/null
+  call POST "$BASE/agent-teams/$TID/activate/" --json '{}' >/dev/null
+  call POST "$PBASE/team-bindings/" --json "{\"teamId\":\"$TID\"}" >/dev/null
+fi
 call POST "$PBASE/workflows/" --json "{\"name\":\"next-step-flow-$STAMP\",\"description\":\"next step\"}" >/tmp/human-next-step-w.json
 WID=$(jq "d['id']" < /tmp/human-next-step-w.json)
 
@@ -109,9 +115,9 @@ while :; do
   [ $SECONDS -ge 240 ] && fail "发布未收口"
   sleep 3
 done
-ROUTE=$(orm "[(n.get('byHuman'), n.get('approverUserIds'), 'internalRouter' in n, 'expertId' in n, 'prompt' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='dispatch_start_1']")
-[ "$ROUTE" = "[[true, [\"$UID_ME\"], false, false, false]]" ] \
-  && ok "仅传 mode 也编译为处理人选：无系统路由、判断员工或判断规则" || fail "分派节点编译结果不对：${ROUTE}"
+ROUTE=$(orm "[(n['dispatch']['mode'], n['dispatch']['byHuman'], n.get('approverUserIds'), any(k in n['dispatch'] for k in ('prompt','expertId','internalRouter'))) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['key']=='start_0']")
+[[ "$ROUTE" == *"\"$MODE\", true, [\"$UID_ME\"], false]"* ]] \
+  && ok "分派配置直接归人工源节点：无内部路由、判断员工或判断规则" || fail "源节点分派编译结果不对：${ROUTE}"
 HUMAN_LEGACY=$(orm "[(n['key'], 'options' in n, 'freeText' in n) for n in WorkflowVersion.objects.get(id='$VID').definition['nodes'] if n['type']=='human_approval']")
 [[ "$HUMAN_LEGACY" != *true* ]] && ok "新发布人工节点不含自定义选项或补充内容必填开关" || fail "人工节点仍带入旧配置：${HUMAN_LEGACY}"
 call PATCH "$PBASE/team-bindings/" --json "{\"workflowVersionId\":\"$VID\"}" >/dev/null
@@ -126,6 +132,11 @@ while :; do
   sleep 2
 done
 ok "start 停下等待确认"
+if [ "${PAUSE_BEFORE_ANSWER:-0}" = 1 ]; then
+  printf '%s %s %s\n' "$PID" "$ISSUE" "$AID" > /tmp/human-fixed-target.txt
+  ok "已暂停在固定项目的人工确认单，供浏览器验收"
+  exit 0
+fi
 
 step "④ 确认单带下一步；不选就批准被拦下"
 APPROVAL=$(curl -s -b "$JAR" "$BASE/agent-teams/approvals/" | jq_json "next(a for a in d if a['id']=='$AID')")
@@ -150,11 +161,11 @@ call POST "$BASE/agent-teams/approvals/$AID/" --json "{\"decision\":\"approved\"
 # 分支上的步骤记录由 Airflow 传感器首次探测时才建：等传感器把两条分支都探到。
 SECONDS=0; ENTER=""; FIX=""
 while :; do
-  ROWS=$(orm "sorted((r.node_key, r.status, (r.result or {}).get('chosenBranches')) for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID'))")
+  ROWS=$(orm "sorted((r.node_key, r.status, (r.result.get('dispatch') or {}).get('chosenBranches')) for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID'))")
   ENTER=$(pending_for enter)
   FIX=$(pending_for fix)
   if [ "$MODE" = single ]; then
-    if printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && [ -n "$ENTER" ]; then break; fi
+    if printf '%s' "${ROWS}" | grep -qF '["fix_2", "skipped",' && [ -n "$ENTER" ]; then break; fi
   elif [ -n "$ENTER" ] && [ -n "$FIX" ]; then
     break
   fi
@@ -162,12 +173,12 @@ while :; do
   sleep 2
 done
 echo "${ROWS}" | sed 's/^/     /'
-printf '%s' "${ROWS}" | grep -qF "[\"dispatch_start_1\", \"success\", $SELECTED]" \
-  && ok "分派节点成功并记下处理人所选，全程不调模型" || fail "分派节点未成功或未记下所选下一步"
+printf '%s' "${ROWS}" | grep -qF "[\"start_0\", \"success\", $SELECTED]" \
+  && ok "人工源节点成功并记下处理人所选，全程不调模型" || fail "人工源未成功或未记下所选下一步"
 BRANCH_OUTPUTS=$(orm "next((r.result or {}).get('branchSupplements') for r in NodeRuntimeRecord.objects.filter(execution_id='$EXID', node_key='start_0'))")
 [[ "$BRANCH_OUTPUTS" == *"方向专属说明"* ]] && ok "所选方向的专属说明已写入节点产出" || fail "方向补充未写入节点产出：${BRANCH_OUTPUTS}"
 if [ "$MODE" = single ]; then
-  printf '%s' "${ROWS}" | grep -qF '["fix_3", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
+  printf '%s' "${ROWS}" | grep -qF '["fix_2", "skipped",' && ok "未选的「补齐资料」跳过" || fail "未选分支未跳过"
   [ -n "$ENTER" ] && ok "所选分支的步骤开始等待确认" || fail "90s 内未出现「进入录入」的待确认单"
   [ -z "$FIX" ] && ok "未选分支没有确认单" || fail "未选分支出现了确认单"
 else

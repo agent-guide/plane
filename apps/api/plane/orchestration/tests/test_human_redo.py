@@ -189,6 +189,24 @@ class HumanRedoTests(HumanRedoTestBase):
         ex.refresh_from_db()
         self.assertEqual(ex.business_status, "waiting_human")
 
+    def test_reject_with_an_invalid_target_never_cancels_execution(self):
+        ex, approval = self._waiting_confirm()
+        from django.test import Client
+        client = Client()
+        client.force_login(self.owner)
+        response = client.post(
+            f"/api/workspaces/hrws-orch/agent-teams/approvals/{approval.id}/",
+            {"decision": "rejected", "reason": "redo", "targetNodeRef": "missing_99"},
+            content_type="application/json")
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["code"], "redo_target_required")
+        self.assertEqual([item["key"] for item in response.json()["candidates"]], ["analyze_0"])
+        approval.refresh_from_db()
+        ex.refresh_from_db()
+        self.assertEqual(approval.result, BusinessApproval.Result.PENDING)
+        self.assertEqual(ex.business_status, "waiting_human")
+        self.assertFalse(ex.reruns.exists())
+
     def test_reject_redoes_upstream_and_requeues_confirm(self):
         ex, approval = self._waiting_confirm()
         r = self._answer(approval, "rejected", "gross weight should be 480")

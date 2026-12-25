@@ -112,10 +112,14 @@ def engine_start_task(executionId: str, workflowVersionId: str) -> None:
 
 @app.task(name="orchestration.agent_invoke")
 def agent_invoke_task(executionId: str, nodeKey: str, attempt: int = 1,
-                      humanAnswer: str | None = None) -> None:
+                      humanAnswer: str | None = None, dispatchOnly: bool = False) -> None:
     from .worker import handle_agent_invoke
-    handle_agent_invoke(execution_id=executionId, node_key=nodeKey,
-                        attempt=attempt, human_answer=humanAnswer)
+    if dispatchOnly:
+        handle_agent_invoke(execution_id=executionId, node_key=nodeKey,
+                            attempt=attempt, dispatch_only=True)
+    else:
+        handle_agent_invoke(execution_id=executionId, node_key=nodeKey,
+                            attempt=attempt, human_answer=humanAnswer)
 
 
 def defer_chat_turn(conversation_id: str, reply_id: str,

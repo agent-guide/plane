@@ -81,9 +81,10 @@ class PruneGateTestBase(TestCase):
         self.ex.engine_run_ref = "pg-run-1"
         self.ex.save(update_fields=["engine_run_ref"])
         # 前置：check 节点已成功并选择 ok 分支
+        check_key = next(n["key"] for n in self.version.definition["nodes"] if n.get("name") == "check")
         self.check = NodeRuntimeRecord.objects.create(
-            execution=self.ex, node_key="dispatch_check_1", status=NodeRuntimeRecord.Status.SUCCESS,
-            result={"chosenBranches": ["ok"]})
+            execution=self.ex, node_key=check_key, status=NodeRuntimeRecord.Status.SUCCESS,
+            result={"dispatch": {"chosenBranches": ["ok"]}})
         # 竞态残留：fill 节点已被传感器拉起（running）且建了待审批
         self.fill = NodeRuntimeRecord.objects.create(
             execution=self.ex, node_key=self.fill_key, status=NodeRuntimeRecord.Status.RUNNING)

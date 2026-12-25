@@ -1037,7 +1037,7 @@ def handle_engine_start(*, execution_id: str, workflow_version_id: str) -> None:
 
 
 def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
-                        human_answer: str | None = None) -> None:
+                        human_answer: str | None = None, dispatch_only: bool = False) -> None:
     """agent.invoke：调 agwmngr 部署 → turn 聚合 → 节点 finish 回写。
 
     失败处置（2026-11-06 定案：重试权威唯一归 Airflow RetryPolicy）：
@@ -1047,8 +1047,11 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
     """
     try:
         _agent_invoke_inner(execution_id=execution_id, node_key=node_key,
-                            attempt=attempt, human_answer=human_answer)
+                            attempt=attempt, human_answer=human_answer, dispatch_only=dispatch_only)
     except Exception as exc:
+        from .services import TeamDomainError
+        if dispatch_only and isinstance(exc, TeamDomainError) and exc.code == "approval_already_settled":
+            return
         import logging
         from .node_runtime import NodeRuntimeRecord
         from .node_skip import node_was_skipped
@@ -1074,6 +1077,51 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
             _record = NodeRuntimeRecord.objects.filter(
                 execution_id=execution_id, node_key=node_key).first()
             _used = _record.failure_retries if _record else 0
+            from .dispatch_state import business_completed, dispatch_state, record_dispatch_attempt
+            if _record is not None and (dispatch_only or business_completed(_record.result)):
+                from django.db import transaction
+                with transaction.atomic():
+                    # 取消、驳回和失败回写共用执行锁；锁后重读，不能沿用进入异常处理前的快照。
+                    _execution = WorkItemExecution.objects.select_for_update().filter(id=execution_id).first()
+                    _record = NodeRuntimeRecord.objects.select_for_update().get(id=_record.id)
+                    _dispatch = dispatch_state(_record.result)
+                    if (_execution is None or _execution.business_status in ("completed", "failed", "cancelled")
+                            or int(attempt) != int(_dispatch.get("attempt") or 1)
+                            or (dispatch_only and _dispatch.get("status") != "running")):
+                        logging.getLogger("plane.orchestration.worker").info(
+                            "忽略迟到或终态后的分派失败 execution=%s node=%s attempt=%s", execution_id, node_key, attempt)
+                        return
+                    _used_dispatch = int(_dispatch.get("failureRetries") or 0)
+                    _normalized = _normalize_agent_error(exc)
+                    if (isinstance(exc, AgentTurnError) and exc.code == "branch_unmatched"
+                            and _used_dispatch + 1 > _budget):
+                        _node = next((n for n in frozen_definition(_execution).get("nodes", [])
+                                      if n.get("key") == node_key), None)
+                        if _node:
+                            from .routing_fallback import open_branch_selection
+                            open_branch_selection(execution=_execution, node=_node)
+                            return
+                    _failed_dispatch = record_dispatch_attempt(
+                        _record.result, status="failed", error=_normalized)
+                    _failed_dispatch["error"] = str(exc)[:2000]
+                    _failed_dispatch["error_normalized"] = _normalized
+                    _failed_dispatch["dispatch"]["failureRetries"] = _used_dispatch + 1
+                    expected_statuses = ["running"] if dispatch_only else ["pending", "running"]
+                    updated = NodeRuntimeRecord.objects.filter(
+                        id=_record.id,
+                        execution__business_status__in=("queued", "running", "waiting_human", "blocked"),
+                        result__dispatch__attempt=attempt,
+                        result__dispatch__status__in=expected_statuses,
+                    ).exclude(status__in=(NodeRuntimeRecord.Status.SUCCESS, NodeRuntimeRecord.Status.CANCELLED)).update(
+                        status=(NodeRuntimeRecord.Status.RETRYING
+                                if _used_dispatch + 1 <= _budget and _budget > 0
+                                else NodeRuntimeRecord.Status.FAILED),
+                        result=_failed_dispatch)
+                    if not updated:
+                        logging.getLogger("plane.orchestration.worker").info(
+                            "分派失败写入时状态已变化，放弃覆盖 execution=%s node=%s attempt=%s", execution_id, node_key, attempt)
+                        return
+                raise
             if (isinstance(exc, AgentTurnError) and exc.code == "branch_unmatched"
                     and _execution is not None and _used + 1 > _budget):
                 _node = next((n for n in frozen_definition(_execution).get("nodes", [])
@@ -1109,7 +1157,8 @@ def _branch_supplements_for_target(*, definition: dict, record, target_key: str)
     from .graph_utils import descendants, human_choice_target
     source = next((node for node in (definition.get("nodes") or [])
                    if node.get("key") == record.node_key), {})
-    route = source if source.get("type") == "condition" else human_choice_target(definition, record.node_key)
+    route = (source if source.get("dispatch") or source.get("type") == "condition"
+             else human_choice_target(definition, record.node_key))
     if route is None:
         return []
     result = []
@@ -1123,7 +1172,7 @@ def _branch_supplements_for_target(*, definition: dict, record, target_key: str)
 
 
 def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
-                        human_answer: str | None) -> None:
+                        human_answer: str | None, dispatch_only: bool = False) -> None:
     # 真调用：发布版本 definition 的节点（key=DAG 任务 id）→ 部署 →
     # turn 聚合 → 节点 finish 回写（DAG 轮询 observe 收口）
     from .models import WorkItemExecution
@@ -1139,13 +1188,16 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     from .execution_context import frozen_definition
     definition = frozen_definition(execution)
     node = next((n for n in (definition.get("nodes") or []) if n.get("key") == node_key), None)
-    if node is not None and node.get("byHuman"):
+    from .dispatch_state import dispatch_config
+    route = dispatch_config(node) if node is not None and dispatch_only else None
+    if node is not None and (node.get("byHuman") or (route or {}).get("byHuman")):
         # 由审批人选下一步的分派节点从不调模型：无论谁把它排到了这里
         # （启动入口或重试），都只保证选下一步的确认单在。
         from .routing_fallback import open_branch_selection
         open_branch_selection(execution=execution, node=node)
         return
-    if node is None or not node.get("expertId"):
+    expert_id = (route or {}).get("expertId") if dispatch_only else (node or {}).get("expertId")
+    if node is None or not expert_id:
         raise AgentTurnError("configuration_error", f"node {node_key} has no agent reference")
     # 执行输入注入（等价旧 _prompt）：任务标题/描述 + 前置节点输出
     from .execution_context import (
@@ -1173,7 +1225,27 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
          "upstream_distance": distances.get(r.node_key)}
         for r in prior_records
     ]
-    labels = condition_branch_labels(definition, node_key) if node.get("type") == "condition" else []
+    if dispatch_only:
+        # 源不在自己的 ancestors 中；自动分派必须看到刚完成的源业务产出。
+        source_record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_key).first()
+        source_result = (source_record.result or {}) if source_record else {}
+        prior_outputs.append({
+            "node_key": node_key,
+            "output": source_result.get("output") or "",
+            "conclusion": source_result.get("conclusion") or "",
+            "artifacts": source_result.get("artifacts") or [],
+            "branchSupplements": source_result.get("branchSupplements") or [],
+            "upstream_distance": 1,
+        })
+    labels = (condition_branch_labels(definition, node_key)
+              if node.get("type") == "condition" or dispatch_only else [])
+    if dispatch_only:
+        from .dispatch_state import dispatch_config, selection_mode
+        route = dispatch_config(node)
+        if route is None:
+            raise AgentTurnError("configuration_error", f"node {node_key} has no dispatch configuration")
+        node = {**node, **route, "type": "condition", "selectionMode": selection_mode(node),
+                "expertId": route.get("expertId")}
     # G1 消费回执口径：捕获 prompt 组装时刻是否有人的补充——回评只对
     # 真正被注入的补充负责；执行中才发的补充（单节点无下一边界）不算
     # 已纳入，避免误导性回评。
@@ -1227,7 +1299,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # 线程保鲜（2026-11-11 定案）：每次尝试用全新 ACP 线程——重试
     # 撞进残留中毒线程状态会让 turn 秒拒/挂死（1109 实证）；本就
     # 不依赖 agwmngr 会话记忆（无状态全量重传），换线程零语义损失。
-    thread_hint = f"{execution.id}:{node_key}:{attempt}"
+    thread_hint = f"{execution.id}:{node_key}:{'dispatch' if dispatch_only else 'work'}:{attempt}"
     # 节点级总预算：画布 timeoutSeconds → 默认 1800s（与 DAG 层
     # 看门狗同源，防止 worker 与 Airflow 双头不一致）
     from .dag_publication import _effective_timeout
@@ -1236,13 +1308,23 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # update 该字段（不碰乐观锁/状态）；写失败静默（留痕绝不影响执行
     # 本身）；上限 500 条防极长 turn 撑爆行。
     record = NodeRuntimeRecord.objects.filter(execution=execution, node_key=node_key).first()
-    if record is not None and int(attempt) < int(record.attempt):
+    if record is not None and dispatch_only:
+        from .dispatch_state import dispatch_state, record_dispatch_attempt
+        current_dispatch = dispatch_state(record.result)
+        if (execution.business_status in ("completed", "failed", "cancelled")
+                or int(attempt) != int(current_dispatch.get("attempt") or 1)):
+            logging.getLogger("plane.orchestration.worker").info(
+                "忽略终态或旧序号的分派命令 execution=%s node=%s attempt=%s", execution.id, node_key, attempt)
+            return  # 终态与迟到命令不得写状态，也不得重发真实 turn。
+        record.result = record_dispatch_attempt(record.result, status="running")
+        record.save(update_fields=["result", "updated_at"])
+    elif record is not None and int(attempt) < int(record.attempt):
         return  # 重置后旧队列命令不得再发起真实 turn
-    if record is not None:
+    if record is not None and not dispatch_only:
         from django.utils import timezone
         record.round_started_at = timezone.now()
         record.save(update_fields=["round_started_at", "updated_at"])
-    trace_events: list = list((record.trace if record else None) or [])
+    trace_events: list = [] if dispatch_only else list((record.trace if record else None) or [])
     _TRACE_CAP = 500
 
     def trace_sink(evt: dict) -> None:
@@ -1252,7 +1334,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                 for e in reversed(trace_events):
                     if e.get("k") == "tool" and e.get("s") == "start" and e.get("name") == evt.get("old"):
                         e["name"] = evt["new"]
-                        if record is not None:
+                        if record is not None and not dispatch_only:
                             NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
                         return
                 return
@@ -1263,14 +1345,14 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                     if e.get("k") == "gen" and e.get("s") == "start":
                         if evt.get("text"):
                             e["text"] = evt["text"]
-                        if record is not None:
+                        if record is not None and not dispatch_only:
                             NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
                         return
                 return
             if len(trace_events) >= _TRACE_CAP:
                 return
             trace_events.append(evt)
-            if record is not None:
+            if record is not None and not dispatch_only:
                 NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
         except Exception as exc:  # noqa: BLE001 —— trace 非事实源，debug 留痕
             logging.getLogger("plane.orchestration.worker").debug(
@@ -1285,7 +1367,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         workspace_id=_workspace_id,
         # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
         # 轨迹由网关 metrics + run_id 承接，设计 §四）
-        run_id=f"{execution.id}:{node['key']}:{attempt}",
+        run_id=f"{execution.id}:{node['key']}:{'dispatch' if dispatch_only else 'work'}:{attempt}",
         should_stop=lambda: node_was_skipped(execution.id, node_key))
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
@@ -1303,6 +1385,27 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         raise AgentTurnError(
             "empty_reply",
             f"agent {node.get('expertId')} returned empty reply for node {node_key}")
+    if dispatch_only:
+        chosen = match_branch_selection(reply, labels, node.get("selectionMode", "single"))
+        if chosen is None:
+            _internal_node_call("POST", f"/api/internal/workflow-runs/{execution.engine_run_ref or execution.id}"
+                                f"/nodes/{node_key}/fail/",
+                                {"attempt": attempt,
+                                 "result": {"error": f"condition reply matches no branch: {reply[:200]}"}})
+            raise AgentTurnError("branch_unmatched", f"condition node {node_key} reply matches no branch")
+        from .routing_fallback import record_branch_choice
+        record_branch_choice(
+            execution=execution, node_key=node_key, selected=chosen,
+            source="agent", complete_node=True, expected_attempt=attempt)
+        from .execution_status import refresh_execution_status
+        refresh_execution_status(execution, event_id=f"dispatch:{execution.id}:{node_key}:{attempt}")
+        if record is not None:
+            record.refresh_from_db()
+            result = dict(record.result or {})
+            result["dispatch"] = {**(result.get("dispatch") or {}), "trace": trace_events}
+            record.result = result
+            record.save(update_fields=["result", "updated_at"])
+        return
     # NEED_INPUT 协议（与条件分支文本匹配同级的轻量 act 约定）：
     # 行首前缀整行命中才触发求助；匹配不到按普通输出收口（fail-safe）。
     # 不再区分是否答复重跑（2026-11-15 B1）：问询-答复无限轮，
@@ -1344,6 +1447,24 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         from .output_artifacts import persist_large_text_output
         result["artifacts"] = persist_large_text_output(
             execution=execution, node_key=node_key, text=reply, attempt=attempt)
+        from .dispatch_state import dispatch_config, mark_business_completed
+        if dispatch_config(node):
+            # 业务产出已完整持久化，但源节点要等分派成功才完成。
+            result = mark_business_completed(result, has_dispatch=True)
+            if record is None:
+                raise AgentTurnError("runtime_error", f"node {node_key} has no runtime record")
+            record.result = result
+            record.status = NodeRuntimeRecord.Status.RUNNING
+            record.save(update_fields=["result", "status", "updated_at"])
+            _register_artifact(execution=execution, node_key=node_key, reply=reply)
+            from .tasks import defer_command, node_lock
+            defer_command(
+                idempotency_key=f"dispatch_call:{execution.id}:{node_key}:{record.attempt}:1",
+                task_name="orchestration.agent_invoke",
+                payload={"executionId": str(execution.id), "nodeKey": node_key,
+                         "attempt": 1, "dispatchOnly": True},
+                lock=node_lock(str(execution.id), node_key))
+            return
         if labels:
             # 条件判定（等价旧 workflow_branching）：答复→分支名；未选→节点失败
             # 而不是猜一条路；选中后把不可达节点标 skipped（DAG observe 剪枝）
@@ -1355,9 +1476,9 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                                      "result": {"error": f"condition reply matches no branch: {reply[:200]}"}})
                 raise AgentTurnError("branch_unmatched", f"condition node {node_key} reply matches no branch")
             result["chosenBranches"] = chosen
-            choices = dict(NodeRuntimeRecord.objects.filter(
-                execution=execution, status=NodeRuntimeRecord.Status.SUCCESS,
-            ).values_list("node_key", "result__chosenBranches"))
+            from .dispatch_state import choice_map
+            choices = choice_map(NodeRuntimeRecord.objects.filter(
+                execution=execution, status=NodeRuntimeRecord.Status.SUCCESS))
             choices[node_key] = chosen
             NodeRuntimeRecord.objects.filter(
                 execution=execution, node_key__in=pruned_node_keys(definition, choices),
@@ -1443,7 +1564,8 @@ def drain_outbox_once() -> dict:
             execution_id=p["executionId"], workflow_version_id=p["workflowVersionId"]),
         "agent.invoke": lambda p: handle_agent_invoke(
             execution_id=p["executionId"], node_key=p["nodeKey"],
-            attempt=p.get("attempt", 1), human_answer=p.get("humanAnswer")),
+            attempt=p.get("attempt", 1), human_answer=p.get("humanAnswer"),
+            **({"dispatchOnly": True} if p.get("dispatchOnly") else {})),
         "engine.human_resume": lambda p: handle_human_resume(
             execution_id=p["executionId"], approval_id=p.get("approvalId")),
         "engine.cancel": lambda p: handle_engine_cancel(execution_id=p["executionId"]),

@@ -22,7 +22,8 @@ def rerun_blocks_node(execution, node_key: str) -> bool:
 
 
 def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback: str,
-                 event_id: str, kind: str, requested_by=None, approval_id=None) -> tuple:
+                 event_id: str, kind: str, requested_by=None, approval_id=None,
+                 preserve_target_content: bool = False) -> tuple:
     from .execution_context import frozen_definition
     from .execution_status import refresh_execution_status
     from .graph_utils import descendants
@@ -51,13 +52,19 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
         order = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
         affected_keys = sorted(affected, key=lambda key: order.get(key, 0))
         for record in ex.node_records.filter(node_key__in=affected_keys):
-            if record.status != NodeRuntimeRecord.Status.PENDING:
-                snapshot_attempt(record, reason=AttemptReason.REDO_REJECT,
-                                 trigger=feedback[:2000])
+            preserve_content = preserve_target_content and record.node_key == target
+            if preserve_content:
+                # 只重做分派：业务轮次、产出、附件和业务重试预算全部保留。
+                from .dispatch_state import record_dispatch_attempt
+                record.result = record_dispatch_attempt(record.result, status="pending", advance=True)
+            else:
+                if record.status != NodeRuntimeRecord.Status.PENDING:
+                    snapshot_attempt(record, reason=AttemptReason.REDO_REJECT,
+                                     trigger=feedback[:2000])
+                record.failure_retries = 0
             record.status = NodeRuntimeRecord.Status.PENDING
             record.round_started_at = None
-            record.failure_retries = 0
-            record.human_answer = feedback if record.node_key == target else ""
+            record.human_answer = "" if preserve_content else feedback if record.node_key == target else ""
             record.save(update_fields=[
                 "attempts", "attempt", "status", "trace", "result", "failure_retries",
                 "human_answer", "round_started_at", "updated_at",

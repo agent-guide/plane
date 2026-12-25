@@ -36,29 +36,30 @@ class CompileGoldenTests(SimpleTestCase):
         d = compile_graph(GOLDEN_GRAPH)
         by_key = {n["key"]: n for n in d["nodes"]}
         # 画布 id → slug_key（拓扑序后缀），position 不进 definition
-        self.assertEqual([n["key"] for n in d["nodes"]],
-                         ["start_0", "dispatch_start_1", "confirm_2", "call_3"])
+        self.assertEqual([n["key"] for n in d["nodes"]], ["start_0", "confirm_1", "call_2"])
         self.assertNotIn("position", str(d))
-        # AI/条件节点：expertId+prompt；类型映射 agent/condition → ai/condition
+        # 分派能力规范化到 Agent 源节点，不生成内部 condition。
         self.assertEqual(by_key["start_0"]["type"], "ai")
         self.assertEqual(by_key["start_0"]["expertId"], "agent:t:writer")
         self.assertEqual(by_key["start_0"]["timeoutSeconds"], 300)
-        self.assertEqual(by_key["dispatch_start_1"]["type"], "condition")
+        self.assertEqual(by_key["start_0"]["dispatch"]["mode"], "single")
+        self.assertFalse(by_key["start_0"]["dispatch"]["byHuman"])
+        self.assertNotIn("condition", str(d))
         # 人工节点：只保留处理人、提示与固定批准/驳回；旧自定义配置不进新定义。
-        human = by_key["confirm_2"]
+        human = by_key["confirm_1"]
         self.assertEqual(human["approverUserIds"], ["u1"])
         self.assertNotIn("approverUserId", human)
         self.assertNotIn("options", human)
         self.assertNotIn("freeText", human)
         # 工具节点：toolName/connection/params
-        tool = by_key["call_3"]
+        tool = by_key["call_2"]
         self.assertEqual(tool["toolName"], "deploy")
         self.assertEqual(tool["params"], {"env": "test"})
         # 边：id 换 key、label 保留；悬挂边消失
         pairs = {(e["source"], e["target"]) for e in d["edges"]}
-        self.assertEqual(len(d["edges"]), 4)
-        self.assertIn(("dispatch_start_1", "confirm_2"), pairs)
-        self.assertIn(("confirm_2", "call_3"), pairs)
+        self.assertEqual(len(d["edges"]), 3)
+        self.assertIn(("start_0", "confirm_1"), pairs)
+        self.assertIn(("confirm_1", "call_2"), pairs)
 
     def test_position_change_does_not_rehash(self):
         moved = {**GOLDEN_GRAPH, "nodes": [
@@ -136,7 +137,7 @@ class CompileErrorTests(SimpleTestCase):
         definition = compile_graph({"nodes": [{"id": "h", "type": "human_confirm",
                                                "data": {"freeText": True}}], "edges": []})
         self.assertNotIn("freeText", definition["nodes"][0])
-    def test_dispatch_config_expands_to_internal_condition(self):
+    def test_dispatch_config_is_normalized_onto_source_node(self):
         graph = {
             "nodes": [
                 {"id": "work", "type": "agent", "data": {"expertId": "agent:t:work"}},
@@ -150,15 +151,14 @@ class CompileErrorTests(SimpleTestCase):
         }
         definition = compile_graph(graph)
         nodes = {n["key"]: n for n in definition["nodes"]}
-        self.assertIn("dispatch_work_1", nodes)
-        self.assertEqual(nodes["dispatch_work_1"]["selectionMode"], "multiple")
-        self.assertTrue(nodes["dispatch_work_1"]["internalRouter"])
-        self.assertNotIn("expertId", nodes["dispatch_work_1"])
+        self.assertEqual(nodes["work_0"]["dispatch"]["mode"], "multiple")
+        self.assertFalse(nodes["work_0"]["dispatch"]["byHuman"])
+        self.assertTrue(nodes["work_0"]["dispatch"]["internalRouter"])
+        self.assertNotIn("expertId", nodes["work_0"]["dispatch"])
         pairs = {(e["source"], e["target"], e.get("label")) for e in definition["edges"]}
-        self.assertIn(("work_0", "dispatch_work_1", None), pairs)
-        self.assertIn(("dispatch_work_1", "a_2", "A"), pairs)
-        self.assertIn(("dispatch_work_1", "b_3", "B"), pairs)
-        self.assertNotIn(("work_0", "a_2", "A"), pairs)
+        self.assertIn(("work_0", "a_1", "A"), pairs)
+        self.assertIn(("work_0", "b_2", "B"), pairs)
+        self.assertNotIn("condition", str(definition))
 
     def test_edge_dispatch_and_branch_descriptions_compile(self):
         dispatch = {"mode": "single"}
@@ -173,12 +173,13 @@ class CompileErrorTests(SimpleTestCase):
                 {"source": "start", "target": "b", "label": "加急", "description": "紧急事项", "dispatch": dispatch},
             ],
         })
-        route = next(n for n in definition["nodes"] if n["type"] == "condition")
-        self.assertEqual(route["key"], "dispatch_start_1")
-        self.assertTrue(route["byHuman"])
-        self.assertNotIn("internalRouter", route)
-        self.assertNotIn("expertId", route)
-        self.assertNotIn("prompt", route)
+        route = next(n for n in definition["nodes"] if n.get("dispatch"))
+        self.assertEqual(route["key"], "start_0")
+        self.assertTrue(route["dispatch"]["byHuman"])
+        self.assertEqual(route["dispatch"]["mode"], "single")
+        self.assertNotIn("internalRouter", route["dispatch"])
+        self.assertNotIn("expertId", route["dispatch"])
+        self.assertNotIn("prompt", route["dispatch"])
         branches = {e["label"]: e.get("description") for e in definition["edges"] if e["source"] == route["key"]}
         self.assertEqual(branches, {"普通": "常规材料", "加急": "紧急事项"})
 
@@ -238,8 +239,8 @@ class CompileErrorTests(SimpleTestCase):
         }
         definition = compile_graph(graph)
         nodes = {n["key"]: n for n in definition["nodes"]}
-        self.assertEqual(nodes["dispatch_c_1"]["selectionMode"], "multiple")
-        self.assertEqual(nodes["h_4"]["approverUserIds"], ["u2", "u1"])
+        self.assertEqual(nodes["c_0"]["dispatch"]["mode"], "multiple")
+        self.assertEqual(nodes["h_3"]["approverUserIds"], ["u2", "u1"])
 
 
 class IssueStatePolicyCompileTests(SimpleTestCase):
