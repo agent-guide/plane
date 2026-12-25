@@ -138,7 +138,8 @@ class BranchStatusWriterTests(SimpleTestCase):
         graph = branch_graph()
         graph["nodes"][2]["data"]["issueStateId"] = "state-a"
         nodes = {node["key"]: node for node in compile_graph(graph)["nodes"]}
-        self.assertEqual(nodes["confirm_3"]["issueStateId"], "state-a")
+        self.assertEqual(nodes["confirm_3"]["waitingIssueStateId"], "state-a")
+        self.assertNotIn("issueStateId", nodes["confirm_3"])
 
 
 class ChildIssueTests(TestCase):
@@ -237,8 +238,8 @@ class ChildIssueTests(TestCase):
         self.assertTrue(child.created_by.is_bot)
         self.assertEqual(link.initiated_by_id, self.user.id)
         self.assertEqual(self.children().count(), 1)
-        # The child maps to its own Status; the root stays on the overall running Status.
-        self.assertEqual(child.state_id, self.custom.id)
+        # 人工起点在确认单生成前使用默认执行中；自定义状态从等待确认开始。
+        self.assertEqual(child.state_id, self.running.id)
         self.issue.refresh_from_db()
         self.assertEqual(self.issue.state_id, self.running.id)
         self.assertFalse(WorkItemExecution.objects.filter(issue=child).exists(), "no second run is started")
@@ -247,12 +248,16 @@ class ChildIssueTests(TestCase):
         """§8.2：后面的步骤不用再开开关，归这张子工作项；状态和负责人跟当前步骤。"""
         execution = self.start()
         self.step(execution, "provide_1", "success")
+        intermediate = self.child(execution).issue
+        intermediate.refresh_from_db()
+        self.assertEqual(intermediate.state_id, self.running.id,
+                         "首步完成、后续步骤尚未开始时只是步骤交接，子卡不得提前完成")
         self.step(execution, "confirm_3", "running")
         self.assertEqual(self.children().count(), 1, "one card for the whole branch")
         card = self.child(execution).issue
         card.refresh_from_db()
         self.assertEqual(card.name, "provide", "the title is set once, when the card is created")
-        self.assertEqual(card.state_id, self.custom.id, "a step without a Status of its own leaves the card where it is")
+        self.assertEqual(card.state_id, self.running.id, "人工后续步骤未配置状态时保持默认执行中")
         self.handoff(execution, node_ref="confirm_3")
         card.refresh_from_db()
         waiting = State.objects.get(project=self.project, external_id="waiting_human")
@@ -363,7 +368,7 @@ class ChildIssueTests(TestCase):
         second = self.start()
         self.assertEqual(self.child(second).issue_id, original)
         self.assertEqual(ExecutionIssueLink.objects.count(), 1)
-        self.assertEqual(self.child(second).issue.state_id, self.custom.id)
+        self.assertEqual(self.child(second).issue.state_id, self.running.id)
 
     def test_a_card_skipped_before_it_starts_is_never_created(self):
         """「提前进入下一步」把整条分支跳过去：没有开始过的子工作项不创建。"""
@@ -460,9 +465,10 @@ class ChildIssueTests(TestCase):
     def test_bulk_state_migration_never_moves_a_managed_child(self):
         from plane.services.state import migrate_state_issues
         execution = self.start()
+        self.handoff(execution)
         link = self.child(execution)
         with self.assertRaises(Exception):
             migrate_state_issues(
-                source=self.custom, target=self.waiting, issue_ids=[str(link.issue_id)], user_id=self.user.id)
+                source=self.waiting, target=self.custom, issue_ids=[str(link.issue_id)], user_id=self.user.id)
         link.issue.refresh_from_db()
-        self.assertEqual(link.issue.state_id, self.custom.id)
+        self.assertEqual(link.issue.state_id, self.waiting.id)

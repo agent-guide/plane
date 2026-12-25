@@ -165,8 +165,13 @@ def resolve_child_state(
         return _target_state(project_id, "cancelled")
     if execution_status in CHILD_NODE_STATE_ROLES and execution_status in TERMINAL_STATUSES:
         return _target_state(project_id, execution_status)
-    if any(step.get(field) for step in steps for field in STATUS_FIELDS):
-        return None  # 这张子卡用过指定状态，当前步骤没设置：保持原位
+    if status in ("success", "skipped"):
+        # 范围内还有 pending 步骤时只是步骤间交接，绝不能按单步 success 提前完成子卡。
+        if any(step.get("issueStateId") for step in steps):
+            return None
+        return _target_state(project_id, "running")
+    if any(step.get("issueStateId") for step in steps):
+        return None  # 某步骤配置过执行中状态，当前步骤没配置时保持原位；仅等待/失败配置不参与保持。
     return _target_state(project_id, CHILD_NODE_STATE_ROLES[status])
 
 

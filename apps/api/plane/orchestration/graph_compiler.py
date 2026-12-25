@@ -240,6 +240,11 @@ def _compile_node(node: dict, key: str, order: int, dispatch: dict | None = None
                 value = _text(data.get(field))
                 if value:
                     compiled[field] = value
+            if node_type == "human_approval":
+                # 人工步骤进入即等待确认。新发布只保留等待状态；旧冻结定义不改写。
+                legacy_enter = compiled.pop("issueStateId", None)
+                if legacy_enter and not compiled.get("waitingIssueStateId"):
+                    compiled["waitingIssueStateId"] = legacy_enter
         if dispatch:
             compiled["dispatch"] = {k: v for k, v in dispatch.items() if v is not None}
     except ValueError as exc:

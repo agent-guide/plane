@@ -268,6 +268,25 @@ class IssueStatePolicyCompileTests(SimpleTestCase):
         self.assertEqual(definition["nodes"][0]["waitingIssueStateId"], "state-waiting")
         self.assertEqual(definition["nodes"][0]["failureIssueStateId"], "state-failed")
 
+    def test_human_status_only_keeps_waiting_and_failure(self):
+        definition = compile_graph({"nodes": [
+            {"id": "review", "type": "human_confirm", "data": {
+                "issueStateId": "state-enter", "waitingIssueStateId": "state-waiting",
+                "failureIssueStateId": "state-failed"}},
+        ], "edges": []})
+        node = definition["nodes"][0]
+        self.assertNotIn("issueStateId", node)
+        self.assertEqual(node["waitingIssueStateId"], "state-waiting")
+        self.assertEqual(node["failureIssueStateId"], "state-failed")
+
+    def test_legacy_human_enter_state_becomes_waiting_state(self):
+        definition = compile_graph({"nodes": [
+            {"id": "review", "type": "human_confirm", "data": {"issueStateId": "legacy-waiting"}},
+        ], "edges": []})
+        node = definition["nodes"][0]
+        self.assertNotIn("issueStateId", node)
+        self.assertEqual(node["waitingIssueStateId"], "legacy-waiting")
+
     def test_parallel_status_writers_are_rejected(self):
         with self.assertRaisesRegex(TeamDomainError, "may run in parallel"):
             compile_graph(self._graph())

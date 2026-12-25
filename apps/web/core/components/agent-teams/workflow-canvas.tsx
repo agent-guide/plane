@@ -289,9 +289,13 @@ function flowToGraphNodes(nodes: FlowNode[], edges: Edge[]): WorkflowGraphNode[]
     if (n.type === "human_confirm") {
       data.message = (n.data.message || "").trim();
       data.approverUserIds = Array.from(new Set((n.data.approverUserIds ?? []).filter(Boolean)));
+      // 人工步骤进入即等待确认：旧“进入时”配置归一到等待状态，不再产生瞬时状态跳变。
+      const waiting = String(n.data.waitingIssueStateId ?? n.data.issueStateId ?? "").trim();
+      if (waiting) data.waitingIssueStateId = waiting;
       // 自定义选项和补充内容必填开关已退役，不进入新草稿/发布定义。
     }
     for (const field of ["issueStateId", "waitingIssueStateId", "failureIssueStateId"] as const) {
+      if (n.type === "human_confirm" && field !== "failureIssueStateId") continue;
       const value = String(n.data[field] ?? "").trim();
       if (value) data[field] = value;
     }
@@ -1202,11 +1206,19 @@ export function WorkflowCanvasEditor({
                     </div>
                   )
                 ) : null}
-                {STATUS_FIELDS.map(([field, labelKey]) => (
+                {STATUS_FIELDS.filter(
+                  ([field]) => selectedNode.type !== "human_confirm" || field !== "issueStateId"
+                ).map(([field, labelKey]) => (
                   <div className="grid gap-1.5" key={field}>
                     <span className={FIELD_LABEL_CLASS}>{t(labelKey)}</span>
                     <FormSelect
-                      value={String(selectedNode.data[field] ?? "")}
+                      value={String(
+                        selectedNode.data[field] ??
+                          (selectedNode.type === "human_confirm" && field === "waitingIssueStateId"
+                            ? selectedNode.data.issueStateId
+                            : "") ??
+                          ""
+                      )}
                       placeholder={t(labelKey)}
                       options={[
                         { id: "", name: t("agent_teams_canvas_issue_status_inherit") },
@@ -1221,7 +1233,12 @@ export function WorkflowCanvasEditor({
                           return;
                         }
                         setNewStateFor(null);
-                        patchSelected({ [field]: value || undefined });
+                        patchSelected({
+                          [field]: value || undefined,
+                          ...(selectedNode.type === "human_confirm" && field === "waitingIssueStateId" && !value
+                            ? { issueStateId: undefined }
+                            : {}),
+                        });
                       }}
                     />
                     {newStateFor === field && onCreateState ? (
