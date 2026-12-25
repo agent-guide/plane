@@ -271,7 +271,9 @@ class ChildIssueTests(TestCase):
         link = self.child(execution)
         self.assertEqual(link.issue.state_id, self.waiting.id)
         self.issue.refresh_from_db()
-        self.assertNotEqual(self.issue.state_id, self.waiting.id, "a branch step never moves the root card")
+        self.assertEqual(self.issue.state_id, self.running.id, "分支等待只更新子卡，主卡保持整体执行中")
+        execution.refresh_from_db()
+        self.assertEqual(execution.business_status, "running")
         # While a step of the card is open the card is workflow-managed.
         response = self.client.patch(
             f"/api/workspaces/{self.workspace.slug}/projects/{self.project.id}/issues/{link.issue_id}/",
@@ -299,6 +301,39 @@ class ChildIssueTests(TestCase):
         self.assertIn(response.status_code, (200, 204), response.content)
         link.issue.refresh_from_db()
         self.assertEqual(link.issue.state_id, released.id, "a closed card is an ordinary, editable card")
+
+    def test_main_step_after_join_still_moves_root_to_waiting(self):
+        execution = self.start()
+        execution.refresh_from_db()
+        self.step(execution, "provide_1", "success")
+        self.step(execution, "confirm_3", "success")
+        self.step(execution, "other_2", "success")
+        self.step(execution, "summary_4", "waiting_human")
+        execution.refresh_from_db()
+        self.issue.refresh_from_db()
+        waiting = State.objects.get(project=self.project, external_id="waiting_human")
+        self.assertEqual(execution.business_status, "waiting_human")
+        self.assertEqual(self.issue.state_id, waiting.id, "汇合后的主卡步骤仍正常表达等待确认")
+
+    def test_agent_ask_in_child_never_moves_root_to_waiting(self):
+        from plane.orchestration.execution import on_agent_ask
+        from plane.orchestration.models import IssueStatusChange
+        execution = self.start()
+        execution.refresh_from_db()
+        self.step(execution, "other_2", "running")
+        before = IssueStatusChange.objects.filter(issue=self.issue).count()
+        result = on_agent_ask(
+            execution_id=execution.id, event_id="child-agent-ask", node_ref="other_2",
+            question="需要补充分支资料")
+        result.refresh_from_db()
+        self.issue.refresh_from_db()
+        self.assertEqual(result.business_status, "running")
+        self.assertEqual(self.issue.state_id, self.running.id)
+        waiting = State.objects.get(project=self.project, external_id="waiting_human")
+        self.assertEqual(self.child(execution, start="other_2").issue.state_id, waiting.id)
+        self.assertEqual(IssueStatusChange.objects.filter(issue=self.issue).count(), before,
+                         "子卡求助不得产生主卡 waiting→running 的跳变审计")
+        self.assertEqual(result.approvals.get(node_ref="other_2").result, "pending")
 
     def test_a_failed_step_puts_its_card_in_the_failed_status(self):
         """步骤失败时子卡要显示失败，不能留在之前的栏目冒充还在进行。"""
@@ -357,8 +392,8 @@ class ChildIssueTests(TestCase):
             {key: child_progress_json(self.issue)[key] for key in ("child_total", "child_done")},
             {"child_total": 2, "child_done": 2})
 
-    def test_main_card_follows_the_overall_run_while_child_steps_are_active(self):
-        """§8.2：只有子卡步骤在跑时，主卡按整体执行状态显示——执行中 / 等待确认，而不是停在原处。"""
+    def test_main_card_stays_running_while_only_child_steps_wait(self):
+        """只有子卡步骤活动时，主卡始终表达整体执行中；等待确认留在各子卡上。"""
         from plane.orchestration.issue_state_sync import resolve_issue_state
         from plane.orchestration.models import WorkItemExecution
         self.start()
@@ -366,15 +401,16 @@ class ChildIssueTests(TestCase):
         self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, self.running.id)
         self.handoff(execution)
         execution = WorkItemExecution.objects.get(id=execution.id)
-        waiting = State.objects.get(project=self.project, external_id="waiting_human")
-        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, waiting.id)
+        self.assertEqual(execution.business_status, "running")
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, self.running.id)
         self.issue.refresh_from_db()
-        self.assertEqual(self.issue.state_id, waiting.id)
+        self.assertEqual(self.issue.state_id, self.running.id)
         # A later step of the card is a child step too: it never competes for the root card.
         self.step(execution, "provide_1", "success")
         self.handoff(execution, node_ref="confirm_3")
         execution = WorkItemExecution.objects.get(id=execution.id)
-        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, waiting.id)
+        self.assertEqual(execution.business_status, "running")
+        self.assertEqual(resolve_issue_state(issue=self.issue, execution=execution).id, self.running.id)
 
     def test_child_cards_are_marked_active_in_lists_and_offer_no_start(self):
         execution = self.start()

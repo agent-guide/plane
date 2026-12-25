@@ -40,15 +40,28 @@ def _sync_execution_projections(execution, event_id: str = ""):
             "issue_state_projection_failed execution=%s error=%s", execution.id, exc, exc_info=True)
 
 
+def child_step_keys(execution) -> set[str]:
+    """当前执行冻结定义中归子卡的步骤；调用方不得改读项目后来重绑的版本。"""
+    from .child_scopes import child_cards
+    from .execution_context import frozen_definition
+    return set(child_cards(frozen_definition(execution)).owner)
+
+
 def refresh_execution_status(execution, *, event_id: str):
     from .execution import transition_execution
     from .state_machine import TERMINAL_STATUSES
     if execution.business_status in TERMINAL_STATUSES:
         return execution
+    records = list(execution.node_records.values("node_key", "status"))
+    child_keys = child_step_keys(execution)
+    # 分支等待只投影到子卡；主卡的等待确认必须来自主卡名下的步骤。
+    # 子卡的运行/重试仍保留在整体聚合里，汇合前的其他状态也仍按执行中处理。
+    node_statuses = [record["status"] for record in records
+                     if not (record["node_key"] in child_keys and record["status"] == "waiting_human")]
     target = aggregated_status(
         current=execution.business_status,
         engine_run_ref=execution.engine_run_ref,
-        node_statuses=list(execution.node_records.values_list("status", flat=True)),
+        node_statuses=node_statuses,
     )
     if target == execution.business_status:
         _sync_execution_projections(execution, event_id)

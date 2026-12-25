@@ -318,7 +318,9 @@ def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: s
     选项按钮（confirm/choice），缺省仍是自由文本（text）。
     """
     ex = _load_active(execution_id)
-    if ex.business_status == "waiting_human":
+    from .execution_status import child_step_keys
+    if ex.business_status == "waiting_human" or node_ref in child_step_keys(ex):
+        # 子卡 Agent 求助只让所属子卡等待；主卡不先跳转再被聚合拉回。
         execution = ex
     else:
         # member 不传（哨兵 _UNSET）：求助等待期间仍是该 agent 在执行，
