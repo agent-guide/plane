@@ -257,6 +257,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
         workspaceSlug={workspaceSlug}
         projectId={projectId}
         issueId={issueId}
+        createdAt={issue.created_at}
         disabled={isArchived}
       />
     </>

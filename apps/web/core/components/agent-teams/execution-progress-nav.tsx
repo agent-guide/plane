@@ -20,6 +20,7 @@ type Props = {
   workspaceSlug: string;
   projectId: string;
   issueId: string;
+  createdAt?: string | null;
   disabled?: boolean;
 };
 
@@ -64,12 +65,13 @@ function StepIcon({
 }
 
 export const ExecutionProgressNav = observer(function ExecutionProgressNav(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled = false } = props;
+  const { workspaceSlug, projectId, issueId, createdAt, disabled = false } = props;
   const { t } = useTranslation();
   const { summary, steps, currentStepKeys, pendingStart, isActive, nowTick } = useWorkItemRuntime(
     workspaceSlug,
     projectId,
-    issueId
+    issueId,
+    createdAt
   );
   const currentStepKeySet = new Set(currentStepKeys);
 

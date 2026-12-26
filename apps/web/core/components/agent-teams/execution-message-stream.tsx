@@ -55,6 +55,7 @@ type Props = {
   workspaceSlug: string;
   projectId: string;
   issueId: string;
+  createdAt?: string | null;
   disabled?: boolean;
 };
 
@@ -323,10 +324,10 @@ function StreamApprovalCard(props: {
 }
 
 export const ExecutionMessageStream = observer(function ExecutionMessageStream(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled = false } = props;
+  const { workspaceSlug, projectId, issueId, createdAt, disabled = false } = props;
   const { t } = useTranslation();
   const { agentTeamDetailPath } = useAgentTeamsLinks();
-  const runtime = useWorkItemRuntime(workspaceSlug, projectId, issueId);
+  const runtime = useWorkItemRuntime(workspaceSlug, projectId, issueId, createdAt);
   const {
     summary,
     timeline,

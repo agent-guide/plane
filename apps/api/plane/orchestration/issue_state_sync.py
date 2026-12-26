@@ -137,6 +137,7 @@ CHILD_SETTLED_STATUSES = ("success", "skipped", "cancelled")
 
 def resolve_child_state(
     *, steps: list[dict], statuses: dict[str, str], execution_status: str, project_id: str,
+    dispatch_skipped: set[str] | None = None,
 ) -> State | None:
     """子卡的目标状态，None 表示不改（issue-workflow-status-design §8.2）。
 
@@ -158,7 +159,11 @@ def resolve_child_state(
     # 等待和失败一定要看得见：步骤没设置时用项目默认的等待 / 失败状态。
     if status in ("waiting_human", "failed"):
         return _target_state(project_id, CHILD_NODE_STATE_ROLES[status])
-    if all(statuses.get(step["key"], "pending") in ("success", "skipped") for step in steps):
+    all_settled = all(statuses.get(step["key"], "pending") in ("success", "skipped") for step in steps)
+    if any(statuses.get(key) == "skipped" for key in (dispatch_skipped or set())):
+        # 未选中事实覆盖整张子卡；后续步骤可能从未创建记录，不能因缺记录回到 running。
+        return _target_state(project_id, "cancelled")
+    if all_settled:
         return _target_state(project_id, "completed")
     # 执行整体结束时，没收口的子卡跟随整体的终态（取消的执行不留下执行中的子卡）。
     if status == "cancelled":

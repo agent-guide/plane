@@ -118,6 +118,7 @@ def _resolve(execution, by_key: dict, step_keys: list[str], records: dict):
     return resolve_child_state(
         steps=[by_key[key] for key in step_keys],
         statuses={key: records[key].status for key in step_keys if key in records},
+        dispatch_skipped={key for key in step_keys if key in records and (records[key].result or {}).get("dispatchSkipped")},
         execution_status=execution.business_status, project_id=str(execution.issue.project_id))
 
 

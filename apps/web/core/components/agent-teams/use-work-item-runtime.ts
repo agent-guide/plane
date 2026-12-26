@@ -21,6 +21,8 @@ import {
   type OrchestrationWorkItemRuntime,
 } from "@/services/agent-teams/orchestration.service";
 
+import { runtimeRefreshInterval } from "@/components/agent-teams/runtime-polling";
+
 const TERMINAL = new Set(["completed", "cancelled", "failed"]);
 const STEP_ACTIVE = new Set(["running", "pending", "queued"]);
 
@@ -45,7 +47,12 @@ export interface StreamStep {
   trace: OrchestrationTimelineEvent["trace"];
 }
 
-export function useWorkItemRuntime(workspaceSlug: string, projectId: string, issueId: string) {
+export function useWorkItemRuntime(
+  workspaceSlug: string,
+  projectId: string,
+  issueId: string,
+  createdAt?: string | null
+) {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
   // 轮询间隔回调必须 useCallback 稳定引用：SWR 的轮询 effect 以
@@ -53,11 +60,10 @@ export function useWorkItemRuntime(workspaceSlug: string, projectId: string, iss
   // 面板每秒秒跳重渲染会把 2s 的 setTimeout 反复清掉，轮询静默失效
   // （2026-11-05 服务端日志实证：请求间隔 20-60s）
   const pollInterval = useCallback(
-    (latest: OrchestrationWorkItemRuntime | null | undefined) =>
-      latest && !TERMINAL.has(latest.businessStatus) ? 2000 : 0,
-    []
+    (latest: OrchestrationWorkItemRuntime | null | undefined) => runtimeRefreshInterval(latest, createdAt),
+    [createdAt]
   );
-  // 执行中 2s 轮询（准直播），终态/未绑定停。dedupingInterval 降到
+  // 执行中 2s 轮询（准直播），终态停；新卡未绑定仅在 30s 宽限期轮询。dedupingInterval 降到
   // 1s：轮询 revalidate 带 WITH_DEDUPE，默认 2s 去重窗与 2s 轮询同窗会吞拍
   const {
     data: summary,

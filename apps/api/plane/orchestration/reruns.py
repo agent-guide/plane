@@ -52,6 +52,8 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
         order = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
         affected_keys = sorted(affected, key=lambda key: order.get(key, 0))
         for record in ex.node_records.filter(node_key__in=affected_keys):
+            record.result = dict(record.result or {})
+            record.result.pop("dispatchSkipped", None)  # 新一轮重新选择时，旧未选中标记不得残留。
             preserve_content = preserve_target_content and record.node_key == target
             if preserve_content:
                 # 只重做分派：业务轮次、产出、附件和业务重试预算全部保留。

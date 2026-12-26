@@ -420,6 +420,53 @@ class ChildIssueTests(TestCase):
         failed = State.objects.get(project=self.project, external_id="failed")
         self.assertEqual(self.child(execution).issue.state_id, failed.id)
 
+    def test_redispatch_unselected_historical_child_is_cancelled_not_done(self):
+        from plane.orchestration.execution import on_engine_started, start_execution
+        from plane.orchestration.execution_status import refresh_execution_status
+        from plane.orchestration.models import NodeRuntimeRecord
+        from plane.orchestration.reruns import create_rerun
+        from plane.orchestration.routing_fallback import record_branch_choice
+        self.version.definition = {
+            "nodes": [
+                {"key": "work_0", "type": "ai", "order": 0, "name": "work",
+                 "dispatch": {"mode": "multiple", "byHuman": True}},
+                {"key": "a_1", "type": "human_approval", "order": 1, "name": "A", "childIssue": True},
+                {"key": "a_2", "type": "human_approval", "order": 2, "name": "A later"},
+                {"key": "b_2", "type": "human_approval", "order": 3, "name": "B", "childIssue": True},
+            ],
+            "edges": [{"source": "work_0", "target": "a_1", "label": "A"},
+                      {"source": "a_1", "target": "a_2"},
+                      {"source": "work_0", "target": "b_2", "label": "B"}],
+        }
+        self.version.save(update_fields=["definition"])
+        execution = start_execution(issue=self.issue, binding=self.binding, user_id=self.user.id)
+        execution = on_engine_started(execution_id=execution.id, event_id="started", engine_run_ref="run")
+        NodeRuntimeRecord.objects.create(execution=execution, node_key="work_0", status="success", result={
+            "output": "保留业务产出", "businessCompletedAt": "2026-12-26T00:00:00Z"})
+        self.step(execution, "a_1", "running")
+        original = self.child(execution, "a_1")
+        record_branch_choice(execution=execution, node_key="work_0", selected=["A"])
+        self.step(execution, "a_1", "success")
+        original.issue.refresh_from_db()
+        self.assertEqual(original.issue.state_id, self.running.id,
+                         "多步骤历史分支在后续步骤未开始时保持执行中")
+        target = self.version.definition["nodes"][0]
+        create_rerun(execution=execution, source_node_key="a_1", target_def=target,
+                     feedback="换分支", event_id="redo", kind="redispatch", preserve_target_content=True)
+        record_branch_choice(execution=execution, node_key="work_0", selected=["B"])
+        self.step(execution, "b_2", "running")
+        historical = self.child(execution, "a_1")
+        historical.issue.refresh_from_db()
+        self.assertEqual(historical.issue_id, original.issue_id, "换分支仍复用历史子卡")
+        self.assertEqual(historical.issue.state_id, self.cancelled.id,
+                         "本轮未选中的历史分支不得再显示为本轮完成")
+        self.assertEqual(historical.issue.execution_link.node_key, "a_1")
+        self.assertEqual(self.child(execution, "b_2").node_key, "b_2")
+        unselected = NodeRuntimeRecord.objects.get(execution=execution, node_key="a_1")
+        self.assertTrue(unselected.result["dispatchSkipped"])
+        self.assertFalse(NodeRuntimeRecord.objects.filter(execution=execution, node_key="a_2").exists(),
+                         "后续步骤从未建记录时，历史子卡仍必须保持本轮取消")
+
     def test_cancelling_the_run_cancels_open_child_cards(self):
         from plane.orchestration.execution import cancel_execution
         from plane.orchestration.models import WorkItemExecution

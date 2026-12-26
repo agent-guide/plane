@@ -112,10 +112,15 @@ def record_branch_choice(*, execution, node_key: str, selected: list,
         choices = choice_map(NodeRuntimeRecord.objects.filter(
             execution=execution, status=NodeRuntimeRecord.Status.SUCCESS))
         choices[node_key] = chosen
-        NodeRuntimeRecord.objects.filter(
+        skipped_records = list(NodeRuntimeRecord.objects.filter(
             execution=execution, node_key__in=pruned_node_keys(definition, choices),
             status=NodeRuntimeRecord.Status.PENDING,
-        ).update(status=NodeRuntimeRecord.Status.SKIPPED)
+        ))
+        for skipped in skipped_records:
+            # 与普通跳过区分：这是本轮重新分派未选中的历史分支，子卡不能误记为本轮完成。
+            skipped.status = NodeRuntimeRecord.Status.SKIPPED
+            skipped.result = {**(skipped.result or {}), "dispatchSkipped": True}
+            skipped.save(update_fields=["status", "result", "updated_at"])
     return chosen
 
 
