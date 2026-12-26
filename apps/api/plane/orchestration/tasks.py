@@ -165,6 +165,12 @@ def rerun_subgraph_task(rerunId: str) -> None:
     handle_rerun(rerunId)
 
 
+@app.task(name="orchestration.child_title")
+def child_title_task(linkId: str, executionId: str, expectedTitle: str) -> None:
+    from .child_titles import handle_child_title
+    handle_child_title(link_id=linkId, execution_id=executionId, expected_title=expectedTitle)
+
+
 # ---------------------------------------------------------------- periodic
 # 旧 worker_loop 三循环之二（对账）+ stalled 回收，粒度：库 periodic 走 cron
 # 分钟级；对账均为兜底路径（事件链是主路径），publishing 面对的 DAG 扫描

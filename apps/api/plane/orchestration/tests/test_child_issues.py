@@ -142,6 +142,15 @@ class BranchStatusWriterTests(SimpleTestCase):
         self.assertNotIn("issueStateId", nodes["confirm_3"])
 
 
+class ChildTitleTextTests(SimpleTestCase):
+    def test_generated_title_is_single_line_short_and_free_of_prefixes(self):
+        from plane.orchestration.child_titles import clean_generated_title
+        self.assertEqual(clean_generated_title("标题：「录入报关资料」\n解释", fallback="分支"), "录入报关资料")
+        self.assertEqual(clean_generated_title("   \n", fallback="分支"), "")
+        self.assertEqual(clean_generated_title("分支", fallback="分支"), "")
+        self.assertEqual(len(clean_generated_title("任" * 100, fallback="分支")), 80)
+
+
 class ChildIssueTests(TestCase):
     def setUp(self):
         from plane.orchestration import services, workflows
@@ -243,6 +252,69 @@ class ChildIssueTests(TestCase):
         self.issue.refresh_from_db()
         self.assertEqual(self.issue.state_id, self.running.id)
         self.assertFalse(WorkItemExecution.objects.filter(issue=child).exists(), "no second run is started")
+
+    def test_branch_label_is_the_initial_child_title(self):
+        self.version.definition["edges"][0]["label"] = "部门资料补录"
+        self.version.save(update_fields=["definition"])
+        execution = self.start()
+        self.assertEqual(self.child(execution).issue.name, "部门资料补录")
+
+    def test_long_branch_label_is_bounded_by_issue_title_limit(self):
+        self.version.definition["edges"][0]["label"] = "长" * 300
+        self.version.save(update_fields=["definition"])
+        execution = self.start()
+        self.assertEqual(len(self.child(execution).issue.name), 255)
+
+    def test_ai_title_runs_once_and_preserves_prompt_context(self):
+        from unittest.mock import patch
+        from plane.orchestration.child_titles import handle_child_title
+        from plane.orchestration.tests.conftest import DEFERRED
+        execution = self.start()
+        link = self.child(execution)
+        self.assertEqual(DEFERRED[f"child_title:{link.id}"][0], "orchestration.child_title")
+        self.assertEqual(DEFERRED[f"child_title:{link.id}"][2], "orchestration:child-title")
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="录入出口报关资料\n补充说明") as invoke:
+            handle_child_title(
+                link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+        link.issue.refresh_from_db()
+        self.assertEqual(link.issue.name, "录入出口报关资料")
+        self.assertIn("trade order", invoke.call_args.kwargs["prompt"])
+
+    def test_ai_title_never_overwrites_user_rename_or_falls_back_on_failure(self):
+        from unittest.mock import patch
+        from plane.orchestration.child_titles import handle_child_title
+        execution = self.start()
+        link = self.child(execution)
+        link.issue.name = "用户修改后的标题"
+        link.issue.save(update_fields=["name"])
+        with patch("plane.orchestration.worker.invoke_agent_node") as invoke:
+            handle_child_title(
+                link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+        invoke.assert_not_called()
+        link.issue.name = "provide"
+        link.issue.save(update_fields=["name"])
+        with patch("plane.orchestration.worker.invoke_agent_node", side_effect=RuntimeError("model down")):
+            with self.assertRaises(RuntimeError):
+                handle_child_title(
+                    link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+        link.issue.refresh_from_db()
+        self.assertEqual(link.issue.name, "provide")
+
+    def test_ai_title_empty_response_is_a_visible_task_failure(self):
+        from unittest.mock import patch
+        from plane.orchestration.agent_turn import AgentTurnError
+        from plane.orchestration.child_titles import handle_child_title
+        execution = self.start()
+        link = self.child(execution)
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value=""), \
+             self.assertLogs("plane.orchestration.child_titles", level="ERROR") as logs:
+            with self.assertRaises(AgentTurnError) as raised:
+                handle_child_title(
+                    link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+        self.assertEqual(raised.exception.code, "empty_reply")
+        self.assertIn("响应为空或不可用", "\n".join(logs.output))
+        link.issue.refresh_from_db()
+        self.assertEqual(link.issue.name, "provide")
 
     def test_a_later_step_of_the_branch_stays_on_the_same_card(self):
         """§8.2：后面的步骤不用再开开关，归这张子工作项；状态和负责人跟当前步骤。"""
@@ -369,6 +441,9 @@ class ChildIssueTests(TestCase):
         self.assertEqual(self.child(second).issue_id, original)
         self.assertEqual(ExecutionIssueLink.objects.count(), 1)
         self.assertEqual(self.child(second).issue.state_id, self.running.id)
+        from plane.orchestration.tests.conftest import DEFERRED
+        self.assertEqual(len([key for key in DEFERRED if key.startswith("child_title:")]), 1,
+                         "重开原子卡不得再次生成标题")
 
     def test_a_card_skipped_before_it_starts_is_never_created(self):
         """「提前进入下一步」把整条分支跳过去：没有开始过的子工作项不创建。"""

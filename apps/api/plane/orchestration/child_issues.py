@@ -99,7 +99,7 @@ def sync_child_issues(execution, event_id: str = "") -> None:
             continue  # nothing in this card has started yet: no card to create
         link = links.get(start)
         if link is None:
-            link = _create_child(execution, by_key[start], step_keys, node, record, by_key)
+            link = _create_child(execution, by_key[start], step_keys, node, record, by_key, definition)
             if link is None:
                 continue
             links[start] = link
@@ -132,8 +132,8 @@ def _bot_for(execution, node):
     return ensure_workflow_bot(workspace_id)
 
 
-def _create_child(execution, start, step_keys, node, record, by_key: dict) -> ExecutionIssueLink | None:
-    """The card is created when the first step in its range starts; its title is the start step's."""
+def _create_child(execution, start, step_keys, node, record, by_key: dict, definition: dict) -> ExecutionIssueLink | None:
+    """首张卡使用分支名兜底，并通过独立队列任务做一次 AI 标题优化。"""
     from .issue_state_sync import CHILD_NODE_STATE_ROLES, _target_state
     from .signals import suppress_auto_start
     root = execution.issue
@@ -158,14 +158,25 @@ def _create_child(execution, start, step_keys, node, record, by_key: dict) -> Ex
                 # created gets no card at all.
                 if record.status in SETTLED_NODE_STATUSES:
                     return None
+                branch_label = next((str(edge.get("label") or "").strip()
+                                     for edge in (definition.get("edges") or [])
+                                     if edge.get("target") == start["key"] and str(edge.get("label") or "").strip()), "")
+                title = (branch_label or str(start.get("name") or start["key"]))[:255]
                 child = Issue(
-                    project=root.project, workspace=root.workspace, name=start.get("name") or start["key"],
+                    project=root.project, workspace=root.workspace, name=title,
                     description_html=f"<p>{escape(text)}</p>" if text else "<p></p>",
                     parent=root, state=state, priority="medium", created_by=_bot_for(execution, node))
                 # The real creator is the system account, whatever the current request user is.
                 child.save(disable_auto_set_user=True)
-                return ExecutionIssueLink.objects.create(
+                link = ExecutionIssueLink.objects.create(
                     execution=execution, node_key=start["key"], issue=child, initiated_by_id=initiator_id)
+                from .tasks import defer_command
+                defer_command(
+                    idempotency_key=f"child_title:{link.id}", task_name="orchestration.child_title",
+                    payload={"linkId": str(link.id), "executionId": str(execution.id), "expectedTitle": title},
+                    # 可选标题任务全局最多占用 1 个 worker 线程，主流程保留其余执行容量。
+                    lock="orchestration:child-title")
+                return link
     except IntegrityError:
         # Another writer created the same card first; adopt theirs.
         return ExecutionIssueLink.objects.select_related("issue").filter(
