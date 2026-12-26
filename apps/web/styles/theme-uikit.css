@@ -117,6 +117,8 @@ html:not([data-theme]) :host {
        链接/交互强调走墨系；sage 只留在 agent 光环/执行徽章/卡片左缘 */
   --txt-accent-primary: #101012;
   --txt-accent-primary-hover: #000000;
+  /* 图标交互强调与文字同源；不回落到 Propel brand-default 的旧品牌蓝。 */
+  --txt-icon-accent-primary: var(--txt-accent-primary);
   --txt-on-color: oklch(1 0 0);
   --text-on-color: #ffffff; /* 12-01：ui-compat Button 的 text-on-color 工具类无 token 曾不生成→墨底黑字 */
 

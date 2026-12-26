@@ -3,14 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  *
  * 选下一步：确认人从接下来可以走的几步里选一条或几条。
- * 多选复用属性面板 Checkbox；单选复用完整 RadioGroupFieldOption，不自行拼接外圈与中心点。
+ * 单选与多选使用 Propel 同一 FieldItem 组件族；操作区与选项共享整行状态。
  */
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
+import { CheckboxGroup } from "@makeplane/propel/components/checkbox-group";
+import { CheckboxGroupFieldOption } from "@makeplane/propel/components/checkbox-group-field";
 import { Field } from "@makeplane/propel/components/field";
 import { RadioGroup } from "@makeplane/propel/components/radio";
 import { RadioGroupFieldOption } from "@makeplane/propel/components/radio-group-field";
-import { Checkbox } from "@/core/ui-compat";
 
 type StepOption = { label: string; value: string };
 
@@ -29,6 +30,11 @@ type Props = {
   renderAction?: (option: StepOption, checked: boolean) => ReactNode;
 };
 
+const optionRowClass = (disabled: boolean) =>
+  `rounded-md border border-subtle bg-layer-1 text-13 transition-colors ${
+    disabled ? "" : "hover:bg-layer-transparent-hover"
+  } [&_[data-slot=field-item]:hover]:bg-transparent`;
+
 export function NextStepPicker({
   options,
   selectionMode,
@@ -41,7 +47,7 @@ export function NextStepPicker({
   renderAction,
 }: Props) {
   const name = useId();
-  const firstCheckbox = useRef<HTMLInputElement | null>(null);
+  const firstCheckbox = useRef<HTMLElement | null>(null);
   const firstRadio = useRef<HTMLElement | null>(null);
   const multiple = selectionMode === "multiple";
 
@@ -71,7 +77,7 @@ export function NextStepPicker({
           {options.map((option, index) => {
             const checked = value.includes(option.value);
             return (
-              <div key={option.value} className="rounded-md border border-subtle bg-layer-1 text-13">
+              <div key={option.value} className={optionRowClass(disabled)}>
                 <div className="flex items-stretch">
                   <div className="min-w-0 flex-1">
                     <RadioGroupFieldOption
@@ -95,32 +101,39 @@ export function NextStepPicker({
   }
 
   return (
-    <div className="grid gap-2" role="group">
-      {options.map((option, index) => {
-        const checked = value.includes(option.value);
-        return (
-          <div key={option.value} className="rounded-md border border-subtle bg-layer-1 text-13">
-            <div className="flex items-stretch">
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2">
-                <Checkbox
-                  ref={index === 0 ? firstCheckbox : undefined}
-                  name={name}
-                  checked={checked}
-                  disabled={disabled}
-                  aria-invalid={invalid || undefined}
-                  onChange={() =>
-                    onChange(checked ? value.filter((item) => item !== option.value) : [...value, option.value])
-                  }
-                />
-                <span className="min-w-0">{option.label}</span>
-              </label>
-              {renderAction?.(option, checked)}
+    <Field>
+      <CheckboxGroup
+        density="comfortable"
+        aria-label={requiredMessage}
+        aria-invalid={invalid || undefined}
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+      >
+        {options.map((option, index) => {
+          const checked = value.includes(option.value);
+          return (
+            <div key={option.value} className={optionRowClass(disabled)}>
+              <div className="flex items-stretch">
+                <div className="min-w-0 flex-1">
+                  <CheckboxGroupFieldOption
+                    ref={index === 0 ? firstCheckbox : undefined}
+                    name={name}
+                    value={option.value}
+                    label={option.label}
+                    size="md"
+                    disabled={disabled}
+                    aria-invalid={invalid || undefined}
+                  />
+                </div>
+                {renderAction?.(option, checked)}
+              </div>
+              {renderContent?.(option, checked)}
             </div>
-            {renderContent?.(option, checked)}
-          </div>
-        );
-      })}
+          );
+        })}
+      </CheckboxGroup>
       {error}
-    </div>
+    </Field>
   );
 }
