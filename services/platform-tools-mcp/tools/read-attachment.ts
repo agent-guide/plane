@@ -1,8 +1,9 @@
 /**
  * read_attachment — 平台附件/节点产物取件（attachment v2 §2.3）。
  *
- * agent 凭 file_id 读取附件与节点产物的解析文本：plane 侧票据鉴权 + 归属
- * 校验（fail-closed）→ minio 取流 → document-parsing 解析 → 分段返回。
+ * agent 凭 file_id 读取附件与节点产物的解析文本：plane 侧只校验工具服务的
+ * 内部密钥，不做附件资源级归属鉴权（2026-12-23 定案）。minio 取流 →
+ * document-parsing 解析 → 分段返回。
  * agent 不接触任何 URL/签名——取件在平台内网完成，key 由 FileAsset 记录
  * 现取（与登录态下载同源）。
  *
@@ -25,32 +26,34 @@ export const readAttachment: McpTool = {
     properties: {
       file_id: { type: "string", description: "附件清单/产物清单中的 file_id（原样复制）" },
       offset: { type: "integer", description: "可选：从第几字符开始读（长文件分段取，首读不传）" },
-      ticket: { type: "string", description: "任务指令中给出的平台票据" },
     },
-    required: ["file_id", "ticket"],
+    required: ["file_id"],
   },
   async run(args) {
     const fileId = String(args.file_id ?? "").trim();
-    const ticket = String(args.ticket ?? "").trim();
     const offset = Math.max(0, Math.floor(Number(args.offset ?? 0)) || 0);
     if (!fileId) throw new Error("file_id 必填（附件清单/产物清单中的编号，原样复制）");
-    if (!ticket) throw new Error("ticket 必填");
 
     let res: Response;
     try {
-      res = await fetch(
-        `${PLANE_BASE}/api/internal/platform-tools/attachments/${encodeURIComponent(fileId)}/?ticket=${encodeURIComponent(ticket)}&offset=${offset}`,
-        { headers: { "X-Orchestration-Token": TOKEN } }
-      );
+      res = await fetch(`${PLANE_BASE}/api/internal/platform-tools/attachments/read/`, {
+        method: "POST",
+        headers: {
+          "X-Orchestration-Token": TOKEN,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ file_id: fileId, offset }),
+      });
     } catch {
       throw new Error(
         "附件读取失败（平台服务不可达）。可选择向用户求助（request_human_input）或标注缺件继续，不要凭空补数据。"
       );
     }
-    if (res.status === 401 || res.status === 403) throw new Error("附件读取被拒绝（票据无效或已过期）");
+    if (res.status === 400) throw new Error("附件读取参数不完整，请带上附件清单里的 file_id");
+    if (res.status === 401 || res.status === 403) throw new Error("附件读取被拒绝（工具服务内部认证失败）");
     if (res.status === 404) {
       throw new Error(
-        "编号不存在或不属于本任务。请从附件清单/产物清单原样复制 file_id 后重试；确认无此文件时按缺件处理并告知用户。"
+        "文件编号不存在或文件不可用。请从附件清单/产物清单原样复制 file_id 后重试；确认无此文件时按缺件处理并告知用户。"
       );
     }
     if (res.status === 415) {

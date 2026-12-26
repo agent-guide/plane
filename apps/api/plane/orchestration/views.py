@@ -2935,52 +2935,60 @@ UPLOAD_EXT_WHITELIST = {"xlsx", "docx", "pdf", "csv", "txt", "png", "jpg", "json
 
 
 class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
-    """GET /api/internal/platform-tools/attachments/<file_id>/?ticket= —— 附件取件。
+    """内部附件取件：内部密钥 + file_id，不做附件资源级归属鉴权。
 
-    read_attachment 工具（platform-tools-mcp）凭票据读附件/节点产物：服务端
-    归属校验（fail-closed，越界与不存在同一文案防枚举）→ minio 取流 →
-    document-parsing 解析 → 文本分段返回（attachment v2 §2.3）。不返回
-    presigned URL——agent 不接触地址，key 由 FileAsset 记录现取（与登录态
-    下载同源解析，杜绝 v1「拼接路径不可达」类故障）。
+    新版工具走 POST JSON；旧 GET 在工具升级期间保留，ticket 参数直接忽略。
+    两个入口共用同一读取逻辑，正常用户的登录态下载权限不受影响。
     """
 
-    # 解析文本分段（§2.3：分段在 v1 即实现）
     READ_CHUNK = 50_000
 
+    @staticmethod
+    def _offset(value) -> int:
+        try:
+            return max(0, int(value or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
+    def _not_found(asset_id: str = ""):
+        if asset_id:
+            logger.info("attachment read rejected: tool=read_attachment file_id=%s reason=unavailable", asset_id)
+        return Response({
+            "error": "not_found_or_unavailable",
+            "message": "文件编号不存在或文件不可用，请从附件清单原样复制 file_id",
+        }, status=404)
+
     def get(self, request, file_id):
+        # 旧工具兼容：ticket 不再解析，也不再做执行/工作项/上下游归属校验。
+        return self._read(request, file_id, request.query_params.get("offset"))
+
+    def post(self, request):
+        return self._read(request, request.data.get("file_id"), request.data.get("offset"))
+
+    def _read(self, request, file_id, raw_offset):
         if not self._auth(request):
             return Response({"error": "unauthorized"}, status=401)
-        grant = _load_grant(str(request.query_params.get("ticket") or ""))
-        if grant is None:
-            return Response({"error": "invalid or expired ticket"}, status=403)
 
+        import uuid
         from django.core.files.storage import default_storage
         from plane.db.models import FileAsset
         from plane.utils.exception_logger import log_exception
 
-        # 归属校验（fail-closed）：仅限本执行工作项的附件（直接挂卡或评论挂卡）；
-        # 不存在/已删/未传完/跨卡——同一文案防枚举
-        issue_id = grant.execution.issue_id
-        asset = FileAsset.objects.filter(id=file_id).select_related("comment").first()
-        asset_issue_id = None
-        if asset is not None:
-            asset_issue_id = asset.issue_id or (
-                asset.comment.issue_id if asset.comment_id else None)
-        if (asset is None or asset.is_deleted or not asset.is_uploaded
-                or asset_issue_id != issue_id):
-            return Response({"error": "not_found_or_not_owned",
-                             "message": "编号不存在或不属于本任务，请从附件清单原样复制 file_id"},
-                            status=404)
-        attributes = asset.attributes or {}
-        if attributes.get("agent_generated"):
-            from .execution_context import frozen_definition
-            from .graph_utils import ancestors
-            allowed_nodes = ancestors(frozen_definition(grant.execution), grant.node_key)
-            if (attributes.get("execution_id") != str(grant.execution_id)
-                    or attributes.get("node_key") not in allowed_nodes):
-                return Response({"error": "not_found_or_not_owned",
-                                 "message": "编号不存在或不属于当前节点的上游产物"},
-                                status=404)
+        raw_file_id = str(file_id or "").strip()
+        if not raw_file_id:
+            return Response({"error": "file_id_required",
+                             "message": "请带上附件清单里的文件编号 file_id"}, status=400)
+        try:
+            asset_uuid = uuid.UUID(raw_file_id)
+        except (ValueError, TypeError, AttributeError):
+            # 未通过格式校验的原始输入不写日志，避免日志注入和无界字符串。
+            return self._not_found()
+        normalized_id = str(asset_uuid)
+        asset = FileAsset.objects.filter(
+            id=asset_uuid, is_uploaded=True, is_deleted=False).first()
+        if asset is None:
+            return self._not_found(normalized_id)
 
         try:
             with default_storage.open(asset.asset.name, "rb") as f:
@@ -2994,22 +3002,18 @@ class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
         from document_parsing import parse_attachment_bytes
         try:
             full_text = parse_attachment_bytes(filename, data)
-        except Exception as exc:  # 解析包对不可解析格式抛 ValueError
+        except Exception:
             log_exception()
             return Response({"error": "unparsable_format",
                              "message": f"文件《{filename}》是暂不支持解析的格式，无法提供正文"},
                             status=415)
 
         import mimetypes
-        offset = 0
-        try:
-            offset = max(0, int(request.query_params.get("offset") or 0))
-        except (TypeError, ValueError):
-            offset = 0
+        offset = self._offset(raw_offset)
         text = full_text[offset:offset + self.READ_CHUNK]
         next_offset = (offset + self.READ_CHUNK) if offset + self.READ_CHUNK < len(full_text) else None
         return Response({
-            "file_id": str(asset.id), "filename": filename,
+            "file_id": normalized_id, "filename": filename,
             "mime": mimetypes.guess_type(filename)[0] or "", "size": int(asset.size or len(data)),
             "total_chars": len(full_text), "offset": offset,
             "text": text, "truncated": next_offset is not None, "next_offset": next_offset,

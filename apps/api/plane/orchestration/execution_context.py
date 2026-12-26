@@ -209,7 +209,7 @@ def _attachment_texts(comment) -> list[str]:
 
     数据源 = FileAsset（comment 外键）。
     """
-    return [_asset_ref_line(asset) for asset in comment.assets.filter(is_uploaded=True)]
+    return [_asset_ref_line(asset) for asset in comment.assets.filter(is_uploaded=True, is_deleted=False)]
 
 
 MATERIALS_BUDGET = 8000  # 工作卡资料段总字符预算（与评论注入预算同源，防多附件挤爆）

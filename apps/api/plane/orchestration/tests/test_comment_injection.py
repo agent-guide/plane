@@ -142,6 +142,18 @@ class CommentInjectionTest(TestCase):
         # 旧文本解析产物不再出现
         self.assertNotIn("内容：", out)
 
+    def test_deleted_attachment_is_not_injected(self):
+        """软删除评论附件不再给出必然读取失败的 file_id。"""
+        from plane.db.models.asset import FileAsset
+        comment = self._attach("deleted.xlsx", key="p1/deleted.xlsx")
+        asset = FileAsset.objects.get(comment=comment)
+        asset.is_deleted = True
+        asset.save(update_fields=["is_deleted"])
+        out = _card_comment_history(self.issue)
+        self.assertIn("补充了数据文件", out)
+        self.assertNotIn(str(asset.id), out)
+        self.assertNotIn("deleted.xlsx", out)
+
     def test_attachment_name_falls_back_to_path(self):
         """attributes 缺 name → 从存储 key 取文件名，不空行。"""
         from unittest.mock import patch

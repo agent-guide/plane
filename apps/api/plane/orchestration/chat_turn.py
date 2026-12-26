@@ -59,15 +59,11 @@ def run_chat_turn(conversation_id: str, reply_id: str,
 
     from .chat import build_chat_prompt, maybe_compact_history, stream_agent_turn
     from .chat_views import _inject_confirm_options, _parse_confirm_card
-    from .execution_context import answer_attachment_results
     from .worker import AgentTurnError, _normalize_agent_error
 
     user_msg = conv.messages.filter(id=user_message_id).first() if user_message_id else None
-    attachment_ids = (user_msg.attachments or []) if user_msg else []
-    blocks, _results = (answer_attachment_results(attachment_ids, workspace_id=conv.workspace_id)
-                        if attachment_ids else ([], []))
     prompt = build_chat_prompt(conversation=conv, user_text=(user_msg.content or {}).get("text", ""),
-                               attachment_blocks=blocks, web_search=web_search)
+                               current_user_message_id=user_message_id, web_search=web_search)
 
     chunks: list[str] = []
     stage: dict | None = None

@@ -1,10 +1,9 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""read_attachment 端点测试（attachment v2 §2.3）：票据鉴权 + 归属校验
-（fail-closed）+ 解析分段 + 语义化错误面。
+"""read_attachment：内部密钥 + file_id，不做附件资源级归属鉴权。
 
-依赖 AgentAskTestBase 画布基建造执行；附件用 ContentFile 落 default_storage
-（测试环境为本地 FileField 存储，document-parsing 对 txt/docx 均可解析）。
+新版走 POST JSON；旧 GET 在工具升级期间保留并忽略 ticket。解析、存储和
+文本分段共用同一实现。测试环境用本地 FileField 存储。
 """
 
 import uuid
@@ -24,7 +23,7 @@ class AttachmentReadTests(AgentAskTestBase):
         self.ex = self._running_execution()
         self.client.defaults["HTTP_X_ORCHESTRATION_TOKEN"] = "steer-token"
 
-    def _upload(self, name: str, content: bytes):
+    def _upload(self, name: str, content: bytes, **fields):
         from plane.db.models import FileAsset
         stored = default_storage.save(f"test-assets/{uuid.uuid4()}/{name}", ContentFile(content))
         return FileAsset.objects.create(
@@ -34,84 +33,130 @@ class AttachmentReadTests(AgentAskTestBase):
             entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
             attributes={"name": name},
             asset=stored, size=len(content), is_uploaded=True,
+            **fields,
         )
 
-    def _issue_grant(self):
-        from plane.orchestration.worker import _issue_tool_grant
-        return _issue_tool_grant(str(self.ex.id), "analyze_0")
+    def _get(self, asset_id: str, ticket: str = "legacy-ticket", offset: int | None = None):
+        q = f"?ticket={ticket}"
+        if offset is not None:
+            q += f"&offset={offset}"
+        return self.client.get(f"/api/internal/platform-tools/attachments/{asset_id}/{q}")
 
-    def _get(self, asset_id: str, ticket: str, offset: int | None = None, token: str | None = "steer-token"):
-        q = f"?ticket={ticket}" + (f"&offset={offset}" if offset is not None else "")
-        return self.client.get(
-            f"/api/internal/platform-tools/attachments/{asset_id}/{q}".replace("//", "/"),
-            headers={} if token is None else {"HTTP_X_ORCHESTRATION_TOKEN": token},
-        )
+    def _post(self, asset_id: str = "", offset: int | None = None):
+        payload = {"file_id": asset_id}
+        if offset is not None:
+            payload["offset"] = offset
+        return self.client.post(
+            "/api/internal/platform-tools/attachments/read/", payload,
+            content_type="application/json")
 
-    def test_read_text_attachment(self):
+    def test_read_text_attachment_by_file_id_only(self):
         asset = self._upload("说明.txt", "货主：红豆杉；毛重：480 KGM".encode())
-        r = self._get(str(asset.id), self._issue_grant())
-        self.assertEqual(r.status_code, 200)
+        r = self._post(str(asset.id))
+        self.assertEqual(r.status_code, 200, r.content)
         data = r.json()
         self.assertEqual(data["filename"], "说明.txt")
         self.assertIn("480 KGM", data["text"])
         self.assertFalse(data["truncated"])
         self.assertIsNone(data["next_offset"])
 
+    def test_legacy_get_ignores_valid_or_invalid_ticket(self):
+        asset = self._upload("旧工具.txt", b"legacy-compatible")
+        for ticket in ("", "expired-ticket", "guessed-by-chat-agent"):
+            with self.subTest(ticket=ticket):
+                r = self._get(str(asset.id), ticket=ticket)
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertEqual(r.json()["text"], "legacy-compatible")
+
     def test_segmentation(self):
         asset = self._upload("长文.txt", ("甲" * 60_000).encode())
-        r = self._get(str(asset.id), self._issue_grant())
+        r = self._post(str(asset.id))
         data = r.json()
         self.assertTrue(data["truncated"])
         self.assertEqual(len(data["text"]), 50_000)
         self.assertEqual(data["next_offset"], 50_000)
-        r2 = self._get(str(asset.id), self._issue_grant(), offset=50_000)
+        r2 = self._post(str(asset.id), offset=50_000)
         data2 = r2.json()
         self.assertFalse(data2["truncated"])
         self.assertEqual(data2["offset"], 50_000)
+        self.assertEqual(data2["text"], "甲" * 10_000)
 
-    def test_cross_issue_asset_404_same_copy(self):
-        # 跨卡文件 → 404（与不存在同一文案防枚举）
-        from plane.db.models import FileAsset
-        asset = self._upload("别卡.txt", "别家数据".encode())
-        FileAsset.objects.filter(id=asset.id).update(issue=None)
-        r = self._get(str(asset.id), self._issue_grant())
-        self.assertEqual(r.status_code, 404)
-        self.assertIn("原样复制", r.json()["message"])
+    def test_unbound_cross_card_comment_and_workspace_assets_are_readable(self):
+        unbound = self._upload("无工作项.txt", "独立附件".encode())
+        unbound.issue = None
+        unbound.project = None
+        unbound.save(update_fields=["issue", "project"])
 
-    def test_missing_asset_404(self):
-        r = self._get(str(uuid.uuid4()), self._issue_grant())
-        self.assertEqual(r.status_code, 404)
+        from plane.db.models import Issue, IssueComment, Workspace
+        other_card = self._upload("其他工作项.txt", "跨工作项可读".encode())
+        other_card.issue = Issue.objects.create(
+            project=self.project, name="另一工作项", created_by=self.owner)
+        other_card.save(update_fields=["issue"])
 
-    def test_agent_output_is_limited_to_current_execution_ancestors(self):
-        asset = self._upload("上游产出.txt", "完整上游内容".encode())
+        comment = IssueComment.objects.create(
+            project=self.project, workspace=self.ws, issue=self.issue,
+            actor=self.owner, created_by=self.owner, comment_html="<p>评论附件</p>")
+        comment_asset = self._upload("评论附件.txt", "评论附件可读".encode())
+        comment_asset.issue = None
+        comment_asset.comment = comment
+        comment_asset.save(update_fields=["issue", "comment"])
+
+        other_workspace = Workspace.objects.create(
+            name="other-ws", slug="other-ws", owner=self.owner)
+        cross_workspace = self._upload("其他工作区.txt", "跨工作区可读".encode())
+        cross_workspace.workspace = other_workspace
+        cross_workspace.issue = None
+        cross_workspace.project = None
+        cross_workspace.save(update_fields=["workspace", "issue", "project"])
+
+        cases = (
+            (unbound, "独立附件"),
+            (other_card, "跨工作项可读"),
+            (comment_asset, "评论附件可读"),
+            (cross_workspace, "跨工作区可读"),
+        )
+        for asset, expected in cases:
+            with self.subTest(asset=asset.id):
+                r = self._post(str(asset.id))
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertEqual(r.json()["text"], expected)
+
+    def test_agent_output_from_any_execution_or_branch_is_readable(self):
+        asset = self._upload("历史旁支产物.txt", "历史产物仍可读".encode())
         asset.attributes.update({
-            "agent_generated": True, "execution_id": str(self.ex.id), "node_key": "upstream_0",
+            "agent_generated": True,
+            "execution_id": uuid.uuid4().hex,
+            "node_key": "parallel_or_old_attempt",
         })
         asset.save(update_fields=["attributes"])
-        definition = self.ex.binding.workflow_version.definition
-        definition["nodes"].append({"key": "upstream_0", "type": "ai"})
-        definition["nodes"].append({"key": "parallel_1", "type": "ai"})
-        definition["edges"].append({"source": "upstream_0", "target": "analyze_0"})
-        self.ex.binding.workflow_version.definition = definition
-        self.ex.binding.workflow_version.save(update_fields=["definition"])
-        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 200)
+        self.ex.business_status = "completed"
+        self.ex.save(update_fields=["business_status"])
 
-        asset.attributes["node_key"] = "parallel_1"
-        asset.save(update_fields=["attributes"])
-        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 404)
+        r = self._post(str(asset.id))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["text"], "历史产物仍可读")
 
-        asset.attributes["node_key"] = "upstream_0"
-        asset.attributes["execution_id"] = str(uuid.uuid4())
-        asset.save(update_fields=["attributes"])
-        self.assertEqual(self._get(str(asset.id), self._issue_grant()).status_code, 404)
+    def test_missing_malformed_unuploaded_and_deleted_assets_return_same_404(self):
+        deleted = self._upload("已删除.txt", b"deleted")
+        deleted.is_deleted = True
+        deleted.save(update_fields=["is_deleted"])
+        unuploaded = self._upload("未上传.txt", b"pending")
+        unuploaded.is_uploaded = False
+        unuploaded.save(update_fields=["is_uploaded"])
 
-    def test_bad_ticket_403(self):
-        asset = self._upload("说明.txt", "x".encode())
-        r = self._get(str(asset.id), "expired-ticket")
-        self.assertEqual(r.status_code, 403)
+        for asset_id in (str(uuid.uuid4()), "not-a-uuid", str(unuploaded.id), str(deleted.id)):
+            with self.subTest(asset_id=asset_id):
+                r = self._post(asset_id)
+                self.assertEqual(r.status_code, 404, r.content)
+                self.assertEqual(r.json()["error"], "not_found_or_unavailable")
 
-    def test_missing_token_401(self):
-        asset = self._upload("说明.txt", "x".encode())
-        del self.client.defaults["HTTP_X_ORCHESTRATION_TOKEN"]
-        r = self._get(str(asset.id), self._issue_grant(), token=None)
-        self.assertEqual(r.status_code, 401)
+    def test_missing_file_id_is_400(self):
+        r = self._post()
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"], "file_id_required")
+
+    def test_missing_internal_token_is_401(self):
+        asset = self._upload("说明.txt", b"x")
+        self.client.defaults.pop("HTTP_X_ORCHESTRATION_TOKEN", None)
+        self.assertEqual(self._post(str(asset.id)).status_code, 401)
+        self.assertEqual(self._get(str(asset.id), ticket="anything").status_code, 401)

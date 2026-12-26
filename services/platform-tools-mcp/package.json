@@ -7,6 +7,7 @@
     "dev": "node server.ts",
     "build": "esbuild server.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/index.mjs --packages=external",
     "start": "node dist/index.mjs",
+    "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

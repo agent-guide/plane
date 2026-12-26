@@ -363,6 +363,91 @@ class SendMessageTests(ChatTestBase):
         self.assertEqual([m["content"]["text"] for m in r.json()], ["m0", "m1", "m2"])
 
 
+class ConversationAttachmentPromptTests(ChatTestBase):
+    def _asset(self, conv, name, *, uploaded=True, deleted=False):
+        import uuid
+        from plane.db.models import FileAsset
+        return FileAsset.objects.create(
+            workspace=conv.workspace, created_by=self.owner,
+            entity_type=FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
+            asset=f"test-chat-assets/{uuid.uuid4()}-{name}",
+            attributes={"name": name}, size=10,
+            is_uploaded=uploaded, is_deleted=deleted)
+
+    def test_manifest_marks_rounds_deduplicates_and_keeps_same_name_assets(self):
+        from plane.orchestration.chat import _conversation_attachment_block
+        conv = AgentConversation.objects.get(id=self._create_conversation())
+        old = self._asset(conv, "同名.xlsx")
+        revised = self._asset(conv, "同名.xlsx")
+        current = self._asset(conv, "本轮.pdf")
+        AgentMessage.objects.create(conversation=conv, role="user", content={"text": "第一版"},
+                                    attachments=[str(old.id)])
+        AgentMessage.objects.create(conversation=conv, role="agent", content={"text": "收到"})
+        AgentMessage.objects.create(conversation=conv, role="user", content={"text": "先修改"})
+        AgentMessage.objects.create(conversation=conv, role="user", content={"text": "修订版"},
+                                    attachments=[str(old.id), str(revised.id)])
+        AgentMessage.objects.create(conversation=conv, role="agent", content={"text": "继续"})
+        current_msg = AgentMessage.objects.create(
+            conversation=conv, role="user", content={"text": "再看本轮"}, attachments=[str(current.id)])
+
+        block = _conversation_attachment_block(
+            conversation=conv, current_user_message_id=str(current_msg.id))
+        self.assertIn(f"本轮新增：\n- 第 4 轮：本轮.pdf\n  file_id={current.id}", block)
+        self.assertIn(f"历史附件：\n- 第 3 轮：同名.xlsx\n  file_id={old.id}", block)
+        self.assertIn(f"- 第 3 轮：同名.xlsx\n  file_id={revised.id}", block)
+        self.assertEqual(block.count(str(old.id)), 1, "同一 file_id 应合并且保留最近轮次")
+        self.assertNotEqual(old.id, revised.id)
+
+    def test_manifest_marks_deleted_unuploaded_and_missing_assets_unavailable(self):
+        from plane.orchestration.chat import _conversation_attachment_block
+        conv = AgentConversation.objects.get(id=self._create_conversation())
+        deleted = self._asset(conv, "已删除.pdf", deleted=True)
+        pending = self._asset(conv, "未上传.pdf", uploaded=False)
+        available = self._asset(conv, "可读取.pdf")
+        import uuid
+        missing = str(uuid.uuid4())
+        message = AgentMessage.objects.create(
+            conversation=conv, role="user", content={"text": "附件"},
+            attachments=[str(deleted.id), str(pending.id), missing, str(available.id)])
+
+        block = _conversation_attachment_block(conversation=conv, current_user_message_id=message.id)
+        for asset_id, name in ((deleted.id, "已删除.pdf"), (pending.id, "未上传.pdf"), (missing, missing)):
+            self.assertIn(f"{name}（当前不可用，不要调用读取）", block)
+            self.assertNotIn(f"file_id={asset_id}", block)
+        self.assertIn(f"file_id={available.id}", block)
+
+    def test_history_compaction_cannot_drop_attachment_references(self):
+        from unittest.mock import patch
+        from plane.orchestration.chat import build_chat_prompt, maybe_compact_history
+        conv = AgentConversation.objects.get(id=self._create_conversation())
+        asset = self._asset(conv, "早期表格.xlsx")
+        AgentMessage.objects.create(conversation=conv, role="user",
+                                    content={"text": "早期附件" + "长内容" * 400},
+                                    attachments=[str(asset.id)])
+        for i in range(45):
+            AgentMessage.objects.create(conversation=conv, role="user" if i % 2 else "agent",
+                                        content={"text": f"后续{i}：" + "新内容" * 400})
+        maybe_compact_history(conv)
+        conv.refresh_from_db()
+        self.assertTrue(conv.summary)
+        current = AgentMessage.objects.create(conversation=conv, role="user", content={"text": "继续看早期表格"})
+
+        with (
+            patch("plane.orchestration.chat._resolve_member_persona", return_value="人设"),
+            patch("plane.orchestration.chat._work_status_block", return_value="当前没有进行中的任务。"),
+            patch("plane.orchestration.chat._binding_context_block", return_value="无绑定"),
+            patch("plane.orchestration.agent_directory.resolve_agent_names", return_value={}),
+        ):
+            prompt = build_chat_prompt(
+                conversation=conv, user_text=current.content["text"],
+                current_user_message_id=str(current.id))
+        self.assertIn(f"file_id={asset.id}", prompt)
+        self.assertIn("第 1 轮：早期表格.xlsx", prompt)
+        self.assertIn("历史附件：", prompt)
+        self.assertIn("正文不会自动注入", prompt)
+        self.assertNotIn("附件内容已解析为文本随消息注入", prompt)
+
+
 class HistoryCompactionTests(ChatTestBase):
     def test_rolling_summary_keeps_recent_and_summarizes_overflow(self):
         """滚动摘要：超阈值后旧消息进摘要、近期原文保留（§3.2 拍板 1）。"""
