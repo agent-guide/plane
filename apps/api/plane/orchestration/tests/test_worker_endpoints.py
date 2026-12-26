@@ -161,6 +161,64 @@ class DagNodeFailEndpointTests(StartExecutionTestBase):
                 content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
         self.assertEqual(
             IssueComment.objects.filter(issue=ex.issue, comment_html__contains="failure-notice:").count(), 1)
+    def test_dispatch_retry_does_not_comment_before_final_outcome(self):
+        from unittest.mock import patch
+        self._start_with_run_ref()
+        definition = {
+            "nodes": [{"key": "agent_1_0", "type": "condition"}, {"key": "next_1", "type": "human_approval"}],
+            "edges": [{"source": "agent_1_0", "target": "next_1", "label": "普通"}],
+        }
+        with (
+            patch("plane.orchestration.execution_context.frozen_definition", return_value=definition),
+            patch("plane.orchestration.execution_context.comment_failure") as notify,
+        ):
+            response = self.internal.post(
+                "/api/internal/workflow-runs/af-run-fail/nodes/agent_1_0/fail/",
+                {"eventId": "sensor-fail:af-run-fail:agent_1_0", "engineToken": "sensor-token",
+                 "result": {"error": "condition reply matches no branch: 处理完成。",
+                            "error_normalized": {"code": "branch_unmatched"}}},
+                content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        notify.assert_not_called()
+
+    def test_dispatch_terminal_failure_uses_final_outcome_notification(self):
+        from unittest.mock import patch
+        self._start_with_run_ref()
+        definition = {
+            "nodes": [{"key": "agent_1_0", "type": "condition"}, {"key": "next_1", "type": "human_approval"}],
+            "edges": [{"source": "agent_1_0", "target": "next_1", "label": "普通"}],
+        }
+        with (
+            patch("plane.orchestration.execution_context.frozen_definition", return_value=definition),
+            patch("plane.orchestration.execution_context.comment_failure") as notify,
+        ):
+            response = self.internal.post(
+                "/api/internal/workflow-runs/af-run-fail/nodes/agent_1_0/fail/",
+                {"eventId": "sensor-fail:af-run-fail:agent_1_0", "engineToken": "sensor-token",
+                 "result": {"error": "retries exhausted: condition reply matches no branch",
+                            "error_normalized": {"code": "branch_unmatched"}}},
+                content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="test-internal-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.kwargs["outcome"], "dispatch_failed")
+        self.assertEqual(notify.call_args.kwargs["failure_code"], "branch_unmatched")
+    def test_dispatch_terminal_comment_is_friendly_and_hides_raw_error(self):
+        from plane.db.models import IssueComment
+        from plane.orchestration.execution_context import comment_failure
+        ex = self._start_with_run_ref()
+        comment_failure(
+            execution=ex, node_key="agent_1_0",
+            result={"error": "condition reply matches no branch: 处理完成。",
+                    "error_normalized": {"code": "branch_unmatched"}},
+            outcome="dispatch_failed", failure_code="branch_unmatched")
+        content = IssueComment.objects.get(issue=ex.issue).comment_stripped
+        payload = IssueComment.objects.get(issue=ex.issue).comment_json
+        self.assertEqual(payload["type"], "dispatch_result")
+        self.assertEqual(payload["attrs"], {"outcome": "terminal", "failureCode": "branch_unmatched"})
+        self.assertIn("Dispatch failed", content)
+        self.assertIn("Retry the work item", content)
+        self.assertNotIn("condition reply", content)
+        self.assertNotIn("数字员工", content)
 
 
 class EngineStartFailureSurfacingTests(StartExecutionTestBase):

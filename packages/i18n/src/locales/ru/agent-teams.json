@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Перед согласованием выберите следующий шаг",
   "agent_teams_error_approval_content_required": "Сначала добавьте комментарий или прикрепите файл",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Автоматическое распределение не удалось; требуется ручной выбор",
+  "agent_teams_dispatch_terminal_title": "Распределение не удалось; рабочий элемент остановлен",
+  "agent_teams_dispatch_reason_branch_unmatched": "Ответы агента несколько раз не совпали ни с одним доступным следующим шагом.",
+  "agent_teams_dispatch_reason_empty_reply": "Агент несколько раз не вернул решение о маршрутизации.",
+  "agent_teams_dispatch_reason_timeout": "Агент несколько раз не завершил маршрутизацию вовремя.",
+  "agent_teams_dispatch_reason_generic": "Автоматическое определение несколько раз подряд не удалось.",
+  "agent_teams_dispatch_handoff_action": "Выберите путь ниже, чтобы продолжить без повторного запуска всего рабочего элемента.",
+  "agent_teams_dispatch_terminal_action": "Перезапустите элемент; если проблема повторится, попросите администратора проверить конфигурацию распределения."
 }

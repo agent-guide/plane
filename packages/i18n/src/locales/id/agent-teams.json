@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Pilih langkah berikutnya sebelum menyetujui",
   "agent_teams_error_approval_content_required": "Tambahkan catatan atau lampirkan berkas terlebih dahulu",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Distribusi otomatis gagal; beralih ke pemilihan manual",
+  "agent_teams_dispatch_terminal_title": "Distribusi gagal; item kerja telah dihentikan",
+  "agent_teams_dispatch_reason_branch_unmatched": "Respons agen berulang kali tidak cocok dengan langkah berikutnya yang tersedia.",
+  "agent_teams_dispatch_reason_empty_reply": "Agen berulang kali tidak mengembalikan keputusan perutean.",
+  "agent_teams_dispatch_reason_timeout": "Agen berulang kali tidak menyelesaikan keputusan perutean tepat waktu.",
+  "agent_teams_dispatch_reason_generic": "Penilaian otomatis gagal beberapa kali berturut-turut.",
+  "agent_teams_dispatch_handoff_action": "Pilih jalur di bawah untuk melanjutkan tanpa menjalankan ulang seluruh item kerja.",
+  "agent_teams_dispatch_terminal_action": "Jalankan ulang item; jika masalah berlanjut, minta administrator memeriksa konfigurasi distribusi."
 }

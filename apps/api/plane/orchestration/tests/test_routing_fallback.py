@@ -42,6 +42,40 @@ class BranchSelectionFallbackTests(ExecutionTestBase):
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0").status, "success")
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1").status, "waiting_human")
 
+    def test_failure_handoff_reports_once_with_friendly_reason(self):
+        from unittest.mock import patch
+        from plane.db.models import IssueComment
+        from plane.orchestration import services
+        execution, node = self._routing_execution()
+        execution.frozen_context = {"teamId": self.team.id}
+        execution.save(update_fields=["frozen_context"])
+        services.add_member(
+            team=self.team, user_id=self.owner.id, is_admin=True, kind="agent",
+            role="分派员工", agent_definition_id="agent:t1:analyst")
+        bot = type(self.owner).objects.create_user(
+            email="dispatch-bot@test.io", username="dispatch-bot", is_bot=True)
+        route = NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1")
+        route.result = {
+            "error": "condition reply matches no branch: 处理完成。",
+            "error_normalized": {"code": "branch_unmatched"},
+        }
+        route.save(update_fields=["result"])
+
+        with patch("plane.orchestration.bot_provisioning.ensure_bot_for_agent", return_value=bot):
+            for _ in range(2):
+                open_branch_selection(
+                    execution=execution, node=node,
+                    notify_failure=True, failure_code="branch_unmatched")
+        notices = IssueComment.objects.filter(issue=execution.issue, comment_html__contains="failure-notice:")
+        self.assertEqual(notices.count(), 1)
+        content = notices.first().comment_stripped
+        payload = notices.first().comment_json
+        self.assertEqual(payload["type"], "dispatch_result")
+        self.assertEqual(payload["attrs"], {"outcome": "handoff", "failureCode": "branch_unmatched"})
+        self.assertIn("Choose the next step manually", content)
+        self.assertNotIn("condition reply", content)
+        self.assertNotIn("数字员工", content)
+
     def test_single_choice_finishes_route_and_prunes_other_branch(self):
         execution, node = self._routing_execution()
         approval = open_branch_selection(execution=execution, node=node)

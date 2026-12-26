@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Wähle vor dem Genehmigen einen nächsten Schritt",
   "agent_teams_error_approval_content_required": "Füge zuerst eine Notiz hinzu oder hänge eine Datei an",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Automatische Zuweisung fehlgeschlagen – bitte manuell auswählen",
+  "agent_teams_dispatch_terminal_title": "Zuweisung fehlgeschlagen; Arbeitselement wurde gestoppt",
+  "agent_teams_dispatch_reason_branch_unmatched": "Die Antwort des Agenten passte wiederholt zu keinem verfügbaren nächsten Schritt.",
+  "agent_teams_dispatch_reason_empty_reply": "Der Agent lieferte wiederholt kein Routing-Ergebnis.",
+  "agent_teams_dispatch_reason_timeout": "Der Agent beendete die Routing-Entscheidung wiederholt nicht rechtzeitig.",
+  "agent_teams_dispatch_reason_generic": "Die automatische Entscheidung ist mehrfach fehlgeschlagen.",
+  "agent_teams_dispatch_handoff_action": "Wähle unten einen Pfad, um fortzufahren, ohne das gesamte Arbeitselement erneut auszuführen.",
+  "agent_teams_dispatch_terminal_action": "Führe das Arbeitselement erneut aus. Bleibt das Problem bestehen, soll ein Administrator die Zuweisungskonfiguration prüfen."
 }

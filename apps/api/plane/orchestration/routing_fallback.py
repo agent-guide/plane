@@ -24,7 +24,8 @@ FALLBACK_QUESTION = "系统暂时无法判断下一步，请选择接下来要�
 HUMAN_DECIDED_QUESTION = "请选择下一步。"
 
 
-def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
+def open_branch_selection(*, execution, node: dict, notify_failure: bool = False,
+                          failure_code: str = "") -> BusinessApproval:
     labels = condition_branch_labels(_definition(execution), node["key"])
     options = [{"label": label, "value": label} for label in labels]
     human_decided = bool((node.get("dispatch") or {}).get("byHuman") or node.get("byHuman"))
@@ -62,6 +63,11 @@ def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
             result=result,
         )
     refresh_execution_status(execution, event_id=f"branch-selection:{approval.id}")
+    if notify_failure:
+        from .execution_context import comment_failure
+        comment_failure(
+            execution=execution, node_key=node["key"], result=result,
+            outcome="handoff", failure_code=failure_code)
     return approval
 
 

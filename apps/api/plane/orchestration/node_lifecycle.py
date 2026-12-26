@@ -40,7 +40,7 @@ def finish_node(*, execution, node_key: str, attempt, result: dict) -> dict:
 
 def fail_node(*, execution, node_key: str, attempt, result: dict, event_id: str,
               engine_token: str = "") -> dict:
-    from .execution_context import comment_failure
+    from .execution_context import comment_failure, frozen_definition
     record, _ = NodeRuntimeRecord.objects.get_or_create(execution=execution, node_key=node_key)
     if rerun_blocks_node(execution, node_key):
         return {"accepted": True, "status": "skipped", "reason": "rerun_pending"}
@@ -70,6 +70,14 @@ def fail_node(*, execution, node_key: str, attempt, result: dict, event_id: str,
         reason="确认已超时" if merged.get("timeout") else "节点已失败，确认单关闭",
         answered_at=timezone.now(),
     )
-    comment_failure(execution=execution, node_key=node_key, result=record.result)
+    # 自动分派的中间失败只留过程记录；人工接管或最终终止时才汇报一次。
+    # 引擎末次失败带 retries exhausted；worker 的首次失败不带该标记。
+    from .graph_utils import condition_branch_labels
+    is_dispatch = bool(condition_branch_labels(frozen_definition(execution), node_key))
+    if not is_dispatch or "retries exhausted" in raw_error:
+        comment_failure(
+            execution=execution, node_key=node_key, result=record.result,
+            outcome="dispatch_failed" if is_dispatch else "failed",
+            failure_code=str((record.result.get("error_normalized") or {}).get("code") or ""))
     refresh_execution_status(execution, event_id=f"node-fail:{node_key}:{record.attempt}")
     return {"accepted": True, "status": record.status}

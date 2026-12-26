@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Alege un pas următor înainte de a aproba",
   "agent_teams_error_approval_content_required": "Adaugă mai întâi o notă sau atașează un fișier",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Repartizarea automată a eșuat; a fost activată alegerea manuală",
+  "agent_teams_dispatch_terminal_title": "Repartizarea a eșuat; elementul de lucru a fost oprit",
+  "agent_teams_dispatch_reason_branch_unmatched": "Răspunsurile agentului nu au corespuns în mod repetat niciunui pas următor disponibil.",
+  "agent_teams_dispatch_reason_empty_reply": "Agentul nu a returnat nicio decizie de rutare în mod repetat.",
+  "agent_teams_dispatch_reason_timeout": "Agentul nu a finalizat decizia de rutare la timp în mod repetat.",
+  "agent_teams_dispatch_reason_generic": "Evaluarea automată a eșuat de mai multe ori consecutiv.",
+  "agent_teams_dispatch_handoff_action": "Alege o cale de mai jos pentru a continua fără a reexecuta întregul element de lucru.",
+  "agent_teams_dispatch_terminal_action": "Reexecută elementul; dacă problema persistă, cere unui administrator să verifice configurația de repartizare."
 }

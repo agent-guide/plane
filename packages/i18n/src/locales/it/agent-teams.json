@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Scegli un passaggio successivo prima di approvare",
   "agent_teams_error_approval_content_required": "Aggiungi prima una nota o allega un file",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Assegnazione automatica non riuscita; passaggio alla scelta manuale",
+  "agent_teams_dispatch_terminal_title": "Assegnazione non riuscita; elemento di lavoro arrestato",
+  "agent_teams_dispatch_reason_branch_unmatched": "Le risposte dell’agente non hanno corrisponso più volte a nessun passaggio successivo disponibile.",
+  "agent_teams_dispatch_reason_empty_reply": "L’agente non ha restituito alcuna decisione di routing per più tentativi.",
+  "agent_teams_dispatch_reason_timeout": "L’agente non ha completato la decisione di routing nei tempi previsti per più tentativi.",
+  "agent_teams_dispatch_reason_generic": "Il giudizio automatico non è riuscito più volte consecutive.",
+  "agent_teams_dispatch_handoff_action": "Scegli un percorso qui sotto per continuare senza rieseguire l’intero elemento di lavoro.",
+  "agent_teams_dispatch_terminal_action": "Riprova l’esecuzione; se il problema persiste, chiedi a un amministratore di controllare la configurazione di assegnazione."
 }

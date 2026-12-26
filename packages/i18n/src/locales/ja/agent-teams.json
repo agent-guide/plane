@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "承認前に次のステップを選択してください",
   "agent_teams_error_approval_content_required": "先に説明を入力するかファイルを添付してください",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "自動振り分けに失敗したため、手動選択に切り替えました",
+  "agent_teams_dispatch_terminal_title": "振り分けに失敗し、ワークアイテムが停止しました",
+  "agent_teams_dispatch_reason_branch_unmatched": "エージェントの回答が何度も候補の次のステップと一致しませんでした。",
+  "agent_teams_dispatch_reason_empty_reply": "エージェントが何度も判断結果を返しませんでした。",
+  "agent_teams_dispatch_reason_timeout": "エージェントは何度も制限時間内に判断を完了できませんでした。",
+  "agent_teams_dispatch_reason_generic": "自動判断が連続して失敗しました。",
+  "agent_teams_dispatch_handoff_action": "以下の経路を選択すれば、ワークアイテム全体を再実行せずに続行できます。",
+  "agent_teams_dispatch_terminal_action": "再実行してください。解消しない場合は、管理者に振り分け設定の確認を依頼してください。"
 }

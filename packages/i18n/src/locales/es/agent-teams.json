@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Elige un paso siguiente antes de aprobar",
   "agent_teams_error_approval_content_required": "Añade antes una nota o adjunta un archivo",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "La asignación automática falló; se ha pasado a selección manual",
+  "agent_teams_dispatch_terminal_title": "La asignación falló y el elemento de trabajo se ha detenido",
+  "agent_teams_dispatch_reason_branch_unmatched": "Las respuestas del agente no coincidieron con ningún paso siguiente disponible en varios intentos.",
+  "agent_teams_dispatch_reason_empty_reply": "El agente no devolvió ninguna decisión de enrutamiento en varios intentos.",
+  "agent_teams_dispatch_reason_timeout": "El agente no completó la decisión de enrutamiento a tiempo en varios intentos.",
+  "agent_teams_dispatch_reason_generic": "El juicio automático falló varias veces seguidas.",
+  "agent_teams_dispatch_handoff_action": "Elige una ruta abajo para continuar sin volver a ejecutar todo el elemento de trabajo.",
+  "agent_teams_dispatch_terminal_action": "Vuelve a ejecutarlo; si el problema persiste, pide a un administrador que revise la configuración de asignación."
 }

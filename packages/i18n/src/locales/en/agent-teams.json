@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Choose a next step before approving",
   "agent_teams_error_approval_content_required": "Add a note or attach a file first",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Automatic dispatch did not succeed; choose the next step manually",
+  "agent_teams_dispatch_terminal_title": "Dispatch failed; the work item has stopped",
+  "agent_teams_dispatch_reason_branch_unmatched": "The agent repeatedly returned a response that did not match an available next step.",
+  "agent_teams_dispatch_reason_empty_reply": "The agent repeatedly returned no routing decision.",
+  "agent_teams_dispatch_reason_timeout": "The agent repeatedly failed to complete the routing decision in time.",
+  "agent_teams_dispatch_reason_generic": "Automatic dispatch failed several times.",
+  "agent_teams_dispatch_handoff_action": "Choose a path below to continue without rerunning the work item.",
+  "agent_teams_dispatch_terminal_action": "Retry the work item; if the problem persists, ask an administrator to check the dispatch configuration."
 }

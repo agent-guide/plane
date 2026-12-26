@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Před schválením vyberte další krok",
   "agent_teams_error_approval_content_required": "Nejprve přidejte poznámku nebo přiložte soubor",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Automatické přiřazení se nezdařilo; je nutný ruční výběr",
+  "agent_teams_dispatch_terminal_title": "Přiřazení se nezdařilo; pracovní položka byla zastavena",
+  "agent_teams_dispatch_reason_branch_unmatched": "Odpovědi agenta se opakovaně neshodovaly s žádným dostupným dalším krokem.",
+  "agent_teams_dispatch_reason_empty_reply": "Agent opakovaně nevrátil rozhodnutí o směrování.",
+  "agent_teams_dispatch_reason_timeout": "Agent opakovaně nedokončil rozhodnutí o směrování včas.",
+  "agent_teams_dispatch_reason_generic": "Automatické posouzení několikrát za sebou selhalo.",
+  "agent_teams_dispatch_handoff_action": "Vyberte níže cestu a pokračujte bez opětovného spuštění celé pracovní položky.",
+  "agent_teams_dispatch_terminal_action": "Spusťte položku znovu; pokud problém přetrvává, požádejte administrátora o kontrolu konfigurace přiřazení."
 }

@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Kies een volgende stap vóór goedkeuren",
   "agent_teams_error_approval_content_required": "Voeg eerst een notitie toe of voeg een bestand bij",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Automatische toewijzing mislukt; handmatig kiezen ingeschakeld",
+  "agent_teams_dispatch_terminal_title": "Toewijzing mislukt; werkitem is gestopt",
+  "agent_teams_dispatch_reason_branch_unmatched": "De antwoorden van de agent kwamen herhaaldelijk met geen enkele beschikbare volgende stap overeen.",
+  "agent_teams_dispatch_reason_empty_reply": "De agent gaf herhaaldelijk geen routeringsbeslissing terug.",
+  "agent_teams_dispatch_reason_timeout": "De agent voltooide de routeringsbeslissing herhaaldelijk niet op tijd.",
+  "agent_teams_dispatch_reason_generic": "Het automatische oordeel is meerdere keren achter elkaar mislukt.",
+  "agent_teams_dispatch_handoff_action": "Kies hieronder een pad om verder te gaan zonder het hele werkitem opnieuw uit te voeren.",
+  "agent_teams_dispatch_terminal_action": "Voer het werkitem opnieuw uit. Blijft het probleem bestaan, vraag dan een beheerder de toewijzingsconfiguratie te controleren."
 }

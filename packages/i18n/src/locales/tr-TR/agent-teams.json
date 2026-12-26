@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Onaylamadan önce bir sonraki adım seçin",
   "agent_teams_error_approval_content_required": "Önce bir not ekleyin veya bir dosya iliştirin",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Otomatik yönlendirme başarısız oldu; manuel seçime geçildi",
+  "agent_teams_dispatch_terminal_title": "Yönlendirme başarısız oldu; iş öğesi durduruldu",
+  "agent_teams_dispatch_reason_branch_unmatched": "Temsilcinin yanıtları birçok denemede kullanılabilir sonraki adımlardan hiçbiriyle eşleşmedi.",
+  "agent_teams_dispatch_reason_empty_reply": "Temsilci birçok denemede yönlendirme kararı döndürmedi.",
+  "agent_teams_dispatch_reason_timeout": "Temsilci yönlendirme kararını birçok denemede süresinde tamamlayamadı.",
+  "agent_teams_dispatch_reason_generic": "Otomatik karar art arda birkaç kez başarısız oldu.",
+  "agent_teams_dispatch_handoff_action": "Tüm iş öğesini yeniden çalıştırmadan devam etmek için aşağıdan bir yol seçin.",
+  "agent_teams_dispatch_terminal_action": "Yeniden çalıştırın; sorun sürerse yöneticiden yönlendirme yapılandırmasını kontrol etmesini isteyin."
 }

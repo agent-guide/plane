@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Choisissez une étape suivante avant d'approuver",
   "agent_teams_error_approval_content_required": "Ajoutez d'abord une note ou joignez un fichier",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Échec de la répartition automatique, passage au choix manuel",
+  "agent_teams_dispatch_terminal_title": "Échec de la répartition, l’élément de travail est arrêté",
+  "agent_teams_dispatch_reason_branch_unmatched": "Les réponses de l’agent n’ont correspondu à aucune étape suivante disponible à plusieurs reprises.",
+  "agent_teams_dispatch_reason_empty_reply": "L’agent n’a renvoyé aucune décision de routage à plusieurs reprises.",
+  "agent_teams_dispatch_reason_timeout": "L’agent n’a pas terminé la décision de routage dans les délais à plusieurs reprises.",
+  "agent_teams_dispatch_reason_generic": "Le jugement automatique a échoué plusieurs fois de suite.",
+  "agent_teams_dispatch_handoff_action": "Choisissez un chemin ci-dessous pour continuer sans relancer tout l’élément de travail.",
+  "agent_teams_dispatch_terminal_action": "Relancez l’élément. Si le problème persiste, demandez à un administrateur de vérifier la configuration de répartition."
 }

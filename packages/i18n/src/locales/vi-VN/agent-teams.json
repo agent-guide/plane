@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Vui lòng chọn bước tiếp theo trước khi phê duyệt",
   "agent_teams_error_approval_content_required": "Vui lòng thêm ghi chú hoặc đính kèm tệp trước",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Tự động phân nhánh không thành công; đã chuyển sang chọn thủ công",
+  "agent_teams_dispatch_terminal_title": "Phân nhánh thất bại; mục công việc đã dừng",
+  "agent_teams_dispatch_reason_branch_unmatched": "Câu trả lời của nhân viên số nhiều lần không khớp với bước tiếp theo khả dụng nào.",
+  "agent_teams_dispatch_reason_empty_reply": "Nhân viên số nhiều lần không trả về kết quả phán đoán.",
+  "agent_teams_dispatch_reason_timeout": "Nhân viên số nhiều lần không hoàn thành phán đoán đúng hạn.",
+  "agent_teams_dispatch_reason_generic": "Hệ thống đã phán đoán tự động thất bại nhiều lần liên tiếp.",
+  "agent_teams_dispatch_handoff_action": "Hãy chọn một đường bên dưới để tiếp tục mà không cần chạy lại toàn bộ mục công việc.",
+  "agent_teams_dispatch_terminal_action": "Hãy chạy lại; nếu vẫn xảy ra, hãy nhờ quản trị viên kiểm tra cấu hình phân nhánh."
 }

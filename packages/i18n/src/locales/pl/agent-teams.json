@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Przed zatwierdzeniem wybierz następny krok",
   "agent_teams_error_approval_content_required": "Najpierw dodaj uwagę lub załącz plik",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Automatyczne przydzielanie nie powiodło się; wymagany ręczny wybór",
+  "agent_teams_dispatch_terminal_title": "Przydzielanie nie powiodło się; element pracy został zatrzymany",
+  "agent_teams_dispatch_reason_branch_unmatched": "Odpowiedzi agenta wielokrotnie nie pasowały do żadnego dostępnego następnego kroku.",
+  "agent_teams_dispatch_reason_empty_reply": "Agent wielokrotnie nie zwrócił decyzji o trasowaniu.",
+  "agent_teams_dispatch_reason_timeout": "Agent wielokrotnie nie ukończył decyzji o trasowaniu na czas.",
+  "agent_teams_dispatch_reason_generic": "Automatyczna ocena nie powiodła się kilka razy z rzędu.",
+  "agent_teams_dispatch_handoff_action": "Wybierz ścieżkę poniżej, aby kontynuować bez ponownego uruchamiania całego elementu pracy.",
+  "agent_teams_dispatch_terminal_action": "Uruchom element ponownie; jeśli problem będzie się powtarzał, poproś administratora o sprawdzenie konfiguracji przydzielania."
 }

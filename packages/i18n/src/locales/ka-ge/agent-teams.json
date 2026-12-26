@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "დამტკიცებამდე აირჩიეთ შემდეგი ნაბიჯი",
   "agent_teams_error_approval_content_required": "ჯერ დაამატეთ შენიშვნა ან მიამაგრეთ ფაილი",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "ავტომატური განაწილება ვერ შესრულდა; საჭიროა ხელით არჩევა",
+  "agent_teams_dispatch_terminal_title": "განაწილება ვერ შესრულდა; სამუშაო ელემენტი შეჩერდა",
+  "agent_teams_dispatch_reason_branch_unmatched": "აგენტის პასუხები რამდენჯერმე არ ემთხვეოდა ხელმისაწვდომ შემდეგ ნაბიჯებს.",
+  "agent_teams_dispatch_reason_empty_reply": "აგენტმა რამდენჯერმე არ დააბრუნა მარშრუტიზაციის გადაწყვეტილება.",
+  "agent_teams_dispatch_reason_timeout": "აგენტმა რამდენჯერმე ვერ დაასრულა მარშრუტიზაცია დროულად.",
+  "agent_teams_dispatch_reason_generic": "ავტომატური შეფასება რამდენჯერმე ზედიზედ ვერ შესრულდა.",
+  "agent_teams_dispatch_handoff_action": "აირჩიეთ ქვემოთ მოცემული გზა და განაგრძეთ მთელი სამუშაო ელემენტის ხელახლა გაშვების გარეშე.",
+  "agent_teams_dispatch_terminal_action": "გაუშვით ხელახლა; თუ პრობლემა გრძელდება, სთხოვეთ ადმინისტრატორს შეამოწმოს განაწილების კონფიგურაცია."
 }

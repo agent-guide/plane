@@ -2636,7 +2636,9 @@ class DagNodeStartView(DagNodeRuntimeBase):
             if dispatch_failed and dispatch_retries > _retries:
                 if ((current_dispatch.get("error") or {}).get("code") == "branch_unmatched"):
                     from .routing_fallback import open_branch_selection
-                    approval = open_branch_selection(execution=execution, node=node)
+                    approval = open_branch_selection(
+                        execution=execution, node=node,
+                        notify_failure=True, failure_code="branch_unmatched")
                     return Response({"accepted": True, "status": "waiting_human", "approvalId": str(approval.id)})
                 record.status = NodeRuntimeRecord.Status.FAILED
                 record.save(update_fields=["status", "updated_at"])

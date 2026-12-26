@@ -256,49 +256,79 @@ def _issue_materials(issue) -> str | None:
     return header + "\n" + "\n".join(blocks)
 
 
-def comment_failure(*, execution, node_key: str, result: dict | None):
-        """节点失败原因回写卡片评论（尽力而为，幂等由「同执行同节点仅一条」保证）。"""
-        try:
-            from django.utils.html import escape
-            from plane.db.models import IssueComment
-            from .models import AgentTeamMember
-            from .bot_provisioning import ensure_bot_for_agent
-            member = None
-            node = next((n for n in (frozen_definition(execution).get("nodes") or [])
-                         if n.get("key") == node_key), {})
-            if node.get("expertId"):
-                member = AgentTeamMember.objects.filter(
-                    team=execution.binding.team, kind="agent", enabled=True,
-                    agent_definition_id=node.get("expertId")).first()
-            if member is None:
-                # 无在牌员工（未及换牌/纯人工流程）时以首个启用 agent 成员代言
-                member = AgentTeamMember.objects.filter(
-                    team__id=execution.frozen_context.get("teamId") if execution.frozen_context else None,
-                    kind="agent", enabled=True,
-                ).first()
-            issue = execution.issue
-            if not member:
-                return  # 团队确无 agent 成员，叙事流仍有节点失败记录
-            if IssueComment.objects.filter(
-                issue=issue, comment_html__contains=f"failure-notice:{execution.id}:{node_key}"
-            ).exists():
-                return
-            bot = ensure_bot_for_agent(
-                agent_definition_id=member.agent_definition_id,
-                workspace_id=str(issue.workspace_id))
-            if not bot:
-                return
-            error = str((result or {}).get("error") or "未知原因")
-            IssueComment.objects.create(
-                project=issue.project, workspace=issue.project.workspace,
-                issue=issue, actor=bot, created_by=bot, access="INTERNAL",
-                comment_html=(
-                    f"<p>执行失败：{escape(error)}</p>"
-                    f"<!-- failure-notice:{execution.id}:{node_key} -->"
-                ),
-            )
-        except Exception:
-            pass  # 投影非事实源：静默降级
+def comment_failure(*, execution, node_key: str, result: dict | None,
+                    outcome: str = "failed", failure_code: str = ""):
+    """最终节点结果回写卡片评论；同执行同节点仅一条。
+
+    outcome=dispatch_failed/handoff 时使用分派专用文案。中间重试由调用方
+    只写过程记录，不调用本函数，避免首次失败就留下过期的“执行失败”。
+    """
+    try:
+        from django.utils.html import escape
+        from plane.db.models import IssueComment
+        from .models import AgentTeamMember
+        from .bot_provisioning import ensure_bot_for_agent
+        member = None
+        node = next((n for n in (frozen_definition(execution).get("nodes") or [])
+                     if n.get("key") == node_key), {})
+        if node.get("expertId"):
+            member = AgentTeamMember.objects.filter(
+                team=execution.binding.team, kind="agent", enabled=True,
+                agent_definition_id=node.get("expertId")).first()
+        if member is None:
+            member = AgentTeamMember.objects.filter(
+                team__id=execution.frozen_context.get("teamId") if execution.frozen_context else None,
+                kind="agent", enabled=True,
+            ).first()
+        issue = execution.issue
+        if not member:
+            return  # 团队确无 agent 成员，叙事流仍有节点失败记录
+        marker = f"failure-notice:{execution.id}:{node_key}"
+        if IssueComment.objects.filter(issue=issue, comment_html__contains=marker).exists():
+            return
+        bot = ensure_bot_for_agent(
+            agent_definition_id=member.agent_definition_id,
+            workspace_id=str(issue.workspace_id))
+        if not bot:
+            return
+        result = result or {}
+        error = str(result.get("error") or "未知原因")
+        normalized = result.get("error_normalized") or {}
+        dispatch_error = (result.get("dispatch") or {}).get("error") or {}
+        code = failure_code or str(normalized.get("code") or dispatch_error.get("code") or "")
+        if not code and error.startswith("condition reply matches no branch"):
+            code = "branch_unmatched"
+        comment_json = {}
+        if outcome == "handoff":
+            title = "Automatic dispatch did not succeed"
+            body = "Choose the next step manually to continue without rerunning this work item."
+            comment_json = {
+                "type": "dispatch_result",
+                "attrs": {"outcome": "handoff", "failureCode": code or "unknown"},
+            }
+        elif outcome == "dispatch_failed" or code in ("branch_unmatched", "branch_selection_required"):
+            title = "Dispatch failed; the work item has stopped"
+            body = "Retry the work item or contact an administrator to inspect the dispatch configuration."
+            comment_json = {
+                "type": "dispatch_result",
+                "attrs": {"outcome": "terminal", "failureCode": code or "unknown"},
+            }
+        else:
+            title = "执行失败"
+            body = error
+        IssueComment.objects.create(
+            project=issue.project, workspace=issue.project.workspace,
+            issue=issue, actor=bot, created_by=bot, access="INTERNAL",
+            comment_json=comment_json,
+            comment_html=(
+                f"<p><strong>{escape(title)}</strong></p><p>{escape(body)}</p>"
+                f"<!-- {marker} -->"
+            ),
+        )
+    except Exception:
+        import logging
+        logging.getLogger("plane.orchestration").warning(
+            "节点结果评论写入失败 execution=%s node=%s", execution.id, node_key, exc_info=True)
 
 
 def reclaim_approval_assets(approval, *, keep_asset_ids=(), additional_asset_ids=()):

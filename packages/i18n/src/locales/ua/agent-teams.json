@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Перед погодженням виберіть наступний крок",
   "agent_teams_error_approval_content_required": "Спочатку додайте примітку або прикріпіть файл",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Автоматичне розподілення не вдалося; потрібен ручний вибір",
+  "agent_teams_dispatch_terminal_title": "Розподілення не вдалося; робочий елемент зупинено",
+  "agent_teams_dispatch_reason_branch_unmatched": "Відповіді агента кілька разів не відповідали жодному доступному наступному кроку.",
+  "agent_teams_dispatch_reason_empty_reply": "Агент кілька разів не повернув рішення про маршрутизацію.",
+  "agent_teams_dispatch_reason_timeout": "Агент кілька разів не завершив маршрутизацію вчасно.",
+  "agent_teams_dispatch_reason_generic": "Автоматичне визначення кілька разів поспіль було невдалим.",
+  "agent_teams_dispatch_handoff_action": "Оберіть шлях нижче, щоб продовжити без повторного запуску всього робочого елемента.",
+  "agent_teams_dispatch_terminal_action": "Перезапустіть елемент; якщо проблема повториться, попросіть адміністратора перевірити конфігурацію розподілення."
 }

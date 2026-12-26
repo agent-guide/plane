@@ -1099,7 +1099,9 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                                       if n.get("key") == node_key), None)
                         if _node:
                             from .routing_fallback import open_branch_selection
-                            open_branch_selection(execution=_execution, node=_node)
+                            open_branch_selection(
+                        execution=_execution, node=_node,
+                        notify_failure=True, failure_code=exc.code)
                             return
                     _failed_dispatch = record_dispatch_attempt(
                         _record.result, status="failed", error=_normalized)
@@ -1128,7 +1130,9 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                               if n.get("key") == node_key), None)
                 if _node:
                     from .routing_fallback import open_branch_selection
-                    open_branch_selection(execution=_execution, node=_node)
+                    open_branch_selection(
+                        execution=_execution, node=_node,
+                        notify_failure=True, failure_code=exc.code)
                     return
             NodeRuntimeRecord.objects.filter(
                 execution_id=execution_id, node_key=node_key,

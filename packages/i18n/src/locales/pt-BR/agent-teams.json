@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Escolha uma próxima etapa antes de aprovar",
   "agent_teams_error_approval_content_required": "Adicione uma observação ou anexe um arquivo primeiro",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "O direcionamento automático falhou; escolha manual necessária",
+  "agent_teams_dispatch_terminal_title": "O direcionamento falhou e o item de trabalho foi interrompido",
+  "agent_teams_dispatch_reason_branch_unmatched": "As respostas do agente não corresponderam a nenhuma próxima etapa disponível em várias tentativas.",
+  "agent_teams_dispatch_reason_empty_reply": "O agente não retornou uma decisão de roteamento em várias tentativas.",
+  "agent_teams_dispatch_reason_timeout": "O agente não concluiu a decisão de roteamento dentro do prazo em várias tentativas.",
+  "agent_teams_dispatch_reason_generic": "O julgamento automático falhou várias vezes seguidas.",
+  "agent_teams_dispatch_handoff_action": "Escolha um caminho abaixo para continuar sem executar novamente todo o item de trabalho.",
+  "agent_teams_dispatch_terminal_action": "Execute novamente; se o problema persistir, peça a um administrador para verificar a configuração de direcionamento."
 }

@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "Преди одобрение изберете следваща стъпка",
   "agent_teams_error_approval_content_required": "Първо добавете бележка или прикачете файл",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",
-  "agent_teams_canvas_branch_target_label": "Leads to:"
+  "agent_teams_canvas_branch_target_label": "Leads to:",
+  "agent_teams_dispatch_handoff_title": "Автоматичното разпределяне се провали; преминаване към ръчен избор",
+  "agent_teams_dispatch_terminal_title": "Разпределянето се провали; работният елемент е спрян",
+  "agent_teams_dispatch_reason_branch_unmatched": "Отговорите на агента многократно не съвпаднаха с нито една възможна следваща стъпка.",
+  "agent_teams_dispatch_reason_empty_reply": "Агентът многократно не върна решение за маршрутизиране.",
+  "agent_teams_dispatch_reason_timeout": "Агентът многократно не завърши решението за маршрутизиране навреме.",
+  "agent_teams_dispatch_reason_generic": "Автоматичната преценка се провали няколко пъти поред.",
+  "agent_teams_dispatch_handoff_action": "Изберете път по-долу, за да продължите без повторно изпълнение на целия работен елемент.",
+  "agent_teams_dispatch_terminal_action": "Изпълнете отново; ако проблемът продължава, помолете администратор да провери конфигурацията на разпределянето."
 }

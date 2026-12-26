@@ -25,6 +25,7 @@ import { calculateTimeAgo, cn } from "@plane/utils";
 import { Bot, ExternalLink, FileBox } from "lucide-react";
 // components
 import { AgentArtifactPreviewModal } from "@/components/agent-teams/artifact-preview-modal";
+import { dispatchResultCopy, parseDispatchResultComment } from "./dispatch-comment";
 // services
 // 数据源切换（阶段 2′）：成果解析改走编排域工作项运行时视图
 import { orchestrationService, type OrchestrationRuntimeArtifact } from "@/services/agent-teams/orchestration.service";
@@ -67,8 +68,12 @@ function parseRunSummary(html?: string | null) {
 
 /** 是否为「团队执行完成/失败/取消」终端总结。bot 的普通回评（如消费回执
  * 「已收到…」）不是总结，应走普通评论卡片而非结构化总结卡。 */
-export const isRunSummaryComment = (comment?: { comment_html?: string | null } | null) =>
-  !!comment && parseRunSummary(comment.comment_html) !== null;
+export const isRunSummaryComment = (
+  comment?: {
+    comment_html?: string | null;
+    comment_json?: TIssueComment["comment_json"];
+  } | null
+) => !!comment && (parseRunSummary(comment.comment_html) !== null || parseDispatchResultComment(comment) !== null);
 
 const KIND_TEXT_STYLES: Record<TerminalKind, string> = {
   completed: "text-success-primary",
@@ -88,6 +93,8 @@ export const AgentRunSummaryCard = observer(function AgentRunSummaryCard({
   const [previewArtifact, setPreviewArtifact] = useState<OrchestrationRuntimeArtifact | null>(null);
 
   const run = comment ? parseRunSummary(comment.comment_html) : null;
+  const dispatch = comment ? parseDispatchResultComment(comment) : null;
+  const dispatchCopy = dispatch ? dispatchResultCopy(dispatch) : null;
 
   // Deliverable "view" needs artifact ids, which the comment doesn't carry —
   // resolve them from the runtime summary (only fetched when there is
@@ -132,7 +139,22 @@ export const AgentRunSummaryCard = observer(function AgentRunSummaryCard({
           <span className="text-secondary">{agentName}</span>
           <span className="text-tertiary">{calculateTimeAgo(comment.created_at)}</span>
         </div>
-        {run ? (
+        {dispatch && dispatchCopy ? (
+          <div
+            className="mt-1.5 flex flex-col gap-1.5 rounded-lg border border-subtle bg-layer-2 px-3 py-2.5"
+            role="status"
+          >
+            <span
+              className={`mb-0.5 text-caption-sm-medium ${
+                dispatchCopy.tone === "danger" ? "text-danger-primary" : "text-accent-primary"
+              }`}
+            >
+              {t(dispatchCopy.titleKey)}
+            </span>
+            <p className="text-caption-sm-regular text-secondary">{t(dispatchCopy.reasonKey)}</p>
+            <p className="text-caption-sm-regular text-secondary">{t(dispatchCopy.actionKey)}</p>
+          </div>
+        ) : run ? (
           <div className="mt-1.5 flex flex-col gap-1.5 rounded-lg border border-subtle bg-layer-2 px-3 py-2.5">
             {/* outcome — colored text line, not a chip: it IS the headline */}
             <span className={`mb-0.5 text-caption-sm-medium ${KIND_TEXT_STYLES[run.kind]}`}>

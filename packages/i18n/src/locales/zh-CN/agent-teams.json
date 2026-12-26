@@ -867,5 +867,13 @@
   "agent_teams_error_next_step_required": "批准前请选择下一步",
   "agent_teams_error_approval_content_required": "请先填写说明或附上文件",
   "agent_teams_canvas_dispatch_no_edges_hint": "先从这一步拉出连线",
-  "agent_teams_canvas_branch_target_label": "连到："
+  "agent_teams_canvas_branch_target_label": "连到：",
+  "agent_teams_dispatch_handoff_title": "自动分派未成功，已转为人工选择",
+  "agent_teams_dispatch_terminal_title": "分派失败，流程已停止",
+  "agent_teams_dispatch_reason_branch_unmatched": "数字员工多次返回的内容未匹配可选下一步。",
+  "agent_teams_dispatch_reason_empty_reply": "数字员工多次没有返回判断结果。",
+  "agent_teams_dispatch_reason_timeout": "数字员工多次未能在时限内完成判断。",
+  "agent_teams_dispatch_reason_generic": "系统自动判断连续多次未成功。",
+  "agent_teams_dispatch_handoff_action": "请直接选择下方路径继续，无需重新执行整个工作项。",
+  "agent_teams_dispatch_terminal_action": "请重新执行；若持续出现，请联系管理员检查分派配置。"
 }
