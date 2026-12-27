@@ -57,10 +57,12 @@ else
   read -r -s -p "密码: " MGR_PASS && echo
 fi
 
-export AGWMNGR TENANT PKG_NAME TOOL_NAMES BUNDLE_ZIP MGR_USER MGR_PASS
+export AGWMNGR TENANT PKG_NAME TOOL_NAMES BUNDLE_ZIP MGR_USER MGR_PASS REPO
 
 python3 - <<'PY'
 import json, os, sys, urllib.request, urllib.error, urllib.parse
+sys.path.insert(0, os.path.join(os.environ["REPO"], "scripts", "lib"))
+from deployment_wait import wait_for_applied_deployment
 
 AGWMNGR = os.environ["AGWMNGR"].rstrip("/")
 TENANT = os.environ["TENANT"]
@@ -70,7 +72,7 @@ BUNDLE_ZIP = os.environ["BUNDLE_ZIP"]
 MGR_USER = os.environ["MGR_USER"]
 MGR_PASS = os.environ["MGR_PASS"]
 
-def call(method, path, token=None, body=None, ctype="application/json"):
+def call(method, path, token=None, body=None, ctype="application/json", timeout=90):
     url = AGWMNGR + path
     data = None
     headers = {}
@@ -85,7 +87,7 @@ def call(method, path, token=None, body=None, ctype="application/json"):
             headers["Content-Type"] = ctype
     req = urllib.request.Request(url, method=method, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -201,10 +203,31 @@ for a in agents:
     status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/key-binding", token, "{}")
     if status // 100 != 2:
         failed += 1; print(f"  [FAIL] {aid}（绑密钥）: {b.decode(errors='replace')[:150]}"); continue
-    status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/apply", token,
-                     {"start_offline": True, "request_key": f"redeploy-apply-{_rnd.randint(0, 999999)}"})
-    if status // 100 != 2:
+    apply_timed_out = False
+    try:
+        status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/apply", token,
+                         {"start_offline": True, "request_key": f"redeploy-apply-{_rnd.randint(0, 999999)}"},
+                         timeout=600)
+    except TimeoutError:
+        apply_timed_out = True
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, TimeoutError):
+            raise
+        apply_timed_out = True
+    if not apply_timed_out and status // 100 != 2:
         failed += 1; print(f"  [FAIL] {aid}（离线部署）: {b.decode(errors='replace')[:150]}"); continue
+    if apply_timed_out:
+        print(f"  ↳ {aid} apply 客户端超时，改读现有实例状态，不重复 apply")
+    def deployment_state():
+        state_status, state_body = call(
+            "GET", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}", token)
+        if state_status != 200:
+            raise RuntimeError(f"read deployment HTTP {state_status}: {state_body.decode(errors='replace')[:200]}")
+        return json.loads(state_body)
+    try:
+        wait_for_applied_deployment(release=rel, fetch=deployment_state)
+    except (RuntimeError, TimeoutError) as exc:
+        failed += 1; print(f"  [FAIL] {aid}（等待 applied，实例 {new_dep}）: {exc}"); continue
     status, b = call("POST", f"/api/platform/v1/tenants/{TENANT}/deployments/{new_dep}/online", token,
                      {"request_key": f"redeploy-online-{_rnd.randint(0, 999999)}"})
     if status // 100 != 2:
