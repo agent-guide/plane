@@ -14,6 +14,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { Paperclip, Send } from "lucide-react";
 
 import { AttachmentInput, type AttachmentFile } from "@/components/attachments/attachment-input";
+import { chatComposerCanSend } from "./chat-composer-state";
 import { FileService } from "@/services/file.service";
 import { EFileAssetType, type TFileSignedURLResponse } from "@plane/types";
 
@@ -52,12 +53,13 @@ export function ChatComposer({
     if (prefill?.text) setDraft((prev) => (prev ? prev : prefill.text));
   }, [prefill?.nonce, prefill?.text]);
 
+  const canSend = chatComposerCanSend({ draft, attachments, sending, disabled });
+  const hasUploading = attachments.some((attachment) => attachment.status === "uploading");
+
   const submit = () => {
+    // 按钮、Enter 和直接调用共用同一守卫；上传中/失败附件不得被静默排除。
+    if (!canSend) return;
     const text = draft.trim();
-    if (!text && attachments.length === 0) return;
-    // 发送中不得吞掉草稿（2026-12-01）：回看键被替换成「停止」，但回车仍会走
-    // 这里——父级 handleSend 因 sending 早退，消息被静默丢弃而输入框已清空。
-    if (sending) return;
     onSend(
       text,
       attachments.filter((a) => a.status === "done").map((a) => ({ id: a.id, name: a.name })),
@@ -147,12 +149,17 @@ export function ChatComposer({
               size="sm"
               icon={<Send />}
               iconPosition="end"
-              disabled={disabled || (!draft.trim() && attachments.filter((a) => a.status === "done").length === 0)}
+              disabled={!canSend}
               onClick={submit}
               label={t("agent_teams_chat_send")}
             />
           )}
         </div>
+        {hasUploading ? (
+          <div className="px-1 text-caption-sm-regular text-tertiary" role="status">
+            {t("agent_teams_chat_uploading")}
+          </div>
+        ) : null}
       </div>
     </div>
   );

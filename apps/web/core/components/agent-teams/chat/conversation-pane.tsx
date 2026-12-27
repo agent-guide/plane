@@ -10,7 +10,8 @@
  * 在途流随实例卸载 abort；partial 由后端 GeneratorExit 落库，重新进入拉历史可见。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleOff, PenLine } from "lucide-react";
+import { CircleOff, Loader2, PenLine } from "lucide-react";
+import { Button } from "@makeplane/propel/components/button";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 
@@ -44,6 +45,9 @@ export function ConversationPane({
 
   // ── 实例内会话状态 ───────────────────────────────────────────
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyNonce, setHistoryNonce] = useState(0);
   const [streaming, setStreaming] = useState<StreamingAssistant | null>(null);
   const [sending, setSending] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState("");
@@ -64,13 +68,23 @@ export function ConversationPane({
   // 挂载：拉历史 + 在场即读（列表未读由回调清除）；摘要提示 8 秒后淡出
   useEffect(() => {
     let cancelled = false;
-    void chatService.listMessages(workspaceSlug, conversationId).then((list) => {
-      /* 历史不能整表覆盖（2026-12-01 竞态修复）：响应可能晚于用户的第一条
-       * 发送，旧快照整表覆盖会抹掉乐观消息/刚定稿的回复。合并规则收敛为
-       * 纯函数 mergeHistory（身份替换 > 已知跳过 > 前插 > 追加），单测覆盖。 */
-      if (!cancelled) setMessages((prev) => mergeHistory(prev, list));
-      return null;
-    });
+    setHistoryLoading(true);
+    setHistoryError(false);
+    void chatService
+      .listMessages(workspaceSlug, conversationId)
+      .then((list) => {
+        /* 历史不能整表覆盖（2026-12-01 竞态修复）：响应可能晚于用户的第一条
+         * 发送，旧快照整表覆盖会抹掉乐观消息/刚定稿的回复。合并规则收敛为
+         * 纯函数 mergeHistory（身份替换 > 已知跳过 > 前插 > 追加），单测覆盖。 */
+        if (!cancelled) setMessages((prev) => mergeHistory(prev, list));
+        return null;
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
     // 在场即读：已读请求失败不阻塞列表刷新（未读标记由下一次刷新收敛）
     void chatService
       .markRead(workspaceSlug, conversationId)
@@ -84,7 +98,7 @@ export function ConversationPane({
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceSlug, conversationId]);
+  }, [workspaceSlug, conversationId, historyNonce]);
 
   // 流式输出时钉在最新内容
   useEffect(() => {
@@ -347,10 +361,37 @@ export function ConversationPane({
     <>
       <div className="flex min-h-0 min-w-0 flex-grow flex-col">
         <div ref={streamRef} className="flex min-h-0 flex-grow flex-col gap-5 overflow-y-auto p-5">
+          {historyLoading ? (
+            <div
+              className="flex flex-1 items-center justify-center gap-2 text-body-sm-regular text-tertiary"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              {t("agent_teams_inbox_loading")}
+            </div>
+          ) : null}
+          {historyError && messages.length === 0 ? (
+            <ChatEmptyState
+              icon={<CircleOff className="size-[22px]" aria-hidden />}
+              title={t("agent_teams_chat_load_failed_title")}
+              action={
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setHistoryNonce((value) => value + 1)}
+                  label={t("agent_teams_project_retry")}
+                />
+              }
+            />
+          ) : null}
           {/* 空会话（统一空态形态）：正常员工给「发第一条消息」的引导；
               已停用的员工发不了消息——此时再说「发第一条消息」是误导，
               改说现状，且不摆放点不动的按钮 */}
           {messages.length === 0 &&
+            !historyLoading &&
+            !historyError &&
             !streaming &&
             (disabled ? (
               <ChatEmptyState
