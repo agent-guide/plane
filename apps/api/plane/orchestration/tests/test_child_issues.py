@@ -342,6 +342,27 @@ class ChildIssueTests(TestCase):
         self.assertTrue(detail["execution_active"] and detail["execution_waiting"] and detail["execution_waiting_for_user"])
         self.assertEqual(detail["execution_managed"]["stepName"], "confirm")
 
+    def test_returning_work_upstream_puts_the_child_card_back_in_the_queue(self):
+        """工作被退回到子卡范围之前：名下步骤重置为待执行，子卡立刻回到待处理；
+        上游重做、步骤重新开跑后回到执行中，做完再完成。"""
+        from plane.orchestration.execution_status import refresh_execution_status
+        from plane.orchestration.node_runtime import NodeRuntimeRecord
+        execution = self.start()
+        self.handoff_confirm(execution)
+        card = self.child(execution).issue
+        backlog = State.objects.get(project=self.project, external_id="queued")
+        # 退回：范围内的步骤被重置为待执行，上游重新开跑。
+        NodeRuntimeRecord.objects.filter(
+            execution=execution, node_key__in=["provide_1", "confirm_3"]).update(status="pending")
+        refresh_execution_status(execution, event_id="returned-upstream")
+        card.refresh_from_db()
+        self.assertEqual(card.state_id, backlog.id, "上游重做期间不能挂着旧状态")
+        self.step(execution, "provide_1", "running", event="redo-start")
+        card.refresh_from_db()
+        self.assertEqual(card.state_id, self.running.id)
+        self.step(execution, "provide_1", "success", event="redo-finish")
+        self.assertEqual(self.child(execution).issue_id, card.id, "重开的是原来那张卡")
+
     def test_waiting_then_finish_then_managed_release(self):
         execution = self.start()
         self.handoff(execution)

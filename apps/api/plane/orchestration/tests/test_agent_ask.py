@@ -472,21 +472,26 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
         self.assertEqual(results[str(asset.id)], "read_failed")
         self.assertEqual(results["00000000-0000-0000-0000-000000000000"], "not_uploaded")
 
-    def test_bot_ack_after_answer_comment(self):
-        """C3 衔接：答复评论（人的最新评论）后 bot 回执「已采纳」；重复调用幂等跳过。"""
+    def test_answer_is_spoken_once_by_the_agent_round(self):
+        """人答复后不再补「已采纳」的系统回执：采纳说明在员工新一轮的产出里（过程流里成员只说一次）。"""
+        from unittest.mock import patch
         from django.test import Client
         from plane.db.models import IssueComment
-        from plane.orchestration.worker import _post_supplement_ack
+        from plane.orchestration.worker import handle_agent_invoke
         ex = self._running_execution()
         on_agent_ask(execution_id=ex.id, event_id="ask:c3", node_ref="analyze_0", question="q")
         approval = BusinessApproval.objects.get(execution=ex, node_ref="analyze_0")
         client = Client()
         client.force_login(self.owner)
-        client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
-                    {"decision": "approved", "reason": "gross weight 480 KGM"},
-                    content_type="application/json")
-        node = {"key": "analyze_0", "type": "ai", "expertId": "agent:test"}
-        _post_supplement_ack(execution=ex, node=node)
-        _post_supplement_ack(execution=ex, node=node)  # 幂等：不重复
-        bot_comments = IssueComment.objects.filter(issue=ex.issue, actor__is_bot=True)
-        self.assertEqual(bot_comments.count(), 1)
+        r = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                        {"decision": "approved", "reason": "gross weight 480 KGM"},
+                        content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        with patch("plane.orchestration.worker._internal_node_call") as internal, patch(
+                "plane.orchestration.worker.invoke_agent_node",
+                return_value="结论：按毛重 480 KGM 处理。\n【采纳说明】采纳补充的毛重 480 KGM"):
+            handle_agent_invoke(execution_id=ex.id, node_key="analyze_0", attempt=2,
+                                human_answer="gross weight 480 KGM")
+        # 采纳说明随这一轮的产出上交（过程流里员工自己的气泡），不再另发机器人回执
+        self.assertIn("采纳补充的毛重 480 KGM", str(internal.call_args))
+        self.assertFalse(IssueComment.objects.filter(issue=ex.issue, actor__is_bot=True).exists())

@@ -14,6 +14,7 @@ from django.db.models import F, Q
 from django.utils import timezone as dj_tz
 
 from .models import OrchestrationInbox, WorkItemExecution
+from .redo_targets import BUSINESS_TYPES, REDO_ACTIONS
 from .services import TeamDomainError
 from .state_machine import TERMINAL_STATUSES, require_transition
 
@@ -241,7 +242,9 @@ def on_human_resume(*, execution_id: str, event_id: str, node_ref: str | None = 
     if record is None:
         raise TeamDomainError("execution_resume_conflict", "Execution has no matching waiting human node")
     record.status = NodeRuntimeRecord.Status.SUCCESS
+    # 这一轮确认已完成，退回说明不再留给之后重新打开的确认单。
     record.result = {**(record.result or {}), "resumedBy": event_id}
+    record.result.pop("handback", None)
     record.save(update_fields=["status", "result", "updated_at"])
     from .execution_status import refresh_execution_status
     return refresh_execution_status(ex, event_id=event_id)
@@ -249,25 +252,28 @@ def on_human_resume(*, execution_id: str, event_id: str, node_ref: str | None = 
 
 def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: str,
                   target_node_ref: str | None = None, requested_by=None, approval_id=None,
-                  redo_action: str = "redispatch") -> tuple:
-    """驳回重做：内容重跑业务节点，路径重跑只重跑分派。"""
-    if redo_action not in ("redo_content", "redispatch"):
+                  redo_action: str = "redo_content", answer_reason: str = "") -> tuple:
+    """驳回重做：把工作退回上游某一步——重做是带着意见重做这一步，重派是工作结果保留、只重新决定下一步。
+
+    重做的对象是上游的数字员工或工具步骤（人工步骤走 on_human_return）；可以退回
+    上游任意一步，未指定时退给最近的一步。
+    """
+    if redo_action not in REDO_ACTIONS:
         raise TeamDomainError("workflow_node_invalid", "Unknown redo action")
     ex = _load_active(execution_id)
     from .execution_context import frozen_definition
-    from .graph_utils import nearest_redo_targets
+    from .redo_targets import resolve_redo_target, started_step_keys
     definition = frozen_definition(ex)
-    candidates = nearest_redo_targets(
-        definition, node_ref, {"ai", "tool"} if redo_action == "redo_content" else {"human_approval", "ai", "tool", "condition"},
-        dispatch_only=redo_action != "redo_content")
-    target_def = next((n for n in candidates if n.get("key") == target_node_ref), None)
-    if target_def is None:
-        if target_node_ref is None and len(candidates) == 1:
-            target_def = candidates[0]
-        elif len(candidates) > 1:
-            raise TeamDomainError("redo_target_required", "Multiple upstream redo targets")
-        else:
-            raise TeamDomainError("redo_no_upstream", "No upstream AI node to redo from")
+    target_def, _options, reason = resolve_redo_target(
+        definition=definition, node_key=node_ref, action=redo_action, requested=target_node_ref,
+        started=started_step_keys(ex),
+        types={"ai", "tool"} if redo_action == "redo_content" else BUSINESS_TYPES)
+    if reason == "target_required":
+        raise TeamDomainError("redo_target_required", "Choose which upstream step to redo")
+    if reason == "not_dispatchable":
+        raise TeamDomainError("workflow_node_invalid", "This step cannot decide the next step again")
+    if reason is not None:
+        raise TeamDomainError("redo_no_upstream", "No upstream step to redo from")
     if not feedback.startswith(REDO_FEEDBACK_PREFIX):
         feedback = f"{REDO_FEEDBACK_PREFIX}{feedback}"
     from .reruns import create_rerun
@@ -275,7 +281,8 @@ def on_human_redo(*, execution_id: str, node_ref: str, feedback: str, event_id: 
                          feedback=feedback, event_id=event_id,
                          kind="redispatch" if redo_action == "redispatch" else "redo",
                          requested_by=requested_by, approval_id=approval_id,
-                         preserve_target_content=(redo_action == "redispatch" and bool(target_def.get("dispatch"))))
+                         preserve_target_content=(redo_action == "redispatch" and bool(target_def.get("dispatch"))),
+                         answer_reason=answer_reason)
     return ex, target_def
 
 
@@ -283,25 +290,28 @@ RETURN_REASON_PREFIX = "【下游退回】"
 
 
 def on_human_return(*, execution_id: str, node_ref: str, feedback: str, event_id: str,
-                    target_node_ref: str | None = None, requested_by=None, approval_id=None) -> tuple:
-    """退回上游人工节点；与 AI 重做共用持久子图重跑边界。"""
+                    target_node_ref: str | None = None, requested_by=None, approval_id=None,
+                    answer_reason: str = "") -> tuple:
+    """退回上游人工节点；与 AI 重做共用持久子图重跑边界。可以退回上游任意一个人工步骤。"""
     ex = _load_active(execution_id)
     from .execution_context import frozen_definition
-    from .graph_utils import nearest_redo_targets
+    from .redo_targets import nearest_options, redo_options, started_step_keys
     definition = frozen_definition(ex)
-    candidates = nearest_redo_targets(definition, node_ref, {"human_approval"})
+    candidates = [n for n in redo_options(definition, node_ref, started=started_step_keys(ex))
+                  if n.get("type") == "human_approval"]
     target_def = next((n for n in candidates if n.get("key") == target_node_ref), None)
     if target_def is None:
-        if target_node_ref is None and len(candidates) == 1:
-            target_def = candidates[0]
-        elif len(candidates) > 1:
-            raise TeamDomainError("redo_target_required", "Multiple upstream return targets")
+        nearest = nearest_options(candidates)
+        if target_node_ref is None and len(nearest) == 1:
+            target_def = nearest[0]
+        elif len(nearest) > 1:
+            raise TeamDomainError("redo_target_required", "Choose which upstream step to return to")
         else:
             raise TeamDomainError("redo_no_upstream", "No upstream human node to return to")
     from .reruns import create_rerun
     ex, _ = create_rerun(execution=ex, source_node_key=node_ref, target_def=target_def,
                          feedback=feedback, event_id=event_id, kind="return",
-                         requested_by=requested_by, approval_id=approval_id)
+                         requested_by=requested_by, approval_id=approval_id, answer_reason=answer_reason)
     return ex, target_def
 
 def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: str,

@@ -294,6 +294,8 @@ class BusinessApproval(OrchestrationBaseModel):
     selected_branches = models.JSONField(default=list, blank=True)
     # 方向专属的可选补充：[{branch, reason, attachmentIds}]；公共答复仍用 reason/attachment_ids。
     branch_supplements = models.JSONField(default=list, blank=True)
+    # 驳回退回时工作退给了哪一步、要它做什么（key/name/action）；过程流里本人这条话据此说全。
+    return_target = models.JSONField(null=True, blank=True)
     execution = models.ForeignKey(WorkItemExecution, on_delete=models.CASCADE, related_name="approvals")
     node_ref = models.CharField(max_length=200)  # 含引擎步骤/尝试，答复绑定当前步骤
     # 空候选人 = 团队 human 成员均可处理；显式候选见 candidates 关联。

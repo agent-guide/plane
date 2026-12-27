@@ -23,6 +23,7 @@ import { Bot, FileBox } from "lucide-react";
 import { useAgentApprovalsSelection } from "@/components/agent-teams/approvals-context";
 import { ApprovalAnswerArea } from "@/components/agent-teams/approval-answer";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
+import { ApprovalReturnNote, isReturnPanelError } from "@/components/agent-teams/approval-redo-flow";
 import { AgentArtifactPreviewModal } from "@/components/agent-teams/artifact-preview-modal";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
@@ -74,8 +75,9 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
       // C9：作答后失效工作卡执行面板缓存（两入口作答态互通）
       mutate((k) => Array.isArray(k) && k[0] === "orchestration" && k[1] === "work-item-runtime");
     } catch (error) {
-      // 有注册码就按码出产品文案；同时交回共享驳回组件处理候选上级等后续交互。
-      setErrorKey((error as { code?: string } | null)?.code || "answer");
+      // 有注册码就按码出产品文案；退回面板里的目标类错误已由面板说明，不重复提示。
+      const code = (error as { code?: string } | null)?.code;
+      setErrorKey(isReturnPanelError(answer, code) ? "" : code || "answer");
       throw error;
     } finally {
       setAnswering("");
@@ -157,6 +159,8 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
             as the artifact preview. Empty question falls back to the
             generic approve-now copy. */}
         <MarkdownPreview content={selected.question || t("agent_teams_panel_approve_now")} />
+        {/* 确认单为什么重新出现：工作被退回到这一步，或上游被退回。 */}
+        {selected.returnNote ? <ApprovalReturnNote note={selected.returnNote} /> : null}
 
         {/* 审批依据：执行已产出工件（引用式上下文——问句保持简明，
             依据点名开预览弹层看全文，与工作卡执行面板同源） */}

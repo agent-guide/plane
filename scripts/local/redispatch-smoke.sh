@@ -91,7 +91,7 @@ while :; do
       ok "到达 waiting_human"
       AID=$(curl -s -b "$JAR" "$PBASE/work-items/$ISSUE/runtime/" | jq "(d.get('pendingApprovals') or [{}])[0].get('id','')")
       if [ "$REJECTED" = 0 ]; then
-        call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"rejected","reason":"请重新生成"}' >/dev/null && ok "已驳回，等待子图重跑"
+        call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"rejected","reason":"请重新生成","redoAction":"redispatch"}' >/dev/null && ok "已驳回（重派），等待子图重跑"
         REJECTED=1
       else
         call POST "$BASE/agent-teams/approvals/$AID/" --json '{"decision":"approved"}' >/dev/null && ok "重跑后已批准"

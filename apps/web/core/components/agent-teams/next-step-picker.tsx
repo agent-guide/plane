@@ -58,7 +58,7 @@ export function NextStepPicker({
   }, [invalid, multiple]);
 
   const error = invalid ? (
-    <p className="text-12 text-danger-primary" role="alert">
+    <p className="text-body-xs-regular text-danger-primary" role="alert">
       {requiredMessage}
     </p>
   ) : null;

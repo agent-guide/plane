@@ -116,7 +116,7 @@ def agent_invoke_task(executionId: str, nodeKey: str, attempt: int = 1,
     from .worker import handle_agent_invoke
     if dispatchOnly:
         handle_agent_invoke(execution_id=executionId, node_key=nodeKey,
-                            attempt=attempt, dispatch_only=True)
+                            attempt=attempt, human_answer=humanAnswer, dispatch_only=True)
     else:
         handle_agent_invoke(execution_id=executionId, node_key=nodeKey,
                             attempt=attempt, human_answer=humanAnswer)

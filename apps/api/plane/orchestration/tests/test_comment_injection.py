@@ -12,7 +12,7 @@ from plane.db.models.project import Project, ProjectMember
 from plane.db.models.issue import Issue, IssueComment
 from plane.orchestration.execution_context import (
     CARD_COMMENTS_BUDGET, _card_comment_history, build_node_prompt)
-from plane.orchestration.worker import _post_supplement_ack, _extract_ack, _parse_need_input
+from plane.orchestration.worker import _parse_need_input
 
 User = get_user_model()
 
@@ -188,65 +188,12 @@ class CommentInjectionTest(TestCase):
         # 注入段体量受控（预算 + 头部/标注余量）
         self.assertLess(len(out), CARD_COMMENTS_BUDGET + 200)
 
-    def test_post_supplement_ack_creates_bot_comment(self):
-        """G1 回执：有人的补充时，节点成功后以 bot 身份建评论（无采纳说明→固定兜底）。"""
-        from types import SimpleNamespace
-        execution = SimpleNamespace(issue=self.issue)
-        node = {"expertId": "agent:test:ack", "name": "测试员工"}
-        self._comment(text="补充了数据")
-        _post_supplement_ack(execution=execution, node=node)
-        from plane.db.models.issue import IssueComment
-        comment = IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).first()
-        self.assertIsNotNone(comment)
-        self.assertIn("已用于本次执行", comment.comment_stripped)
-
-    def test_post_supplement_ack_uses_ack_text(self):
-        """G1 回执（实质化）：LLM 有【采纳说明】时，回评用该实质文案而非兜底。"""
-        from types import SimpleNamespace
-        execution = SimpleNamespace(issue=self.issue)
-        node = {"expertId": "agent:test:ack", "name": "测试员工"}
-        self._comment(text="补充了数据")
-        _post_supplement_ack(
-            execution=execution, node=node,
-            ack_text="采纳毛重 480 KGM、箱号 TCLU1234567；散货与集装箱矛盾需确认")
-        from plane.db.models.issue import IssueComment
-        comment = IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).first()
-        self.assertIsNotNone(comment)
-        self.assertIn("采纳毛重 480 KGM", comment.comment_stripped)
-        self.assertIn("矛盾需确认", comment.comment_stripped)
-
-    def test_post_supplement_ack_idempotent(self):
-        """G1 回执幂等：同一员工在人的补充之后已回评过 → 不再重复回评。"""
-        from types import SimpleNamespace
-        execution = SimpleNamespace(issue=self.issue)
-        node = {"expertId": "agent:test:ack", "name": "测试员工"}
-        self._comment(text="补充了数据")
-        _post_supplement_ack(execution=execution, node=node)
-        _post_supplement_ack(execution=execution, node=node)
-        from plane.db.models.issue import IssueComment
-        self.assertEqual(
-            IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).count(), 1)
-
     def test_stub_issue_without_comments_relation(self):
         """非持久化 issue 替身（无评论关系）：build_node_prompt 不炸、不注入。"""
         prompt = build_node_prompt(
             node={"key": "n1"}, issue=_issue_stub(name="替身卡"), prior_outputs=[])
         self.assertIn("任务标题：替身卡", prompt)
         self.assertNotIn("用户对话记录", prompt)
-
-    def test_extract_ack_parses_marker(self):
-        """采纳说明提取：从产出里截取【采纳说明】之后的一段（终止标记已退役，取到末尾）。"""
-        reply = "节点结果……\n【采纳说明】采纳毛重 480 KGM；散货矛盾需确认"
-        self.assertEqual(_extract_ack(reply), "采纳毛重 480 KGM；散货矛盾需确认")
-
-    def test_extract_ack_absent_returns_none(self):
-        """无【采纳说明】标记 → None（回评走固定兜底）。"""
-        self.assertIsNone(_extract_ack("节点结果……"))
-        self.assertIsNone(_extract_ack(""))
-
-    def test_extract_ack_ignores_negation(self):
-        """「不输出【采纳说明】」这种否定表述不是真标记 → None，不误提取垃圾回执。"""
-        self.assertIsNone(_extract_ack("无可采纳内容，故不输出【采纳说明】。\n- 本节点目标…"))
 
     def test_parse_need_input_confirm(self):
         """结构化 NEED_INPUT：confirm → 通过/驳回按钮 + 原因框（options + freeText=True）。"""

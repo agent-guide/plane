@@ -95,9 +95,14 @@ def sync_child_issues(execution, event_id: str = "") -> None:
     links = {link.node_key: link for link in execution.issue_links.select_related("issue", "execution__issue")}
     for start, step_keys in cards.steps.items():
         node, record = current_step(by_key, records, step_keys)
-        if node is None:
-            continue  # nothing in this card has started yet: no card to create
         link = links.get(start)
+        if node is None:
+            # 名下的步骤还没开始过：没有卡可建。卡已经建过、而步骤被退回重置为待执行时，
+            # 卡跟着回到待处理——不能挂着「完成」等上游重做。
+            from .state_machine import TERMINAL_STATUSES
+            if link is not None and execution.business_status not in TERMINAL_STATUSES:
+                _project(execution, link, by_key, records, step_keys, event_id)
+            continue
         if link is None:
             link = _create_child(execution, by_key[start], step_keys, node, record, by_key, definition)
             if link is None:
@@ -114,7 +119,10 @@ def sync_child_issues(execution, event_id: str = "") -> None:
 
 def _resolve(execution, by_key: dict, step_keys: list[str], records: dict):
     """The State the child card should be in, or None to leave it where it is."""
-    from .issue_state_sync import resolve_child_state
+    from .issue_state_sync import _target_state, resolve_child_state
+    if not any(records[key].status != "pending" for key in step_keys if key in records):
+        # 范围内的步骤都还没开始（或刚被退回重置）：这张卡在排队等上游。
+        return _target_state(str(execution.issue.project_id), "queued")
     return resolve_child_state(
         steps=[by_key[key] for key in step_keys],
         statuses={key: records[key].status for key in step_keys if key in records},
@@ -196,7 +204,9 @@ def _project(execution, link, by_key: dict, records: dict, step_keys: list[str],
         issue=child, execution=execution, rule=IssueStatusChange.Rule.MAPPED,
         from_state_id=previous_id, to_state_id=str(state.id),
         workflow_version_id=str((execution.frozen_context or {}).get("workflowVersionId") or ""),
-        node_key=link.node_key, cause=current_step(by_key, records, step_keys)[1].status,
+        node_key=link.node_key,
+        cause=(current_step(by_key, records, step_keys)[1].status
+               if current_step(by_key, records, step_keys)[1] is not None else "pending"),
         event_id=(event_id or "")[:64],
     )
 

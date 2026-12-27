@@ -54,6 +54,8 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
         # 退 None，回放层再回退 finished_at
         "started_at": record.round_started_at.isoformat() if record.round_started_at else None,
         "finished_at": _now.isoformat(),
+        # 负责决定下一步的步骤：这一轮里每次判断选了哪条分支（含被要求重新判断后的），随轮次留档。
+        "dispatchChoices": _dispatch_choices(record.result or {}),
     })
     record.attempts = attempts
     new_attempt = (record.attempt or 1) + 1
@@ -65,6 +67,25 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
     # 保证重跑轮在消息流里排在触发它的答复之后（因果序）
     record.round_started_at = _now
     return new_attempt
+
+
+def _dispatch_choices(result: dict) -> list[list[str]]:
+    """这一轮里分派每次成功判断所选的分支，按先后。没有逐次记录时退回当前选择。"""
+    dispatch = result.get("dispatch") or {}
+    attempts = [a for a in (dispatch.get("attempts") or []) if isinstance(a, dict)]
+    choices = [list(a.get("chosenBranches") or []) for a in attempts
+               if a.get("status") == "success" and a.get("chosenBranches")]
+    if not choices and dispatch.get("status") == "success" and dispatch.get("chosenBranches"):
+        return [list(dispatch["chosenBranches"])]
+    return choices
+
+
+def _snapshot_dispatch_choices(snapshot: dict) -> list[list[str]]:
+    """历史轮里的每次分派判断；没有逐次记录的旧快照只有最后一次选择。"""
+    choices = snapshot.get("dispatchChoices")
+    if choices is None:
+        choices = [snapshot["chosenBranches"]] if snapshot.get("chosenBranches") else []
+    return choices
 
 
 def rounds_json(record, member_name: str | None = None) -> list[dict]:
@@ -95,6 +116,8 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
             "output": (s.get("output") or "")[:4000],
             "artifacts": list(s.get("artifacts") or []),
             "trace": s.get("trace") or [],
+            "chosenBranches": (_snapshot_dispatch_choices(s)[:1] or [None])[0],
+            "redecidedBranches": _snapshot_dispatch_choices(s)[1:],
             "startedAt": s.get("started_at"),
             "finishedAt": s.get("finished_at"),
             "memberName": member_name,
@@ -115,6 +138,9 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
         "artifacts": list(raw_result.get("artifacts") or []),
         "errorCode": error_code,
         "trace": record.trace or [],
+        # 当前轮的分派结果：第一次判断与之后的重新判断都留着。
+        "chosenBranches": (_dispatch_choices(raw_result)[:1] or [None])[0],
+        "redecidedBranches": _dispatch_choices(raw_result)[1:],
         "startedAt": record.round_started_at.isoformat() if record.round_started_at else None,
         "finishedAt": None,
         "memberName": member_name,

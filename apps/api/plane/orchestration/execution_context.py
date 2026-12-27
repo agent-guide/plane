@@ -260,7 +260,7 @@ def comment_failure(*, execution, node_key: str, result: dict | None,
                     outcome: str = "failed", failure_code: str = ""):
     """最终节点结果回写卡片评论；同执行同节点仅一条。
 
-    outcome=dispatch_failed/handoff 时使用分派专用文案。中间重试由调用方
+    outcome=dispatch_failed 时使用分派专用文案。中间重试由调用方
     只写过程记录，不调用本函数，避免首次失败就留下过期的“执行失败”。
     """
     try:
@@ -299,14 +299,7 @@ def comment_failure(*, execution, node_key: str, result: dict | None,
         if not code and error.startswith("condition reply matches no branch"):
             code = "branch_unmatched"
         comment_json = {}
-        if outcome == "handoff":
-            title = "Automatic dispatch did not succeed"
-            body = "Choose the next step manually to continue without rerunning this work item."
-            comment_json = {
-                "type": "dispatch_result",
-                "attrs": {"outcome": "handoff", "failureCode": code or "unknown"},
-            }
-        elif outcome == "dispatch_failed" or code in ("branch_unmatched", "branch_selection_required"):
+        if outcome == "dispatch_failed" or code in ("branch_unmatched", "branch_selection_required"):
             title = "Dispatch failed; the work item has stopped"
             body = "Retry the work item or contact an administrator to inspect the dispatch configuration."
             comment_json = {

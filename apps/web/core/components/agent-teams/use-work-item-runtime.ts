@@ -22,6 +22,7 @@ import {
 } from "@/services/agent-teams/orchestration.service";
 
 import { runtimeRefreshInterval } from "@/components/agent-teams/runtime-polling";
+import { isReturnPanelError } from "@/components/agent-teams/approval-redo-flow";
 
 const TERMINAL = new Set(["completed", "cancelled", "failed"]);
 const STEP_ACTIVE = new Set(["running", "pending", "queued"]);
@@ -44,6 +45,8 @@ export interface StreamStep {
   answer: string | null;
   /** 当前轮序号（多轮节点 >1）。 */
   attempt: number;
+  /** 流程定义里的先后；没有的排最后。 */
+  order: number;
   trace: OrchestrationTimelineEvent["trace"];
 }
 
@@ -126,13 +129,18 @@ export function useWorkItemRuntime(
           errorDetail: event.errorDetail ?? null,
           answer: null,
           attempt: event.attempt ?? 1,
+          order: event.nodeOrder ?? Number.MAX_SAFE_INTEGER,
           trace: event.trace ?? [],
         });
       } else {
         existing.lastAt = event.createdAt;
         // 状态只由节点事件驱动：求助答复后同节点重跑（running）不得被
         // 审批事件（approved）盖掉——曾致当前步识别丢失（无呼吸灯）
-        if (event.kind === "node") existing.status = event.status;
+        if (event.kind === "node") {
+          existing.status = event.status;
+          // 人工步骤可能先由确认单事件建条目（没有顺序值），步骤事件到了再补上流程顺序。
+          if (event.nodeOrder != null) existing.order = event.nodeOrder;
+        }
         if (event.memberName) existing.memberName = event.memberName;
         if (event.kind === "node" && event.errorCode) {
           existing.errorCode = event.errorCode;
@@ -144,7 +152,8 @@ export function useWorkItemRuntime(
         else if (event.output) existing.output = event.output;
       }
     }
-    return Array.from(byNode.values());
+    // 进度按流程定义的先后排：时间线是按最后更新时间排的，重跑过的步骤会跑到最前。
+    return Array.from(byNode.values()).toSorted((a, b) => a.order - b.order);
   }, [timeline]);
 
   const currentStepKeys = useMemo(() => {
@@ -196,7 +205,8 @@ export function useWorkItemRuntime(
         mutate((key) => Array.isArray(key) && key[0] === "agent-teams");
       } catch (error) {
         const code = (error as { code?: string } | null)?.code;
-        if (code !== "redo_target_required") {
+        // 退回面板里的目标类错误已由面板说明，不重复提示。
+        if (!isReturnPanelError(answer, code)) {
           setToast({
             type: TOAST_TYPE.ERROR,
             title: t("error"),

@@ -23,7 +23,7 @@ def rerun_blocks_node(execution, node_key: str) -> bool:
 
 def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback: str,
                  event_id: str, kind: str, requested_by=None, approval_id=None,
-                 preserve_target_content: bool = False) -> tuple:
+                 preserve_target_content: bool = False, answer_reason: str = "") -> tuple:
     from .execution_context import frozen_definition
     from .execution_status import refresh_execution_status
     from .graph_utils import descendants
@@ -43,7 +43,13 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
             approval.result = BusinessApproval.Result.REJECTED
             approval.answered_at = timezone.now()
             approval.answered_by = requested_by
-            approval.save(update_fields=["result", "answered_at", "answered_by", "updated_at"])
+            # 理由与去向随确认单落下：过程流里由本人这一条说全，不再另发系统回执。
+            approval.reason = answer_reason
+            approval.return_target = {
+                "key": target_def["key"], "name": target_def.get("name") or target_def["key"],
+                "action": "redispatch" if kind == "redispatch" else "redo"}
+            approval.save(update_fields=["result", "answered_at", "answered_by", "reason", "return_target",
+                                         "updated_at"])
         target = target_def["key"]
         affected = {target} | descendants(definition, target)
         # source 必须在目标下游；非法显式 target 不得制造无关重置。
@@ -51,6 +57,19 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
             raise TeamDomainError("workflow_node_invalid", "Rerun target is not upstream of the approval")
         order = {n.get("key"): n.get("order", 0) for n in (definition.get("nodes") or [])}
         affected_keys = sorted(affected, key=lambda key: order.get(key, 0))
+        by_key = {n.get("key"): n for n in (definition.get("nodes") or [])}
+        # 退回说明随步骤落库：被退回的那一步看到「谁、在哪儿、要求做什么、为什么」，
+        # 途中的其他人工步骤看到「上游已被退回，完成后请重新确认」。确认单重新打开时读它。
+        from .execution import REDO_FEEDBACK_PREFIX
+        handback = {
+            "by": getattr(requested_by, "display_name", None) or getattr(requested_by, "email", None) or "",
+            "fromName": str((by_key.get(source_node_key) or {}).get("name") or source_node_key),
+            "action": "redispatch" if kind == "redispatch" else "redo",
+            "reason": (feedback[len(REDO_FEEDBACK_PREFIX):] if feedback.startswith(REDO_FEEDBACK_PREFIX)
+                       else feedback).strip(),
+            "at": timezone.now().isoformat(),
+        }
+        target_is_human = (by_key.get(target) or {}).get("type") == "human_approval"
         for record in ex.node_records.filter(node_key__in=affected_keys):
             record.result = dict(record.result or {})
             record.result.pop("dispatchSkipped", None)  # 新一轮重新选择时，旧未选中标记不得残留。
@@ -64,9 +83,18 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
                     snapshot_attempt(record, reason=AttemptReason.REDO_REJECT,
                                      trigger=feedback[:2000])
                 record.failure_retries = 0
+            # 驳回意见交给被退回的那一步，重做和重派都带：数字员工在指令里读到它，
+            # 人工同事在重新打开的确认单上看到它。途中的步骤不带意见，按新产出重跑。
+            record.human_answer = "" if record.node_key != target or target_is_human else feedback
+            if record.node_key == target or (by_key.get(record.node_key) or {}).get("type") == "human_approval":
+                record.result["handback"] = {
+                    **handback,
+                    "kind": "return" if record.node_key == target else "upstream",
+                    **({} if record.node_key == target else {
+                        "targetName": str((by_key.get(target) or {}).get("name") or target)}),
+                }
             record.status = NodeRuntimeRecord.Status.PENDING
             record.round_started_at = None
-            record.human_answer = "" if preserve_content else feedback if record.node_key == target else ""
             record.save(update_fields=[
                 "attempts", "attempt", "status", "trace", "result", "failure_retries",
                 "human_answer", "round_started_at", "updated_at",

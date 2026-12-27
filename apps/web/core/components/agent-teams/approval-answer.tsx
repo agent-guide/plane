@@ -13,7 +13,8 @@
  *
  * 交互对标 HITL 确认区成熟实践（GitHub Actions 审批 / n8n 手动审批）：
  * - 批准=主按钮、驳回/终止=危险描边按钮（权重分层）
- * - 驳回/终止至少提供说明或附件（防误触、可审计）
+ * - 驳回 = 把工作退回给上游某一步：点「驳回」先进退回面板（退给谁 → 要他做什么 →
+ *   理由 → 确认），说明或附件在面板里必填；旧快照的终止选项仍至少提供说明或附件
  * - 作答进行中走按钮 spinner（非「…」占位）
  * - 文本域最小高度 3 行；仅员工求助的自由文本形态 Enter 提交 / Shift+Enter 换行
  */
@@ -28,7 +29,7 @@ import type { ApprovalAnswer, ApprovalDecision, BranchSupplement } from "@/servi
 import { saveApprovalBranchSupplement } from "@/services/agent-teams/orchestration.service";
 import { NextStepPicker } from "@/components/agent-teams/next-step-picker";
 import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel-button";
-import { ApprovalRedoFlow } from "@/components/agent-teams/approval-redo-flow";
+import { ApprovalReturnPanel } from "@/components/agent-teams/approval-redo-flow";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 
 export type ApprovalAnswerOption = { label: string; value: string; terminal?: boolean };
@@ -36,7 +37,7 @@ export type ApprovalAnswerOption = { label: string; value: string; terminal?: bo
 export interface ApprovalAnswerPayload {
   freeText: boolean;
   options: ApprovalAnswerOption[];
-  /** 人工确认节点（批准/驳回）：默认形态驳回=退回重做，可附备注/附件。 */
+  /** 人工确认节点（批准/驳回）：默认形态驳回=把工作退回上游某一步，可附理由/附件。 */
   humanNode?: boolean;
   /** 旧发布快照的自定义表态选项；新版本不再产生。 */
   customOptions?: boolean;
@@ -80,16 +81,31 @@ export function ApprovalAnswerArea(props: ApprovalAnswerAreaProps) {
 }
 
 function ApprovalAnswerAreaContent(props: ApprovalAnswerAreaProps) {
+  // 驳回 = 把工作退回给上游某一步：点「驳回」先进退回面板。
+  // 旧快照的自定义选项驳回即终止，没有可退回的对象，不进面板。
+  const [returning, setReturning] = useState(false);
+  const returnsUpstream = props.approval.humanNode === true && props.approval.customOptions !== true;
   return (
-    <ApprovalRedoFlow
-      workspaceSlug={props.workspaceSlug}
-      approvalId={props.approvalId}
-      enabled={props.approval.humanNode === true}
-      answering={props.answering}
-      onAnswer={async (answer) => await props.onAnswer(answer)}
-    >
-      {(submit) => <ApprovalAnswerForm {...props} onAnswer={submit} />}
-    </ApprovalRedoFlow>
+    <>
+      {/* 表单保持挂载：返回时已选的下一步与方向草稿不丢。 */}
+      <div hidden={returning}>
+        <ApprovalAnswerForm {...props} onReject={returnsUpstream ? () => setReturning(true) : undefined} />
+      </div>
+      {returning && returnsUpstream ? (
+        <ApprovalReturnPanel
+          key="return-panel"
+          workspaceSlug={props.workspaceSlug}
+          approvalId={props.approvalId}
+          answering={props.answering}
+          textAnswer={props.textAnswer}
+          onTextChange={props.onTextChange}
+          attachmentSlot={props.attachmentSlot}
+          attachmentIds={props.attachmentIds}
+          onAnswer={props.onAnswer}
+          onBack={() => setReturning(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -105,7 +121,8 @@ function ApprovalAnswerForm({
   onAnswer,
   onCancelExecution,
   actionSlot,
-}: ApprovalAnswerAreaProps) {
+  onReject,
+}: ApprovalAnswerAreaProps & { onReject?: () => void }) {
   const { t } = useTranslation();
   const [selectedSteps, setSelectedSteps] = useState<string[]>([]);
   const [stepMissing, setStepMissing] = useState(false);
@@ -197,6 +214,7 @@ function ApprovalAnswerForm({
   );
   const freeTextAsk = approval.freeText && options.length === 0 && !approval.humanNode;
 
+  const returnsUpstream = approval.humanNode === true && approval.customOptions !== true && !!onReject;
   const actionButtons = approval.nextStepOnly ? (
     <div className="flex flex-wrap gap-2">
       <Button
@@ -239,16 +257,15 @@ function ApprovalAnswerForm({
             loading={answering === option.value}
             disabled={
               busy ||
-              (terminal && !(approval.humanNode ? contentReady : hasReason)) ||
+              // 退回上游的驳回不在这里卡说明：理由在退回面板里必填。
+              (terminal && !(returnsUpstream ? true : approval.humanNode ? contentReady : hasReason)) ||
               (needsContent && !terminal && !contentReady) ||
               (!terminal && supplementUploadPending)
             }
-            title={
-              approval.humanNode && terminal && !approval.customOptions
-                ? t("agent_teams_error_approval_content_required")
-                : undefined
-            }
-            onClick={() => submit(terminal ? "rejected" : "approved", option)}
+            onClick={() => {
+              if (terminal && isDefaultHumanAction(option) && onReject) onReject();
+              else submit(terminal ? "rejected" : "approved", option);
+            }}
             label={actionLabel(option)}
           />
         );
@@ -337,7 +354,7 @@ function ApprovalAnswerForm({
       <div className="flex flex-col gap-2">
         {nextSteps ? (
           <div className="grid gap-1.5">
-            <span className="text-12 font-medium text-secondary">{t("agent_teams_next_step_label")}</span>
+            <span className="text-body-xs-medium text-secondary">{t("agent_teams_next_step_label")}</span>
             <NextStepPicker
               options={nextSteps.options}
               value={selectedSteps}
@@ -352,7 +369,7 @@ function ApprovalAnswerForm({
                 return (
                   <button
                     type="button"
-                    className="flex shrink-0 items-center px-3 text-12 leading-5 text-secondary underline-offset-2 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex shrink-0 items-center px-3 text-body-xs-regular leading-5 text-secondary underline-offset-2 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => {
                       setSupplementSaveFailed(false);
                       setSupplementBranch(option.value);
@@ -371,14 +388,16 @@ function ApprovalAnswerForm({
                 return (
                   <div className="grid gap-1.5 px-3 pb-2.5">
                     {draft?.reason.trim() ? (
-                      <p className="line-clamp-2 text-12 whitespace-pre-wrap text-secondary">{draft.reason.trim()}</p>
+                      <p className="line-clamp-2 text-body-xs-regular whitespace-pre-wrap text-secondary">
+                        {draft.reason.trim()}
+                      </p>
                     ) : null}
                     {draft?.attachments.length ? (
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {draft.attachments.map((attachment) => (
                           <span
                             key={attachment.id}
-                            className="inline-flex min-w-0 items-center gap-1 text-12 text-secondary"
+                            className="inline-flex min-w-0 items-center gap-1 text-body-xs-regular text-secondary"
                           >
                             <Paperclip className="size-3.5 shrink-0" aria-hidden />
                             <span className="max-w-48 truncate">{attachment.name}</span>
@@ -391,7 +410,7 @@ function ApprovalAnswerForm({
               }}
             />
             {supplementUploadPending ? (
-              <p className="text-12 text-danger-primary" role="alert">
+              <p className="text-body-xs-regular text-danger-primary" role="alert">
                 {t("agent_teams_branch_supplement_upload_pending")}
               </p>
             ) : null}
@@ -408,7 +427,7 @@ function ApprovalAnswerForm({
             />
             {attachmentSlot}
             {needsContent && !contentReady ? (
-              <p className="text-12 text-tertiary">{t("agent_teams_error_approval_content_required")}</p>
+              <p className="text-body-xs-regular text-tertiary">{t("agent_teams_error_approval_content_required")}</p>
             ) : approval.freeText ? (
               <p className="text-[13px] text-tertiary">{t("agent_teams_inbox_answer_attach_hint")}</p>
             ) : null}
@@ -446,7 +465,7 @@ function ApprovalAnswerForm({
                 disabled={busy || supplementSaving}
               />
               {supplementSaveFailed ? (
-                <p className="text-12 text-danger-primary" role="alert">
+                <p className="text-body-xs-regular text-danger-primary" role="alert">
                   {t("agent_teams_branch_supplement_save_failed")}
                 </p>
               ) : null}

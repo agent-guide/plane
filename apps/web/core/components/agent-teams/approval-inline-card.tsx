@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 // components
 import { ApprovalAnswerArea } from "@/components/agent-teams/approval-answer";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
+import { ApprovalReturnNote } from "@/components/agent-teams/approval-redo-flow";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 // services
 import type { ApprovalAnswer, OrchestrationApproval } from "@/services/agent-teams/orchestration.service";
@@ -49,6 +50,7 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
   // 员工求助（自由文本）= 琥珀「需要你补充」；人工确认 = 「等你确认」——
   // 两类审批视觉区分（设计稿 §内联卡，方案 §4.3 两类不混同）
   const isAsk = !!approval.freeText && !approval.humanNode;
+  const basis = Array.from(new Set((approval.contextArtifacts ?? []).map((artifact) => artifact.name)));
   return (
     <div
       data-approval-id={approval.id}
@@ -64,25 +66,43 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
               ? "agent_teams_ask_label"
               : "agent_teams_status_waiting_human"
         )}
+        {/* 这是哪一步在等人处理：确认卡必须说清步骤名。 */}
+        {approval.nodeName && !isAsk ? ` · ${approval.nodeName}` : ""}
       </p>
-      <MarkdownPreview content={approval.question || approval.taskTitle || ""} />
+      {/* 这段待确认内容的依据来自哪些步骤。 */}
+      {!isNextStepOnly && !isAsk && basis.length > 0 ? (
+        <p className="text-caption-sm-regular text-placeholder">
+          {t("agent_teams_approval_based_on", { steps: basis.join("、") })}
+        </p>
+      ) : null}
+      <MarkdownPreview
+        content={approval.question || approval.taskTitle || ""}
+        className="prose-p:my-1 prose-p:leading-5 text-body-xs-regular leading-5"
+      />
+      {/* 确认单为什么重新出现：工作被退回到这一步，或上游被退回。 */}
+      {approval.returnNote ? <ApprovalReturnNote note={approval.returnNote} /> : null}
       {isNextStepOnly && !approval.humanDecided && (approval.contextArtifacts?.length ?? 0) > 0 ? (
         <details className="rounded-md border border-subtle bg-layer-1 p-2.5">
-          <summary className="cursor-pointer text-12 text-secondary">
+          <summary className="cursor-pointer text-body-xs-regular text-secondary">
             {t("agent_teams_branch_selection_evidence")}
           </summary>
           <div className="mt-2 grid gap-2">
             {(approval.contextArtifacts ?? []).map((artifact) => (
               <div key={artifact.id}>
-                <p className="text-12 font-medium text-primary">{artifact.name}</p>
-                {artifact.content ? <MarkdownPreview content={artifact.content.slice(0, 4000)} /> : null}
+                <p className="text-body-xs-medium text-primary">{artifact.name}</p>
+                {artifact.content ? (
+                  <MarkdownPreview
+                    content={artifact.content.slice(0, 4000)}
+                    className="prose-p:my-1 prose-p:leading-5 text-body-xs-regular leading-5"
+                  />
+                ) : null}
               </div>
             ))}
           </div>
         </details>
       ) : null}
       {approval.canAnswer === false ? (
-        <p className="text-12 text-tertiary">
+        <p className="text-body-xs-regular text-tertiary">
           {t("agent_teams_waiting_candidates", {
             names: (approval.candidates ?? []).map((c) => c.name).join("、"),
           })}

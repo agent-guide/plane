@@ -235,7 +235,7 @@ class AgentInvokeFailureCallbackTests(OutboxConsumerTests):
 
 
 class AgentInvokeSuccessAckTests(OutboxConsumerTests):
-    """G1 消费回执集成：agent.invoke 成功收口后，有人的补充才以 bot 身份回评。"""
+    """人的补充由员工的产出自己交代：成功收口后不再以 bot 身份另发「已采纳」回评。"""
 
     def _run_success(self, ex, node_key):
         from unittest.mock import patch
@@ -252,16 +252,15 @@ class AgentInvokeSuccessAckTests(OutboxConsumerTests):
         NodeRuntimeRecord.objects.create(execution=ex, node_key=node_key, attempt=1)
         return ex
 
-    def test_ack_posted_when_human_supplement_exists(self):
+    def test_supplement_is_not_echoed_by_a_bot_comment(self):
+        """有人的补充时，采纳说明在员工自己的产出里；不再以机器人身份另发「已采纳」回执。"""
         from plane.db.models.issue import IssueComment
         ex = self._seed_running_execution("analyze_0")
         IssueComment.objects.create(
             project=self.project, workspace=self.ws, issue=self.issue, actor=self.owner,
             comment_html="<p>毛重 480</p>", created_by=self.owner)
         self._run_success(ex, "analyze_0")
-        ack = IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).first()
-        self.assertIsNotNone(ack)
-        self.assertIn("已用于本次执行", ack.comment_stripped)
+        self.assertFalse(IssueComment.objects.filter(issue=self.issue, actor__is_bot=True).exists())
 
     def test_no_ack_without_supplement(self):
         from plane.db.models.issue import IssueComment

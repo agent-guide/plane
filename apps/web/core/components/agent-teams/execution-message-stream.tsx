@@ -160,6 +160,7 @@ function HumanBubble({
   at,
   tone,
   member,
+  step,
   attachments,
   supplements = [],
   workspaceSlug,
@@ -171,6 +172,8 @@ function HumanBubble({
   at: string;
   tone?: "danger";
   member?: string | null;
+  /** 这个人处理的是哪一步：与数字员工气泡同一位置（成员 · 步骤）。 */
+  step?: string;
   attachments?: Array<{ id: string; name: string }>;
   supplements?: BranchSupplement[];
   workspaceSlug: string;
@@ -191,8 +194,10 @@ function HumanBubble({
           className={`mb-0.5 flex items-baseline gap-2 text-caption-sm-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}
         >
           {member && <span className="font-semibold text-secondary">{member}</span>}
+          {step && <span className="min-w-0 truncate">· {step}</span>}
           {timeText && <span className="ml-auto flex-shrink-0 tabular-nums">{timeText}</span>}
         </div>
+        {/* 第一行是谁、哪一步（与数字员工气泡同构）；第二行是这个人在这一步做了什么。 */}
         <div className={danger ? "text-danger-primary" : "text-tertiary"}>{label}</div>
         {body && (
           <div className={`mt-0.5 break-words whitespace-pre-wrap ${danger ? "text-danger-primary" : "text-primary"}`}>
@@ -203,9 +208,11 @@ function HumanBubble({
           <div className="mt-2 grid gap-2">
             {supplements.map((supplement) => (
               <section key={supplement.branch} className="rounded-md border border-subtle bg-layer-1/60 p-2.5">
-                <p className="text-12 font-medium text-primary">{supplement.branch}</p>
+                <p className="text-body-xs-medium text-primary">{supplement.branch}</p>
                 {supplement.reason ? (
-                  <p className="mt-1 text-12 break-words whitespace-pre-wrap text-secondary">{supplement.reason}</p>
+                  <p className="mt-1 text-body-xs-regular break-words whitespace-pre-wrap text-secondary">
+                    {supplement.reason}
+                  </p>
                 ) : null}
                 {supplement.attachmentIds.length ? (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -470,9 +477,19 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             });
           } else {
             const rejected = event.status === "rejected";
-            // 这个人在确认单上选了什么（下一步 / 表态）：写在决定气泡正文第一行，
-            // 备注跟在后面。
+            const stepName = event.nodeName || "";
+            // 这个人在这一步做了什么：第二行是决定，正文是去向 / 选的下一步 / 表态，
+            // 备注跟在后面。同一次驳回只由本人这条说，不再另发系统回执。
+            const returned = event.returnTarget
+              ? t("agent_teams_stream_returned_to", {
+                  target: event.returnTarget.name,
+                  action: t(
+                    event.returnTarget.action === "redispatch" ? "agent_teams_redispatch" : "agent_teams_redo_content"
+                  ),
+                })
+              : "";
             const chosen = [
+              returned,
               event.chosenBranches?.length
                 ? t("agent_teams_stream_chosen_steps", { names: event.chosenBranches.join("、") })
                 : "",
@@ -488,6 +505,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   mine={mine}
                   member={event.answeredByName}
                   tone={rejected ? "danger" : undefined}
+                  step={stepName || undefined}
                   label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
                   body={[chosen.join("\n"), event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
@@ -506,7 +524,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
 
         // node 事件 → 逐轮气泡。节点上下文由气泡头部统一承载（成员名·节点名），
         // 不再另插「节点开始」分隔线（同信息两遍、且细线印记不可见——12-08 定案去掉）
-        const rounds = roundsOf(event);
+        // 分支没走到的轮次没有成员说话：不铺空气泡，只在流程进度里显示「已跳过」。
+        const rounds = roundsOf(event).filter((round) => round.status !== "skipped");
         const isCurrentNode = isCurrentExec && currentStepKeySet.has(event.nodeKey ?? "");
         const folded = foldRounds(rounds);
         folded.forEach(({ round, autoRetries, humanIndex }, index) => {
@@ -544,6 +563,9 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 autoRetries={autoRetries}
                 totalRounds={folded.length}
                 displayAttempt={humanIndex}
+                // 负责决定下一步的步骤：每一轮把它的判断结果写在本人这条话里。
+                nextSteps={round.status === "success" ? (round.chosenBranches ?? null) : null}
+                redecided={round.redecidedBranches ?? []}
               />
             ),
           });
@@ -600,6 +622,13 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
           continue;
         // 作答投影评论（正文 == 审批 reason）与「答复了/已确认」决策气泡重复——跳过
         if (answerOutputs.has((comment.comment_stripped || "").trim())) continue;
+        // 系统判断不了、转人工选下一步：这件事由选下一步的确认单自己说（旧数据里的转人工评论不再显示）。
+        if (
+          (comment.comment_json as { type?: string; attrs?: { outcome?: string } } | undefined)?.type ===
+            "dispatch_result" &&
+          (comment.comment_json as { attrs?: { outcome?: string } } | undefined)?.attrs?.outcome === "handoff"
+        )
+          continue;
         items.push({
           key: `comment:${item.id}`,
           ts,

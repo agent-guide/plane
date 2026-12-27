@@ -42,11 +42,25 @@ class BranchSelectionFallbackTests(ExecutionTestBase):
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0").status, "success")
         self.assertEqual(NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1").status, "waiting_human")
 
-    def test_failure_handoff_reports_once_with_friendly_reason(self):
+    def test_handoff_to_a_person_is_said_by_the_selection_card_only(self):
+        """系统判断不了、转人工选下一步：这件事由选下一步的确认单自己说，不再另发机器人评论。"""
+        from plane.db.models import IssueComment
+        from plane.orchestration.models import BusinessApproval
+        execution, node = self._routing_execution()
+        for _ in range(2):
+            open_branch_selection(execution=execution, node=node)
+        self.assertEqual(BusinessApproval.objects.filter(
+            execution=execution, node_ref=node["key"], kind=BusinessApproval.Kind.BRANCH_SELECTION,
+            result=BusinessApproval.Result.PENDING).count(), 1, "重复触发只有一张单")
+        self.assertFalse(IssueComment.objects.filter(issue=execution.issue, actor__is_bot=True).exists())
+
+    def test_terminal_dispatch_failure_still_leaves_a_receipt(self):
+        """分派重试耗尽、执行停下：保留机器回执，便于查看错误信息。"""
         from unittest.mock import patch
         from plane.db.models import IssueComment
         from plane.orchestration import services
-        execution, node = self._routing_execution()
+        from plane.orchestration.node_lifecycle import fail_node
+        execution, _node = self._routing_execution()
         execution.frozen_context = {"teamId": self.team.id}
         execution.save(update_fields=["frozen_context"])
         services.add_member(
@@ -54,27 +68,13 @@ class BranchSelectionFallbackTests(ExecutionTestBase):
             role="分派员工", agent_definition_id="agent:t1:analyst")
         bot = type(self.owner).objects.create_user(
             email="dispatch-bot@test.io", username="dispatch-bot", is_bot=True)
-        route = NodeRuntimeRecord.objects.get(execution=execution, node_key="route_1")
-        route.result = {
-            "error": "condition reply matches no branch: 处理完成。",
-            "error_normalized": {"code": "branch_unmatched"},
-        }
-        route.save(update_fields=["result"])
-
         with patch("plane.orchestration.bot_provisioning.ensure_bot_for_agent", return_value=bot):
-            for _ in range(2):
-                open_branch_selection(
-                    execution=execution, node=node,
-                    notify_failure=True, failure_code="branch_unmatched")
-        notices = IssueComment.objects.filter(issue=execution.issue, comment_html__contains="failure-notice:")
-        self.assertEqual(notices.count(), 1)
-        content = notices.first().comment_stripped
-        payload = notices.first().comment_json
-        self.assertEqual(payload["type"], "dispatch_result")
-        self.assertEqual(payload["attrs"], {"outcome": "handoff", "failureCode": "branch_unmatched"})
-        self.assertIn("Choose the next step manually", content)
-        self.assertNotIn("condition reply", content)
-        self.assertNotIn("数字员工", content)
+            fail_node(execution=execution, node_key="route_1", attempt=1, event_id="fail:route",
+                      result={"error": "retries exhausted", "error_normalized": {"code": "branch_unmatched"}})
+        notice = IssueComment.objects.filter(issue=execution.issue, actor__is_bot=True).first()
+        self.assertIsNotNone(notice, "最终失败仍有回执")
+        self.assertEqual(notice.comment_json["type"], "dispatch_result")
+        self.assertEqual(notice.comment_json["attrs"]["outcome"], "terminal")
 
     def test_single_choice_finishes_route_and_prunes_other_branch(self):
         execution, node = self._routing_execution()
@@ -232,6 +232,45 @@ class SourceDispatchFallbackTests(ExecutionTestBase):
         self.assertEqual(source.result["dispatch"]["failureRetries"], 1)
         self.assertEqual(source.result["output"], "已完成业务正文")
         self.assertTrue(DEFERRED[f"dispatch_call:{execution.id}:work_0:1:2"][1]["dispatchOnly"])
+
+    def test_start_hands_the_rejection_reason_to_the_dispatch_retry(self):
+        import os
+        from django.test import Client
+        from plane.orchestration.tests.conftest import DEFERRED
+        execution, _node = self._source_execution()
+        execution.engine_run_ref = str(execution.id)
+        execution.save(update_fields=["engine_run_ref"])
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.human_answer = "should take the urgent route"
+        source.save(update_fields=["human_answer"])
+        os.environ["ORCHESTRATION_INTERNAL_TOKEN"] = "source-dispatch-token"
+        response = Client().post(
+            f"/api/internal/workflow-runs/{execution.id}/nodes/work_0/start/",
+            {"eventId": "resume-dispatch", "payload": {"nodeKey": "work_0"}},
+            content_type="application/json", HTTP_X_ORCHESTRATION_TOKEN="source-dispatch-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(DEFERRED[f"dispatch_call:{execution.id}:work_0:1:2"][1]["humanAnswer"],
+                         "should take the urgent route")
+
+    def test_redispatched_turn_is_told_why_and_the_reason_does_not_linger(self):
+        from unittest.mock import patch
+        from plane.orchestration.worker import handle_agent_invoke
+        execution, _node = self._source_execution()
+        source = NodeRuntimeRecord.objects.get(execution=execution, node_key="work_0")
+        source.status = "running"
+        source.result["dispatch"].update({"status": "running", "attempt": 2, "failureRetries": 0})
+        source.result["handback"] = {"kind": "return", "reason": "should be urgent"}
+        source.save(update_fields=["status", "result"])
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="加急") as invoke:
+            handle_agent_invoke(execution_id=execution.id, node_key="work_0", attempt=2, dispatch_only=True,
+                                human_answer="should be urgent")
+        source.refresh_from_db()
+        prompt = invoke.call_args.kwargs["prompt"]
+        self.assertIn("should be urgent", prompt)
+        self.assertIn("已完成业务正文", prompt)
+        self.assertEqual(source.result["dispatch"]["chosenBranches"], ["加急"])
+        self.assertEqual(source.human_answer, "")
+        self.assertNotIn("handback", source.result)
 
     def test_start_opens_fallback_when_dispatch_retries_are_exhausted(self):
         import os

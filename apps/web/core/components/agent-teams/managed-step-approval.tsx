@@ -11,6 +11,7 @@ import useSWR from "swr";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@/plane-compat/toast";
 import { ApprovalInlineCard } from "@/components/agent-teams/approval-inline-card";
+import { isReturnPanelError } from "@/components/agent-teams/approval-redo-flow";
 import type { AnswerAttachment } from "@/components/agent-teams/approval-attachments";
 import { orchestrationService } from "@/services/agent-teams/orchestration.service";
 
@@ -47,13 +48,16 @@ export const ManagedStepApproval = observer(function ManagedStepApproval({ works
             await orchestrationService.answerApproval(workspaceSlug, approval.id, answer);
             await mutate();
           } catch (error) {
-            // 有注册码就按码出产品文案，没有才退到通用失败提示。
+            // 有注册码就按码出产品文案，没有才退到通用失败提示；
+            // 退回面板里的目标类错误已由面板说明，不重复提示。
             const code = (error as { code?: string } | null)?.code;
-            setToast({
-              type: TOAST_TYPE.ERROR,
-              title: t("common.error.label"),
-              message: code ? t(`agent_teams_error_${code}`) : t("agent_teams_inbox_answer_failed"),
-            });
+            if (!isReturnPanelError(answer, code)) {
+              setToast({
+                type: TOAST_TYPE.ERROR,
+                title: t("common.error.label"),
+                message: code ? t(`agent_teams_error_${code}`) : t("agent_teams_inbox_answer_failed"),
+              });
+            }
           } finally {
             setAnswering("");
           }

@@ -60,7 +60,13 @@ export interface AgentRoundBubbleProps {
   totalRounds?: number;
   /** 人可见轮序号（1 起，机器重试不占号）——徽标数字用它，不用原始 attempt。 */
   displayAttempt?: number;
+  /** 负责决定下一步的步骤：本轮第一次判断选中的分支。 */
+  nextSteps?: string[] | null;
+  /** 同一轮里每次被要求重新判断后选中的分支。 */
+  redecided?: string[][];
 }
+
+const ACK_MARKER = "【采纳说明】";
 
 /** 重跑原因 → 展示文案（方案 §10.1：有人的轮次说人话；机器重试由 autoRetries
     单独折叠计数，不进徽标文案）。 */
@@ -119,6 +125,8 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
     autoRetries = 0,
     totalRounds = 1,
     displayAttempt,
+    nextSteps = null,
+    redecided = [],
   } = props;
   // §11.2 I 名字冻结：历史轮用快照内的当时名（round.memberName），当前轮回退事件名。
   // 成员名与节点名统一两段式展示（成员解析不到时节点名顶位、不重复显示同名）
@@ -143,7 +151,18 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
           t(AGENT_ERROR_MESSAGE_KEYS[errorCode as AgentErrorCode]))) ||
       t("agent_teams_round_no_output")
     : null;
-  const body = failed ? null : roundConclusionBody(round.trace, round.output, isCurrentRound).trim() || null;
+  // 对人补充的采纳说明就在这一轮的结论里；标记本身是给指令用的，不进界面。
+  // 同一轮里每次重新判断一行；键取到该行为止的全部选择，重复选择同一分支也不会撞键。
+  let decidedSoFar: string[] = [];
+  const redecisionLines = redecided
+    .filter((names) => names.length)
+    .map((names) => {
+      decidedSoFar = [...decidedSoFar, ...names];
+      return { key: decidedSoFar.join("|"), names };
+    });
+  const body = failed
+    ? null
+    : roundConclusionBody(round.trace, round.output, isCurrentRound).replaceAll(ACK_MARKER, "").trim() || null;
 
   return (
     <div
@@ -205,6 +224,17 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
         ) : (
           body && <InlineClampText content={body} className="mt-1 min-w-0" />
         )}
+        {/* 判断过几次就说几次：第一次判断，之后每次被要求重新判断的选择。 */}
+        {nextSteps?.length ? (
+          <p className="mt-1 text-body-xs-medium text-secondary">
+            {t("agent_teams_stream_chosen_steps", { names: nextSteps.join("、") })}
+          </p>
+        ) : null}
+        {redecisionLines.map((line) => (
+          <p key={line.key} className="mt-0.5 text-body-xs-regular text-tertiary">
+            {t("agent_teams_redispatch")}：{line.names.join("、")}
+          </p>
+        ))}
         <ContextFileList
           title={(round.artifacts?.length ?? 0) > 0 ? t("agent_teams_complete_output") : undefined}
           files={(round.artifacts ?? []).map((artifact) => ({

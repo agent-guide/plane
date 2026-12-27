@@ -34,6 +34,7 @@ from .models import (
 )
 from plane.errors import error_payload
 from .services import TeamDomainError
+from .redo_targets import REDO_ACTIONS
 
 import logging
 
@@ -212,6 +213,81 @@ def _pending_approval_json(a: BusinessApproval, user) -> dict:
     }
 
 
+def _resolve_redo_target(approval, *, definition: dict, action: str, requested=None):
+    """驳回退给谁：显式目标必须是上游可退回的业务步骤，未指定时退给最近的一步。"""
+    from .redo_targets import resolve_redo_target, started_step_keys
+    return resolve_redo_target(
+        definition=definition, node_key=approval.node_ref, action=action, requested=requested,
+        started=started_step_keys(approval.execution))
+
+
+def _redo_targets_json(execution, definition: dict, options: list[dict]) -> list[dict]:
+    """可退回的上游步骤，由近到远：这一步是谁做的、是否负责决定下一步、选它之后要重做几步。"""
+    from django.contrib.auth import get_user_model
+    from .agent_directory import resolve_agent_names
+    from .issue_state_sync import approver_user_ids_of
+    agent_ids = [str(node.get("expertId")) for node in options if node.get("type") == "ai" and node.get("expertId")]
+    agent_names = resolve_agent_names(agent_ids, str(execution.issue.workspace_id)) if agent_ids else {}
+    # 人工步骤的负责人：节点上指定的审批人；未指定时取实际处理过这一步的同事。
+    human_names: dict[str, str] = {}
+    owner_ids: dict[str, list[str]] = {}
+    for node in options:
+        if node.get("type") != "human_approval":
+            continue
+        ids = [str(uid) for uid in approver_user_ids_of(node)]
+        owner_ids[node["key"]] = ids
+    unassigned = [key for key, ids in owner_ids.items() if not ids]
+    if unassigned:
+        latest_by_node = {}
+        for approval in execution.approvals.filter(node_ref__in=unassigned).select_related(
+                "answered_by").prefetch_related("candidates__user").order_by("created_at"):
+            latest_by_node[approval.node_ref] = approval
+        for key, approval in latest_by_node.items():
+            people = [approval.answered_by] if approval.answered_by_id else list(approval.candidates.all())
+            owner_ids[key] = [str(person.id) for person in people]
+            human_names.update({str(person.id): person.display_name or person.email for person in people})
+    missing = {uid for ids in owner_ids.values() for uid in ids if uid not in human_names}
+    if missing:
+        human_names.update({str(user.id): user.display_name or user.email
+                            for user in get_user_model().objects.filter(id__in=missing)})
+    return [{
+        "key": node["key"], "name": node.get("name") or node["key"], "nodeType": node.get("type"),
+        "distance": node["distance"], "canRedispatch": node["canRedispatch"],
+        "rerunCount": node["rerunCount"],
+        "ownerName": ((agent_names.get(str(node.get("expertId"))) or str(node.get("expertId")).rsplit(":", 1)[-1])
+                      if node.get("type") == "ai"
+                      else "、".join(filter(None, (human_names.get(uid) for uid in owner_ids.get(node["key"], []))))
+                      or None),
+    } for node in options]
+
+
+def _redo_choice_error(approval, definition: dict, action: str, options: list[dict], reason: str) -> dict:
+    """驳回目标定不下来时的回应：最近的候选（必要时由人选择）和全部可退回的步骤。"""
+    from .redo_targets import nearest_for_action
+    targets = _redo_targets_json(approval.execution, definition, options)
+    if reason == "not_dispatchable":
+        return {**error_payload("workflow_node_invalid", "This step cannot decide the next step again"),
+                "targets": targets}
+    from .redo_targets import started_step_keys
+    nearest = nearest_for_action(definition, approval.node_ref, action, started=started_step_keys(approval.execution))
+    return {**error_payload("redo_target_required", "Choose which upstream step to redo"),
+            "candidates": [{"key": n.get("key"), "name": n.get("name") or n.get("key")} for n in nearest],
+            "targets": targets}
+
+
+def _return_note(a: BusinessApproval, node: dict) -> dict | None:
+    """这张确认单为什么重新出现：工作被退回到这一步（return），或上游被退回、
+    这一步要在上游完成后重新确认（upstream）。只随待确认的人工确认单出。"""
+    from .node_runtime import NodeRuntimeRecord
+    if a.result != BusinessApproval.Result.PENDING or node.get("type") != "human_approval":
+        return None
+    record = NodeRuntimeRecord.objects.filter(execution=a.execution, node_key=a.node_ref).first()
+    note = (record.result or {}).get("handback") if record else None
+    if not note:
+        return None
+    return {key: note.get(key) for key in ("kind", "action", "by", "fromName", "targetName", "reason", "at")}
+
+
 def _approval_json(a: BusinessApproval):
     """审批列表/详情一体（旧收件箱列表+详情两次取数，新域一次给全）。"""
     e = a.execution
@@ -253,12 +329,15 @@ def _approval_json(a: BusinessApproval):
         })
     return {
         "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref, "kind": a.kind,
+        # 这张确认单属于哪一步：确认卡标题写明「等待确认 · 步骤名」。
+        "nodeName": node.get("name") or a.node_ref,
         "selectionMode": node.get("selectionMode", "single") if is_branch_selection else "single",
         # 人工决定的分派节点从不调模型，确认单上没有「让系统重新判断」可点。
         "humanDecided": is_branch_selection and bool(node.get("byHuman")),
         "nextSteps": next_steps,
         "question": a.question, "options": a.options, "freeText": a.free_text,
         "branchSupplements": branch_supplements,
+        "returnNote": _return_note(a, node),
         "result": a.result, "reason": a.reason,
         "answeredAt": a.answered_at.isoformat() if a.answered_at else None,
         "answeredBy": ({"id": str(a.answered_by_id),
@@ -484,6 +563,8 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "attempt": n.attempt,
             "rounds": rounds,
             "nodeType": (definition_nodes.get(n.node_key) or {}).get("type"),
+            # 流程定义里的先后：进度导航按它排，不按最后更新时间（重跑过的步骤不该跳到最前）。
+            "nodeOrder": (definition_nodes.get(n.node_key) or {}).get("order"),
         })
     results_by_key = {n.node_key: (n.result or {}) for n in records}
     for a in execution.approvals.order_by("created_at"):
@@ -525,6 +606,8 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             or ((results_by_key.get(a.node_ref) or {}).get("dispatch") or {}).get("chosenBranches")
             or (a.selected_branches or None),
             "chosenOption": (results_by_key.get(a.node_ref) or {}).get("chosenOption"),
+            # 驳回退回：工作退给了哪一步、要它做什么（过程流里本人的这条话据此说全）
+            "returnTarget": a.return_target,
             "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
             "answeredByName": (
                 getattr(a.answered_by, "display_name", None)
@@ -1517,49 +1600,44 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             })
         if decision not in ("approved", "rejected"):
             return Response({"error": "decision must be approved/rejected"}, status=400)
-        # 人工确认节点通过前的校验先于一切状态变更。
-        _answer_error = _human_step_answer_error(
-            request, approval, definition=_definition, node=_node_def, decision=decision)
-        if _answer_error is not None:
-            return _answer_error
         if decision == "rejected" and request.data.get("previewRedo"):
             definition = _frozen_definition(approval.execution)
-            action = str(request.data.get("redoAction") or "redispatch")
-            if action not in ("redo_content", "redispatch"):
+            action = str(request.data.get("redoAction") or "redo_content")
+            if action not in REDO_ACTIONS:
                 return Response(error_payload("workflow_node_invalid", "Unknown redo action"), status=400)
-            from .graph_utils import descendants, nearest_redo_targets
-            candidates = nearest_redo_targets(
-                definition, approval.node_ref,
-                {"human_approval", "ai", "tool"} if action == "redo_content"
-                else {"human_approval", "ai", "tool", "condition"},
-                dispatch_only=action != "redo_content")
-            requested = str(request.data.get("targetNodeRef") or "")
-            target = next((n for n in candidates if n.get("key") == requested), None)
-            if target is None and not requested and len(candidates) == 1:
-                target = candidates[0]
-            payload = {"candidates": [{"key": n.get("key"), "name": n.get("name") or n.get("key")}
-                                      for n in candidates]}
-            if target is None and (requested or len(candidates) > 1):
-                from .redo_action import suggest_redo_action
-                return Response({**error_payload("redo_target_required", "Choose which upstream step to redo"),
-                                 **payload, "suggestedAction": suggest_redo_action(request.data.get("reason") or "")}, status=409)
-            if target is None:
-                code = "redo_no_upstream" if action == "redo_content" else "workflow_node_invalid"
-                return Response(error_payload(code, "No upstream step to redo"), status=409)
+            target, options, reason = _resolve_redo_target(
+                approval, definition=definition, action=action, requested=request.data.get("targetNodeRef"))
+            if reason == "no_upstream" and action == "redispatch":
+                # 上游没有负责决定下一步的步骤：这是定不下目标，不是没有可退回的上游，绝不能终止执行。
+                return Response(_redo_choice_error(approval, definition, action, options, "not_dispatchable"), status=409)
+            if reason == "no_upstream":
+                return Response({"noTarget": True, "terminal": "cancelled"})
+            if reason is not None:
+                return Response(_redo_choice_error(approval, definition, action, options, reason), status=409)
+            from .graph_utils import descendants
+            from .redo_targets import started_step_keys
             affected = {target["key"]} | descendants(definition, target["key"])
+            # 只列已经开始过的步骤：还没轮到的步骤谈不上「重新执行」。
+            redone = affected & started_step_keys(approval.execution)
             nodes = definition.get("nodes", [])
             order = {n.get("key"): n.get("order", 0) for n in nodes}
             successful = set(approval.execution.node_records.filter(status="success").values_list("node_key", flat=True))
             return Response({
                 "target": {"key": target["key"], "name": target.get("name") or target["key"]},
+                "targets": _redo_targets_json(approval.execution, definition, options),
                 "affectedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key"),
                                    "nodeType": n.get("type")}
                                   for n in sorted(nodes, key=lambda n: order.get(n.get("key"), 0))
-                                  if n.get("key") in affected],
+                                  if n.get("key") in redone],
                 "preservedSteps": [{"key": n.get("key"), "name": n.get("name") or n.get("key"),
                                     "nodeType": n.get("type")}
                                    for n in nodes if n.get("key") in successful and n.get("key") not in affected],
             })
+        # 人工确认节点作答前的校验先于一切状态变更（只读的驳回预览不在此列）。
+        _answer_error = _human_step_answer_error(
+            request, approval, definition=_definition, node=_node_def, decision=decision)
+        if _answer_error is not None:
+            return _answer_error
         if decision == "approved":
             from django.db import transaction
             with transaction.atomic():
@@ -1740,46 +1818,31 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             _feedback = (approval.reason or "").strip() or "请重新核对并修正。"
             if _blocks:
                 _feedback = _feedback + "\n\n" + "\n".join(_blocks)
-            # 驳回 = 退回上游最近的可重做对象（2026-12-06 定案）：
-            # - 上游是人工节点 → 退回该节点重新确认（on_human_return）
-            # - 上游是 AI/条件节点 → 重跑该节点（on_human_redo，v2 既有语义）
-            # - 都没有（单节点流程）→ 无对象可退，按终止收口
+            # 驳回 = 把工作退回给上游某一步的负责人（2026-12-27 修订）：可以退回上游
+            # 任意一步，默认退给最近的一步；默认重做，负责决定下一步的步骤可以重派。
+            # - 上游是人工步骤 → 退回该步骤重新确认（on_human_return）
+            # - 上游是数字员工/工具步骤 → 重做该步骤（on_human_redo）
+            # - 没有可退回的上游（单节点流程）→ 无对象可退，按终止收口
             # 此前无对象可退时 redo 抛错被 except: pass 吞掉，执行永久卡在
             # waiting_human（12-06 回归实测）。
-            from .graph_utils import nearest_redo_targets
-            _redo_action = str(request.data.get("redoAction") or "redispatch")
-            if _redo_action not in ("redo_content", "redispatch"):
+            _redo_action = str(request.data.get("redoAction") or "redo_content")
+            if _redo_action not in REDO_ACTIONS:
                 return Response(error_payload("workflow_node_invalid", "Unknown redo action"), status=400)
-            _target_candidates = nearest_redo_targets(
-                _definition, approval.node_ref,
-                {"human_approval", "ai", "tool"} if _redo_action == "redo_content"
-                else {"human_approval", "ai", "tool", "condition"},
-                dispatch_only=_redo_action != "redo_content")
-            _requested_target = str(request.data.get("targetNodeRef") or "")
-            _return_target = next(
-                (n for n in _target_candidates if n.get("key") == _requested_target), None)
-            if _return_target is None and not _requested_target and len(_target_candidates) == 1:
-                _return_target = _target_candidates[0]
-            if _return_target is None and (_requested_target or len(_target_candidates) > 1):
+            _return_target, _options, _reason = _resolve_redo_target(
+                approval, definition=_definition, action=_redo_action,
+                requested=request.data.get("targetNodeRef"))
+            if _reason == "no_upstream" and _redo_action == "redispatch":
+                # 同上：重派却没有负责决定下一步的上游步骤，按目标不合法处理，不终止执行。
+                return Response(
+                    _redo_choice_error(approval, _definition, _redo_action, _options, "not_dispatchable"), status=409)
+            if _reason in ("target_required", "not_dispatchable"):
                 approval.result = BusinessApproval.Result.PENDING
                 approval.reason = ""
                 approval.answered_at = None
                 approval.answered_by = None
                 approval.save(update_fields=["result", "reason", "answered_at", "answered_by"])
-                payload = error_payload("redo_target_required", "Choose which upstream step to redo")
-                from .redo_action import suggest_redo_action
-                payload["suggestedAction"] = suggest_redo_action(request.data.get("reason") or "")
-                payload["candidates"] = [
-                    {"key": n.get("key"), "name": n.get("name") or n.get("key")}
-                    for n in _target_candidates
-                ]
-                return Response(payload, status=409)
-            if _return_target is None and _redo_action == "redo_content":
-                approval.result = BusinessApproval.Result.PENDING
-                approval.answered_at = None
-                approval.answered_by = None
-                approval.save(update_fields=["result", "answered_at", "answered_by"])
-                return Response(error_payload("redo_no_upstream", "No upstream content node to redo"), status=409)
+                return Response(
+                    _redo_choice_error(approval, _definition, _redo_action, _options, _reason), status=409)
             if _return_target is None:
                 if not _mark_rejected():
                     return Response(error_payload("approval_already_settled", "already answered"), status=409)
@@ -1799,39 +1862,14 @@ class ApprovalsEndpoint(OrchestrationBaseView):
                         execution_id=approval.execution_id, node_ref=approval.node_ref,
                         feedback=_feedback, event_id=f"approval:{approval.id}",
                         target_node_ref=_return_target.get("key"), requested_by=request.user,
-                        approval_id=approval.id)
+                        approval_id=approval.id, answer_reason=(approval.reason or "").strip())
                 else:
                     _, _target_def = execution_svc.on_human_redo(
                         execution_id=approval.execution_id, node_ref=approval.node_ref,
                         feedback=_feedback, event_id=f"approval:{approval.id}",
                         target_node_ref=_return_target.get("key"), requested_by=request.user,
-                        approval_id=approval.id, redo_action=_redo_action)
-                # 用户回执（投影非事实源）：驳回去向一目了然——署名按上游
-                # AI 节点 expertId 对应的负责员工（非在牌/首个成员）
-                try:
-                    from django.utils.html import escape
-                    from plane.db.models import IssueComment
-                    from .bot_provisioning import ensure_bot_for_agent
-                    from .models import AgentTeamMember
-                    issue = approval.execution.issue
-                    member = AgentTeamMember.objects.filter(
-                        team=approval.execution.binding.team, kind="agent", enabled=True,
-                        agent_definition_id=_target_def.get("expertId")).first()
-                    if member is None:
-                        member = AgentTeamMember.objects.filter(
-                            team=approval.execution.binding.team, kind="agent", enabled=True).first()
-                    if member:
-                        bot = ensure_bot_for_agent(
-                            agent_definition_id=member.agent_definition_id,
-                            workspace_id=str(issue.workspace_id))
-                        if bot:
-                            IssueComment.objects.create(
-                                project=issue.project, workspace=issue.project.workspace,
-                                issue=issue, actor=bot, created_by=bot, access="INTERNAL",
-                                comment_html=f"<p>已驳回，{escape(bot.display_name)}将按修改要求重新处理："
-                                             f"{escape((approval.reason or '').strip())}</p>")
-                except Exception:
-                    pass
+                        approval_id=approval.id, redo_action=_redo_action,
+                        answer_reason=(approval.reason or "").strip())
             except TeamDomainError as exc:
                 if exc.code == "approval_already_settled":
                     return _error_response(exc)
@@ -2636,9 +2674,7 @@ class DagNodeStartView(DagNodeRuntimeBase):
             if dispatch_failed and dispatch_retries > _retries:
                 if ((current_dispatch.get("error") or {}).get("code") == "branch_unmatched"):
                     from .routing_fallback import open_branch_selection
-                    approval = open_branch_selection(
-                        execution=execution, node=node,
-                        notify_failure=True, failure_code="branch_unmatched")
+                    approval = open_branch_selection(execution=execution, node=node)
                     return Response({"accepted": True, "status": "waiting_human", "approvalId": str(approval.id)})
                 record.status = NodeRuntimeRecord.Status.FAILED
                 record.save(update_fields=["status", "updated_at"])
@@ -2654,12 +2690,14 @@ class DagNodeStartView(DagNodeRuntimeBase):
             record.result = result
             record.save()
             from .tasks import defer_command, node_lock
+            # 驳回意见随重派交给重新判断下一步的数字员工。
             defer_command(
                 idempotency_key=(
                     f"dispatch_call:{execution.id}:{node_key}:{record.attempt}:{dispatch_attempt}"),
                 task_name="orchestration.agent_invoke",
                 payload={"executionId": str(execution.id), "nodeKey": node_key,
-                         "attempt": dispatch_attempt, "dispatchOnly": True},
+                         "attempt": dispatch_attempt, "dispatchOnly": True,
+                         **({"humanAnswer": record.human_answer} if record.human_answer else {})},
                 lock=node_lock(execution.id, node_key))
             from .execution_status import refresh_execution_status
             execution = refresh_execution_status(execution, event_id=request.data.get("eventId", ""))

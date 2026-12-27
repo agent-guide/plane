@@ -28,6 +28,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let retryable: boolean | undefined;
     let errorId: string | undefined;
     let candidates: Array<{ key: string; name: string }> | undefined;
+    let targets: RedoTarget[] | undefined;
     try {
       const body = await response.json();
       detail = body?.error ?? body?.detail ?? detail;
@@ -36,6 +37,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       retryable = body?.retryable;
       errorId = body?.errorId;
       candidates = body?.candidates;
+      targets = body?.targets;
     } catch {
       /* keep statusText */
     }
@@ -48,6 +50,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       retryable,
       errorId,
       candidates,
+      targets,
     });
   }
   if (response.status === 204) return undefined as T;
@@ -658,6 +661,10 @@ export interface OrchestrationTimelineEvent {
   branchSupplements?: BranchSupplement[];
   /** 审批事件：这个人在画布自定义表态选项里点到的哪一项。 */
   chosenOption?: { value: string; label: string } | null;
+  /** 驳回退回：工作退给了哪一步（key/name）、要它做什么（redo / redispatch）。 */
+  returnTarget?: { key: string; name: string; action: "redo" | "redispatch" } | null;
+  /** 流程定义里的先后：进度导航按它排（重跑过的步骤不该跳到最前）。 */
+  nodeOrder?: number | null;
   /** 节点类型（definition 快照：ai / human_approval / condition…）。
    * 消息流只对 ai 节点铺 agent 气泡；人工节点由审批卡+决策承载。 */
   nodeType?: string | null;
@@ -683,6 +690,10 @@ export interface OrchestrationRound {
   errorCode?: AgentErrorCode | null;
   /** 执行者显示名（§11.2 I 名字冻结：历史回放用当时名）。 */
   memberName?: string | null;
+  /** 负责决定下一步的步骤：这一轮第一次判断选中的分支（分派成功才有）。 */
+  chosenBranches?: string[] | null;
+  /** 同一轮里被要求重新判断后，每次重新判断选中的分支，按先后。 */
+  redecidedBranches?: string[][];
   artifacts?: Array<{
     file_id: string;
     name: string;
@@ -888,9 +899,10 @@ export interface ApprovalAnswer {
   decision: ApprovalDecision;
   reason?: string;
   attachmentIds?: string[];
-  /** 驳回时退回哪一步（多候选时必带）。 */
+  /** 驳回时退回哪一步：上游可退回的步骤之一，不传由服务端退给最近的一步。 */
   targetNodeRef?: string;
-  redoAction?: "redo_content" | "redispatch";
+  /** 驳回时要对方做什么：重做这一步（默认），或工作结果保留、重新判断下一步。 */
+  redoAction?: RedoAction;
   /** 所选下一步（由审批人选下一步、系统判断失败后兜底）。 */
   selectedBranches?: string[];
   /** 当前仍选中的方向所对应的选填说明与附件。 */
@@ -901,10 +913,40 @@ export interface ApprovalAnswer {
   optionValue?: string;
 }
 
+export type RedoAction = "redo_content" | "redispatch";
+
+/** 驳回时可以退回的上游步骤，由近到远。 */
+export type RedoTarget = {
+  key: string;
+  name: string;
+  nodeType?: string;
+  /** 离被驳回节点的步数。 */
+  distance: number;
+  /** 这一步负责决定下一步时才能重派。 */
+  canRedispatch: boolean;
+  /** 选它之后要重做的步骤数。 */
+  rerunCount: number;
+  /** 这一步是谁做的：数字员工的显示名、工具，或人工步骤的审批人。 */
+  ownerName?: string | null;
+};
+
+export interface ApprovalReturnNote {
+  /** return=工作被退回到这一步；upstream=上游被退回，这一步要在它完成后重新确认。 */
+  kind: "return" | "upstream";
+  action: "redo" | "redispatch";
+  by: string;
+  fromName: string;
+  targetName?: string;
+  reason: string;
+  at: string;
+}
+
 export interface OrchestrationApproval {
   id: string;
   executionId: string;
   nodeRef: string;
+  /** 这张确认单属于哪一步（步骤名）。 */
+  nodeName?: string | null;
   kind?: "human" | "branch_selection";
   selectionMode?: "single" | "multiple";
   /** 兜底选路单所挂的分派节点由审批人选：从不调模型，没有「让系统重新判断」。 */
@@ -927,8 +969,10 @@ export interface OrchestrationApproval {
   createdAt: string;
   /** 已挂载答复附件（C7）：刷新后面板按此恢复附件列表。 */
   attachments?: { id: string; name: string }[];
-  /** 人工审批节点（通过/驳回）：默认形态驳回=重做（带修改要求），可附备注/附件。 */
+  /** 人工审批节点（通过/驳回）：默认形态驳回=把工作退回上游某一步，可附理由/附件。 */
   humanNode?: boolean;
+  /** 这张确认单为什么重新出现：工作被退回到这一步，或上游被退回、这一步要在它完成后重新确认。 */
+  returnNote?: ApprovalReturnNote | null;
   /** 画布自定义选项的人工节点：驳回维持「终止」语义。 */
   customOptions?: boolean;
   // 消费面上下文（卡片列表/详情头）
@@ -1012,11 +1056,19 @@ export async function saveApprovalBranchSupplement(
   });
 }
 
-export type RedoPreview = {
+/** 上游没有可退回的步骤：驳回即终止。 */
+export type RedoPreviewUnavailable = { noTarget: true; terminal: "cancelled" };
+
+/** 退给某一步之后会发生什么。 */
+export type RedoPreviewScope = {
   target: { key: string; name: string };
+  /** 全部可退回的上游步骤，由近到远。 */
+  targets?: RedoTarget[];
   affectedSteps: Array<{ key: string; name: string; nodeType?: string }>;
   preservedSteps: Array<{ key: string; name: string; nodeType?: string }>;
 };
+
+export type RedoPreview = RedoPreviewUnavailable | RedoPreviewScope;
 
 export type DispatchPreviewResult = {
   mode: "single" | "multiple";
@@ -1042,16 +1094,15 @@ export async function previewWorkflowDispatch(
   });
 }
 
+/** 驳回预览（只读，不改任何状态）：退给谁、要对方做什么之后会发生什么。 */
 export async function previewApprovalRedo(
   workspace: string,
   approvalId: string,
-  reason: string,
-  targetNodeRef?: string,
-  redoAction?: "redo_content" | "redispatch"
+  options: { reason?: string; targetNodeRef?: string; redoAction?: RedoAction } = {}
 ): Promise<RedoPreview> {
   return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
     method: "POST",
-    body: JSON.stringify({ decision: "rejected", reason, previewRedo: true, targetNodeRef, redoAction }),
+    body: JSON.stringify({ decision: "rejected", previewRedo: true, ...options }),
     headers: csrfHeaders(),
   });
 }

@@ -24,8 +24,9 @@ FALLBACK_QUESTION = "系统暂时无法判断下一步，请选择接下来要�
 HUMAN_DECIDED_QUESTION = "请选择下一步。"
 
 
-def open_branch_selection(*, execution, node: dict, notify_failure: bool = False,
-                          failure_code: str = "") -> BusinessApproval:
+def open_branch_selection(*, execution, node: dict) -> BusinessApproval:
+    """发一张选下一步的确认单。系统判断不了这件事由这张单自己说，不再另发评论
+    （过程流里同一件事只说一次；真正终止的失败仍保留回执）。"""
     labels = condition_branch_labels(_definition(execution), node["key"])
     options = [{"label": label, "value": label} for label in labels]
     human_decided = bool((node.get("dispatch") or {}).get("byHuman") or node.get("byHuman"))
@@ -63,11 +64,6 @@ def open_branch_selection(*, execution, node: dict, notify_failure: bool = False
             result=result,
         )
     refresh_execution_status(execution, event_id=f"branch-selection:{approval.id}")
-    if notify_failure:
-        from .execution_context import comment_failure
-        comment_failure(
-            execution=execution, node_key=node["key"], result=result,
-            outcome="handoff", failure_code=failure_code)
     return approval
 
 
@@ -112,6 +108,8 @@ def record_branch_choice(*, execution, node_key: str, selected: list,
             result.update({"chosenBranches": chosen, "selectionSource": source})
         if complete_node or not dispatch_config(node):
             record.status = NodeRuntimeRecord.Status.SUCCESS
+            # 这次选择已完成，退回说明不再留给之后重新打开的确认单。
+            result.pop("handback", None)
         record.result = result
         record.save(update_fields=["status", "result", "updated_at"])
         from .dispatch_state import choice_map

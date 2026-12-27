@@ -236,8 +236,11 @@ class HumanRedoTests(HumanRedoTestBase):
         entry = DEFERRED.get(f"agent_call:{ex.id}:analyze_0:2")
         self.assertIsNotNone(entry)
         self.assertEqual(entry[0], "orchestration.agent_invoke")
-        # 用户回执：bot 评论说明驳回去向
-        self.assertTrue(IssueComment.objects.filter(
+        # 驳回去向随确认单落下（过程流里由本人这条说全），不再另发机器人回执
+        approval.refresh_from_db()
+        self.assertEqual(approval.reason, "gross weight should be 480")
+        self.assertEqual(approval.return_target, {"key": "analyze_0", "name": "analyze", "action": "redo"})
+        self.assertFalse(IssueComment.objects.filter(
             issue=ex.issue, comment_stripped__contains="重新处理").exists())
 
     def test_reject_persists_round_started_at(self):
@@ -363,12 +366,15 @@ class HumanRedoTests(HumanRedoTestBase):
         self.assertEqual(ex.business_status, "waiting_human")  # 退回后仍等人
         first = NRR.objects.get(execution=ex, node_key="first_0")
         self.assertEqual(first.status, NRR.Status.WAITING_HUMAN)
-        self.assertEqual((first.result or {}), {})  # 旧产出作废
+        self.assertIsNone((first.result or {}).get("output"))  # 旧产出作废
+        self.assertIn("gross weight mismatch", first.result["handback"]["reason"])
         second = NRR.objects.get(execution=ex, node_key="second_1")
         self.assertEqual(second.status, NRR.Status.PENDING)
         reopened = BusinessApproval.objects.get(
             execution=ex, node_ref="first_0", result=BusinessApproval.Result.PENDING)
-        self.assertIn("gross weight mismatch", reopened.question or "")
+        from plane.orchestration.views import _approval_json
+        self.assertEqual(_approval_json(reopened)["returnNote"]["kind"], "return")
+        self.assertIn("gross weight mismatch", _approval_json(reopened)["returnNote"]["reason"])
 
     def test_approve_records_note_for_downstream(self):
         ex, approval = self._waiting_confirm()
