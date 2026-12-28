@@ -241,6 +241,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                       issueId={issueId}
                       issueOperations={issueOperations}
                       disabled={disabled || is_archived}
+                      hideExecutionProgress
                     />
 
                     <ExecutionMessageStream
@@ -249,6 +250,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                       issueId={issueId}
                       createdAt={issue.created_at}
                       disabled={is_archived}
+                      showStepNav
                     />
                   </div>
                 ) : (

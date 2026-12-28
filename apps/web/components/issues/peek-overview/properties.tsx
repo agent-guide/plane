@@ -15,10 +15,12 @@ interface IPeekOverviewProperties {
   issueId: string;
   disabled: boolean;
   issueOperations: TIssueOperations;
+  /** 单列速览：步骤导航由横幅箭头承担，这里不再放流程进度列表。 */
+  hideExecutionProgress?: boolean;
 }
 
 export const PeekOverviewProperties = observer(function PeekOverviewProperties(props: IPeekOverviewProperties) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled } = props;
+  const { workspaceSlug, projectId, issueId, issueOperations, disabled, hideExecutionProgress = false } = props;
 
   return (
     <div className="flex w-full flex-col gap-4 py-6">
@@ -28,6 +30,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         issueId={issueId}
         issueOperations={issueOperations}
         disabled={disabled}
+        hideExecutionProgress={hideExecutionProgress}
       />
     </div>
   );

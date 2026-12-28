@@ -15,6 +15,7 @@ import { Check, Minus, X } from "lucide-react";
 // components
 import { durationText } from "@/components/agent-teams/agent-turn-stream";
 import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
+import { scrollToStep } from "@/components/agent-teams/step-scroll";
 
 type Props = {
   workspaceSlug: string;
@@ -110,11 +111,7 @@ export const ExecutionProgressNav = observer(function ExecutionProgressNav(props
                   key={step.key}
                   type="button"
                   disabled={disabled}
-                  onClick={() =>
-                    document
-                      .getElementById(`exec-node-${step.key}`)
-                      ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-                  }
+                  onClick={() => scrollToStep(step.key)}
                   className="-mx-1.5 flex items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors hover:bg-layer-transparent-hover disabled:cursor-default"
                 >
                   <StepIcon

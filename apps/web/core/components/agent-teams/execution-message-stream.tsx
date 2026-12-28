@@ -33,6 +33,8 @@ import { ExecutionCancelButton } from "@/components/agent-teams/execution-cancel
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
 import { durationText } from "@/components/agent-teams/agent-turn-stream";
 import { useWorkItemRuntime } from "@/components/agent-teams/use-work-item-runtime";
+import { MemberAvatar } from "@/components/agent-teams/member-avatar";
+import { scrollToStep } from "@/components/agent-teams/step-scroll";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 import { IssueActivity } from "@/components/issues/issue-detail/issue-activity/root";
 import { ActivityMessage } from "@/components/core/activity";
@@ -57,7 +59,36 @@ type Props = {
   issueId: string;
   createdAt?: string | null;
   disabled?: boolean;
+  /** 本布局没有别的步骤列表时，横幅显示步骤箭头（一种布局只留一份步骤导航）。 */
+  showStepNav?: boolean;
 };
+
+/** 本地自然日键：跨天才插分隔行。 */
+const dayKey = (ts: number) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+};
+
+/** 按天分隔：今天 / 昨天 / 月日（年份不同才带年）。 */
+function DayDivider({ ts }: { ts: number }) {
+  const { t, currentLocale } = useTranslation();
+  const date = new Date(ts);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86400000);
+  const label =
+    dayKey(ts) === dayKey(today.getTime())
+      ? t("agent_teams_day_today")
+      : dayKey(ts) === dayKey(yesterday.getTime())
+        ? t("agent_teams_day_yesterday")
+        : date.toLocaleDateString(currentLocale, { month: "short", day: "numeric" });
+  return (
+    <div className="mt-3 flex items-center gap-2" role="separator" aria-label={label}>
+      <span className="bg-subtle h-px flex-1" aria-hidden />
+      <span className="text-caption-sm-regular text-placeholder">{label}</span>
+      <span className="bg-subtle h-px flex-1" aria-hidden />
+    </div>
+  );
+}
 
 /** 流内一条消息：时间戳排序 + 同刻优先级（印记 < 决策/评论 < 气泡）。 */
 interface StreamEntry {
@@ -168,6 +199,7 @@ function HumanBubble({
   tone,
   member,
   step,
+  nodeKey,
   attachments,
   supplements = [],
   workspaceSlug,
@@ -180,6 +212,8 @@ function HumanBubble({
   member?: string | null;
   /** 这个人处理的是哪一步：与数字员工气泡同一位置（成员 · 步骤）。 */
   step?: string;
+  /** 步骤导航的滚动锚点。 */
+  nodeKey?: string | null;
   attachments?: Array<{ id: string; name: string }>;
   supplements?: BranchSupplement[];
   workspaceSlug: string;
@@ -193,11 +227,19 @@ function HumanBubble({
   const branchAssetIds = new Set(supplements.flatMap((item) => item.attachmentIds));
   const commonAttachments = (attachments ?? []).filter((attachment) => !branchAssetIds.has(attachment.id));
   return (
-    <div className={mine ? "mt-3 max-w-[72%] self-end" : "mt-3 max-w-[min(85%,72ch)] self-start"}>
+    <div
+      data-node-key={nodeKey ?? undefined}
+      className={mine ? "mt-3 max-w-[72%] self-end" : "mt-3 max-w-[min(85%,72ch)] self-start"}
+    >
       <ChatBubble side={mine ? "user" : "agent"}>
         <div
           className={`mb-0.5 flex items-baseline gap-2 text-caption-sm-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}
         >
+          {member && (
+            <span className="self-center" aria-hidden>
+              <MemberAvatar member={{ kind: "human", role: "", displayName: member }} size="sm" />
+            </span>
+          )}
           {member && <span className="font-semibold text-secondary">{member}</span>}
           {step && <span className="min-w-0 truncate">· {step}</span>}
           {timeText && <span className="ml-auto flex-shrink-0 tabular-nums">{timeText}</span>}
@@ -314,7 +356,7 @@ function StreamApprovalCard(props: {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [approval.id]);
   return (
-    <div>
+    <div data-node-key={approval.nodeRef} data-pending-card>
       <ApprovalInlineCard
         approval={approval}
         workspaceSlug={workspaceSlug}
@@ -336,7 +378,7 @@ function StreamApprovalCard(props: {
 }
 
 export const ExecutionMessageStream = observer(function ExecutionMessageStream(props: Props) {
-  const { workspaceSlug, projectId, issueId, createdAt, disabled = false } = props;
+  const { workspaceSlug, projectId, issueId, createdAt, disabled = false, showStepNav = false } = props;
   const { t } = useTranslation();
   const { agentTeamDetailPath } = useAgentTeamsLinks();
   const runtime = useWorkItemRuntime(workspaceSlug, projectId, issueId, createdAt);
@@ -476,6 +518,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   at={event.createdAt}
                   mine={mine}
                   member={event.answeredByName}
+                  nodeKey={event.nodeKey}
                   label={t("agent_teams_decision_answered", { name: askNodeName })}
                   body={[picked, event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
@@ -512,6 +555,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   at={event.createdAt}
                   mine={mine}
                   member={event.answeredByName}
+                  nodeKey={event.nodeKey}
                   tone={rejected ? "danger" : undefined}
                   step={stepName || undefined}
                   label={t(rejected ? "agent_teams_stream_decision_rejected" : "agent_teams_stream_decision_approved")}
@@ -702,6 +746,20 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     timeline,
   ]);
 
+  // 只看待确认：数量入口在横幅；进入后逐张看，答复后自动跳下一张，全部答完自动退出。
+  const pendingApprovals = summary?.pendingApprovals ?? [];
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [pendingCursor, setPendingCursor] = useState(0);
+  useEffect(() => {
+    if (!pendingOnly) return;
+    if (pendingApprovals.length === 0) setPendingOnly(false);
+    else if (pendingCursor > pendingApprovals.length - 1) setPendingCursor(pendingApprovals.length - 1);
+  }, [pendingApprovals.length, pendingOnly, pendingCursor]);
+  const currentPending = pendingOnly ? pendingApprovals[pendingCursor] : undefined;
+  const visibleEntries = currentPending
+    ? entries.filter((entry) => entry.key === `pending-approval:${currentPending.id}`)
+    : entries;
+
   // 未绑定（无执行记录、无绑定信号）：回退既有活动区，行为不变
   if (!loading && !summary && !pendingStart) {
     return <IssueActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={disabled} />;
@@ -728,7 +786,22 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             ) : (
               <span className="text-body-sm-medium text-primary">{t("agent_teams_panel_title")}</span>
             )}
-            {!pendingStart && summary?.businessStatus && <StatusBadge status={summary.businessStatus} />}
+            <span className="flex shrink-0 items-center gap-2">
+              {pendingApprovals.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingCursor(0);
+                    setPendingOnly((only) => !only);
+                  }}
+                  aria-pressed={pendingOnly}
+                  className="hover:text-accent-hover rounded bg-warning-subtle px-1.5 py-px text-caption-sm-medium text-warning-primary"
+                >
+                  {t("agent_teams_pending_count", { count: pendingApprovals.length })}
+                </button>
+              )}
+              {!pendingStart && summary?.businessStatus && <StatusBadge status={summary.businessStatus} />}
+            </span>
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-caption-sm-regular text-placeholder">
             {summary?.durationSeconds != null && (
@@ -739,7 +812,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             )}
           </div>
           {/* 步骤箭头导航：✓a → ●b → ○c（点击滚动到流内对应气泡；未来步 ○ 待开始） */}
-          {(navSteps.length > 0 || (summary?.upcomingSteps ?? []).length > 0) && (
+          {showStepNav && (navSteps.length > 0 || (summary?.upcomingSteps ?? []).length > 0) && (
             <div className="mt-2 flex flex-wrap items-center gap-1 text-caption-sm-regular">
               {navSteps.map((step, index) => {
                 const isCurrent = currentStepKeySet.has(step.key);
@@ -750,11 +823,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                     <button
                       type="button"
                       disabled={disabled}
-                      onClick={() =>
-                        document
-                          .getElementById(`exec-node-${step.key}`)
-                          ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-                      }
+                      onClick={() => scrollToStep(step.key)}
                       className={`rounded px-1 py-px transition-colors hover:bg-layer-transparent-hover disabled:cursor-default ${
                         isCurrent
                           ? "font-semibold text-accent-primary"
@@ -815,10 +884,53 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
           ) : (
             !pendingStart && (
               <>
-                {/* 合流消息流（flex 列 + 气泡 self-start/self-end 对齐） */}
-                {entries.map((entry) => (
-                  <Fragment key={entry.key}>{entry.node}</Fragment>
-                ))}
+                {currentPending && (
+                  <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-subtle bg-layer-1 px-3 py-1.5 text-caption-sm-regular text-secondary">
+                    <span>
+                      {t("agent_teams_pending_only")} ·{" "}
+                      {t("agent_teams_pending_position", {
+                        current: pendingCursor + 1,
+                        total: pendingApprovals.length,
+                      })}
+                    </span>
+                    <span className="ml-auto flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={pendingCursor === 0}
+                        onClick={() => setPendingCursor((cursor) => Math.max(0, cursor - 1))}
+                        className="hover:text-accent-hover disabled:opacity-40"
+                      >
+                        {t("agent_teams_pending_prev")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pendingCursor >= pendingApprovals.length - 1}
+                        onClick={() => setPendingCursor((cursor) => Math.min(pendingApprovals.length - 1, cursor + 1))}
+                        className="hover:text-accent-hover disabled:opacity-40"
+                      >
+                        {t("agent_teams_pending_next")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingOnly(false)}
+                        className="hover:text-accent-hover text-accent-primary"
+                      >
+                        {t("agent_teams_pending_show_all")}
+                      </button>
+                    </span>
+                  </div>
+                )}
+                {/* 合流消息流（flex 列 + 气泡 self-start/self-end 对齐）；跨自然日插分隔行 */}
+                {visibleEntries.map((entry, index) => {
+                  const previous = visibleEntries[index - 1];
+                  const dayChanged = !!entry.ts && (!previous || dayKey(previous.ts) !== dayKey(entry.ts));
+                  return (
+                    <Fragment key={entry.key}>
+                      {dayChanged && <DayDivider ts={entry.ts} />}
+                      {entry.node}
+                    </Fragment>
+                  );
+                })}
 
                 {/* 唯一输入框 = 原评论输入框前移（§4.4）：写入仍是同一条评论，
                     走补料通道被员工读到；已读回执展示归阶段 6 */}

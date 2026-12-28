@@ -46,6 +46,8 @@ type Props = {
   disabled: boolean;
   /** Show "Updated <time ago>" beside the Properties title (detail page). */
   showUpdatedMeta?: boolean;
+  /** 本布局的步骤导航由别处承担时，不再重复渲染流程进度。 */
+  hideExecutionProgress?: boolean;
 };
 
 const AUDIT_DATE_FORMAT = "MMM d, yyyy h:mma";
@@ -58,7 +60,15 @@ const formatAuditDate = (date: string | null | undefined) =>
  * collapsible "Details" and "Project structure" sections, followed by created/updated metadata.
  */
 export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSections(props: Props) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, showUpdatedMeta = false } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    issueOperations,
+    disabled,
+    showUpdatedMeta = false,
+    hideExecutionProgress = false,
+  } = props;
   // hooks
   const { t } = useTranslation();
   const { getProjectById } = useProject();
@@ -184,7 +194,7 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
 
       {/* Agent Teams 流程进度导航（属性组之后、审计元数据之前——活信息优先于静态时间戳） */}
       {/* 流程创建的子卡没有自己的流程进度：进度在主工作项里 */}
-      {issue.execution_managed ? null : (
+      {issue.execution_managed || hideExecutionProgress ? null : (
         <ExecutionProgressNav
           workspaceSlug={workspaceSlug}
           projectId={projectId}

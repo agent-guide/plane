@@ -108,7 +108,6 @@ export function useWorkItemRuntime(
   const loading = isLoading && !summary;
   const [answeringById, setAnsweringById] = useState<Record<string, string>>({});
   const [cancelling, setCancelling] = useState(false);
-  const [expandedSteps, setExpandedSteps] = useState<Set<string>>(new Set());
 
   const isActive = !!summary && !TERMINAL.has(summary.businessStatus);
   const isTerminal = summary ? TERMINAL.has(summary.businessStatus) : false;
@@ -324,15 +323,6 @@ export function useWorkItemRuntime(
     [refresh, mutateSummary, workspaceSlug, projectId, issueId]
   );
 
-  const toggleStepExpanded = useCallback((key: string) => {
-    setExpandedSteps((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
-
   return {
     // data
     summary,
@@ -348,8 +338,6 @@ export function useWorkItemRuntime(
     isTerminal,
     nowTick,
     // conclusion expand（结论行内联折叠状态）
-    expandedSteps,
-    toggleStepExpanded,
     // approval answering（草稿由各审批卡本地持有，提交动作在此收口）
     answeringById,
     handleAnswer,

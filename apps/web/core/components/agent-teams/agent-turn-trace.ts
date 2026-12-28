@@ -118,6 +118,48 @@ export function narrationPlan(segments: TraceSeg[], isCurrent: boolean, output?:
   return { narratedKeys: new Set(narrated.map((sg) => sg.key)), conclusion };
 }
 
+/** 一轮的用时（毫秒）：留痕最后一段的结束减第一段的开始；未结束的段算到 nowTick。
+    不能用 rounds 里的结束时间——那是下一轮开始的时间，会把等待人的时间算进去。
+    算不出（无留痕、只有起点）返回 null。 */
+export function roundDurationMs(trace: OrchestrationTraceEntry[] | null | undefined, nowTick?: number): number | null {
+  const segments = pairTraceSegments(trace ?? []);
+  if (!segments.length) return null;
+  const start = Math.min(...segments.map((sg) => sg.startMs));
+  let end = start;
+  for (const sg of segments) {
+    const segEnd = sg.ms != null ? sg.startMs + sg.ms : (nowTick ?? sg.startMs);
+    if (segEnd > end) end = segEnd;
+  }
+  return end > start ? end - start : null;
+}
+
+/** 过程流里的一项：单个段，或相邻同类工具调用合成的一组。 */
+export type TraceItem = { type: "single"; seg: TraceSeg } | { type: "group"; key: string; segs: TraceSeg[] };
+
+/** 相邻且同名的工具调用归并成一组（之间隔着叙述/思考就断开）。单次的保持单项，
+    叙述与思考不参与归并。组内顺序不变，供「动作 × N → 每一次 → 原始明细」两层展开。 */
+export function groupTraceItems(segments: TraceSeg[]): TraceItem[] {
+  const items: TraceItem[] = [];
+  let pending: TraceSeg[] = [];
+  const flush = () => {
+    if (!pending.length) return;
+    if (pending.length === 1) items.push({ type: "single", seg: pending[0] });
+    else items.push({ type: "group", key: pending.map((sg) => sg.key).join("|"), segs: pending });
+    pending = [];
+  };
+  for (const sg of segments) {
+    if (sg.kind === "tool" && pending.length && pending[0].startName === sg.startName) {
+      pending.push(sg);
+      continue;
+    }
+    flush();
+    if (sg.kind === "tool") pending = [sg];
+    else items.push({ type: "single", seg: sg });
+  }
+  flush();
+  return items;
+}
+
 /** 本轮气泡底部正文（结论）：去掉已显示在动作旁的过程叙述。 */
 export function roundConclusionBody(
   trace: OrchestrationTraceEntry[] | null | undefined,

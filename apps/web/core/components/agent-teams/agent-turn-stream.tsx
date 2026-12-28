@@ -17,9 +17,11 @@ import { useTranslation } from "@plane/i18n";
 // icons
 import { ChevronDown, FileText, FileUp, ListTodo, MessageSquare, Pencil, Search, Terminal } from "lucide-react";
 import type { OrchestrationTraceEntry } from "@/services/agent-teams/orchestration.service";
+import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 // rules
 import {
   failureIsWeak,
+  groupTraceItems,
   narrationPlan,
   pairTraceSegments,
   readAttachmentFileName,
@@ -106,6 +108,7 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
   const { t } = useTranslation();
   // 各工具行详情展开（sg.key = `${kind}:${name}:${startMs}`，跨实例唯一）
   const [expandedTexts, setExpandedTexts] = useState<Set<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   if (!trace.length) return null;
 
@@ -122,17 +125,9 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
     });
   };
 
-  /** 工具行（Claude Code 式「动作+对象+规模」）：图标 + 业务动词 + 对象 +
-      规模；全文命令/参数/结果收进点击展开的详情区。 */
-  const renderSeg = (sg: TraceSeg) => {
-    const later = segments.map((x) => x.startMs).filter((ts) => ts > sg.startMs);
-    const fallbackEnd = later.length ? Math.min(...later) : isCurrent ? nowTick : null;
-    const ms = sg.ms ?? (fallbackEnd !== null ? fallbackEnd - sg.startMs : null);
-    const isRunning = isCurrent && sg === running;
-    const detailExpanded = expandedTexts.has(sg.key);
-    const isTool = sg.kind === "tool";
-    // 未成功工具行的轻重：弱（本轮后续同类成功过 / 尚未定）不惊扰，醒目保持红色
-    const weakFailure = isTool && sg.failed && failureIsWeak(segments, segments.indexOf(sg), roundStatus, isCurrent);
+  /** 工具行画像：图标 + 业务动词 + 对象 + 规模；必要时清理详情区内容（大 base64、信封）。
+      单个工具行与归并组的首行共用同一套画像，不各写一份。 */
+  const describeToolSeg = (sg: TraceSeg) => {
     // 工具画像：图标 + 动词 + 对象（文件名/命令首段）+ 规模摘要
     const name = sg.startName;
     const lower = name.toLowerCase();
@@ -144,7 +139,7 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
     let scale = "";
     // upload_file 成功后的下载链接（登录态路径，挂在工具行下方）
     let uploadDownload: { filename: string; path: string } | null = null;
-    if (isTool) {
+    if (sg.kind === "tool") {
       if (lower.startsWith("request_human_input")) {
         Icon = MessageSquare;
         verbKey = "agent_teams_trace_verb_ask";
@@ -234,23 +229,42 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
         object = name.slice(0, 60);
       }
     }
-    // 默认说法「调用 {工具名}」自带工具名；各画像说法不带，工具名另显
-    const verbIncludesName = verbKey === "agent_teams_trace_tool";
-    const hasDetail = isTool ? Boolean(sg.input || sg.out || sg.error) : false;
+    const hasDetail = Boolean(sg.input || sg.out || sg.error);
+    return {
+      seg: sg,
+      Icon,
+      verbKey,
+      object,
+      scale,
+      uploadDownload,
+      verbIncludesName: verbKey === "agent_teams_trace_tool",
+      hasDetail,
+    };
+  };
 
+  /** 工具行（Claude Code 式「动作+对象+规模」）：图标 + 业务动词 + 对象 +
+      规模；全文命令/参数/结果收进点击展开的详情区。 */
+  const renderSeg = (sg: TraceSeg) => {
+    const later = segments.map((x) => x.startMs).filter((ts) => ts > sg.startMs);
+    const fallbackEnd = later.length ? Math.min(...later) : isCurrent ? nowTick : null;
+    const ms = sg.ms ?? (fallbackEnd !== null ? fallbackEnd - sg.startMs : null);
+    const isRunning = isCurrent && sg === running;
+    const detailExpanded = expandedTexts.has(sg.key);
+    const isTool = sg.kind === "tool";
+    // 未成功工具行的轻重：弱（本轮后续同类成功过 / 尚未定）不惊扰，醒目保持红色
+    const weakFailure = isTool && sg.failed && failureIsWeak(segments, segments.indexOf(sg), roundStatus, isCurrent);
     if (!isTool) {
       // gen = 叙述段（紧邻其后的动作）；think = 💭 折叠（设计稿形态）
       const text = (sg.text || "").trim();
       if (sg.kind === "gen") {
-        if (!text) return null;
-        // gen 叙述与 round.output 同源（worker 把全部回复文本同时写进 trace gen
-        // 段与 result.output）。哪些叙述段显示在动作旁由 narratedKeys 决定
-        // （见上）：结论段留给气泡底部 round.output 的 Markdown 渲染。
-        if (!narratedKeys.has(sg.key)) return null;
+        if (!text || !narratedKeys.has(sg.key)) return null;
+        // 叙述按格式渲染：此前按纯文本显示，模型写的 **加粗** 会以星号原样露出。
         return (
-          <div key={sg.key} className="text-body-xs-regular leading-5 whitespace-pre-wrap text-secondary">
-            {text}
-          </div>
+          <MarkdownPreview
+            key={sg.key}
+            content={text}
+            className="prose-p:my-1 prose-p:leading-5 text-body-xs-regular leading-5 text-secondary"
+          />
         );
       }
       return (
@@ -265,6 +279,17 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
         </details>
       );
     }
+    const {
+      seg: toolSeg,
+      Icon,
+      verbKey,
+      object,
+      scale,
+      uploadDownload,
+      verbIncludesName,
+      hasDetail,
+    } = describeToolSeg(sg);
+    sg = toolSeg;
 
     return (
       <div key={sg.key}>
@@ -347,5 +372,60 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
     );
   };
 
-  return <div className="mt-1 flex flex-col gap-1">{segments.map((sg) => renderSeg(sg))}</div>;
+  /** 相邻同类调用归并成一行：「动作 × N」，点开列出每一次（每次仍可展开原始明细）。 */
+  const renderGroup = (key: string, segs: TraceSeg[]) => {
+    const first = describeToolSeg(segs[0]);
+    const open = expandedGroups.has(key);
+    const anyFailed = segs.some((sg) => sg.failed);
+    // 组内每一次都按同一套轻重规则判；只要有该醒目的，整组醒目。
+    const weak = segs.every((sg) => failureIsWeak(segments, segments.indexOf(sg), roundStatus, isCurrent));
+    const runningHere = isCurrent && segs.some((sg) => !sg.ended);
+    const attention = anyFailed && !weak;
+    return (
+      <div key={key}>
+        <button
+          type="button"
+          onClick={() =>
+            setExpandedGroups((prev) => {
+              const next = new Set(prev);
+              if (next.has(key)) next.delete(key);
+              else next.add(key);
+              return next;
+            })
+          }
+          aria-expanded={open}
+          className="flex w-full items-baseline gap-1.5 rounded px-0.5 py-0.5 text-left text-body-xs-regular leading-5 hover:bg-layer-transparent-hover"
+        >
+          <span className="flex flex-shrink-0 items-center self-center">
+            {runningHere ? (
+              <span className="inline-block size-1.5 animate-pulse rounded-full bg-accent-primary" aria-hidden />
+            ) : (
+              <first.Icon className={`size-3 ${attention ? "text-danger-primary" : "text-placeholder"}`} aria-hidden />
+            )}
+          </span>
+          <span className={`min-w-0 truncate ${attention ? "text-danger-primary" : "text-tertiary"}`}>
+            {first.verbIncludesName ? t(first.verbKey, { name: first.object }) : t(first.verbKey)}
+            {t("agent_teams_trace_group_count", { count: segs.length })}
+            {anyFailed ? ` · ${t(weak ? "agent_teams_trace_not_succeeded" : "agent_teams_trace_failed")}` : ""}
+            <ChevronDown
+              className={`ml-0.5 inline size-3 align-[-2px] text-placeholder transition-transform ${open ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+          </span>
+        </button>
+        {open && (
+          <div className="mt-0.5 mb-1 ml-3 flex flex-col gap-1 border-l border-subtle pl-2">
+            {segs.map((sg) => renderSeg(sg))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const items = groupTraceItems(segments);
+  return (
+    <div className="mt-1 flex flex-col gap-1">
+      {items.map((item) => (item.type === "group" ? renderGroup(item.key, item.segs) : renderSeg(item.seg)))}
+    </div>
+  );
 };

@@ -11,15 +11,22 @@
 import { useState } from "react";
 // i18n
 import { useTranslation } from "@plane/i18n";
+import { durationText } from "@/components/agent-teams/agent-turn-stream";
 // icons
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 // components
-import { roundConclusionBody } from "@/components/agent-teams/agent-turn-trace";
+import {
+  narrationPlan,
+  pairTraceSegments,
+  roundConclusionBody,
+  roundDurationMs,
+} from "@/components/agent-teams/agent-turn-trace";
 import { AgentTurnStream } from "@/components/agent-teams/agent-turn-stream";
 import { ContextFileList } from "@/components/agent-teams/context-file-list";
 
 import { ChatBubble } from "@/components/agent-teams/chat/chat-bubble";
+import { MemberAvatar } from "@/components/agent-teams/member-avatar";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
 // services
@@ -164,9 +171,32 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
     ? null
     : roundConclusionBody(round.trace, round.output, isCurrentRound).replaceAll(ACK_MARKER, "").trim() || null;
 
+  // 过程默认收起成一行「用时」，结论始终在外面（参照 Codex）：
+  // - 进行中：过程实时展开，行首显示当前动作，本轮完成后自动收起；
+  // - 没有结论的轮（求助、空产出）：不收起，不能把话收没；
+  // - 没有留痕的旧数据：没有过程行。
+  const [processOpen, setProcessOpen] = useState(false);
+  const hasTrace = (round.trace ?? []).length > 0;
+  // 只有结论、没有工具调用也没有过程叙述的轮：过程区是空的，不显示过程行。
+  const roundSegments = pairTraceSegments(round.trace ?? []);
+  const { narratedKeys } = narrationPlan(roundSegments, isCurrentRound, round.output);
+  const hasProcess = narratedKeys.size > 0 || roundSegments.some((sg) => sg.kind === "tool" || sg.kind === "think");
+  const collapsible = hasProcess && !isCurrentRound && !!(body || errorCopy);
+  const showProcess = hasTrace && (isCurrentRound || !collapsible || processOpen);
+  const durationMs = hasTrace ? roundDurationMs(round.trace, isCurrentRound ? nowTick : undefined) : null;
+  const processLabel = !collapsible
+    ? null
+    : durationMs != null && durationMs >= 1000
+      ? t("agent_teams_round_duration", { duration: durationText(durationMs / 1000) })
+      : t("agent_teams_round_process");
+  const runningSeg = isCurrentRound
+    ? pairTraceSegments(round.trace ?? []).find((sg) => !sg.ended && sg.ms === null)
+    : undefined;
+
   return (
     <div
       id={isLatestRound ? `exec-node-${nodeKey}` : undefined}
+      data-node-key={nodeKey}
       className="mt-3 max-w-[min(85%,72ch)] scroll-mt-4 self-start"
       data-testid="agent-round-bubble"
     >
@@ -176,6 +206,9 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
             成员名解析不到时节点名顶位（不重复显示两份同名）。 */}
         <div className="mb-1.5 flex flex-col gap-1">
           <div className="flex items-baseline gap-2 text-caption-sm-regular text-tertiary">
+            <span className="self-center" aria-hidden>
+              <MemberAvatar member={{ kind: "agent", role: "", displayName: memberDisplay ?? nodeName }} size="sm" />
+            </span>
             {memberDisplay ? (
               <>
                 <span className="font-semibold text-secondary">{memberDisplay}</span>
@@ -200,14 +233,45 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
             </div>
           )}
         </div>
+        {/* 过程行：收起时只有这一行用时；点开在结论上方展开过程原文 */}
+        {processLabel && (
+          <button
+            type="button"
+            onClick={() => setProcessOpen((open) => !open)}
+            aria-expanded={processOpen}
+            className="hover:text-accent-hover mt-1 flex items-center gap-1 text-caption-sm-regular text-tertiary"
+          >
+            {processLabel}
+            <ChevronDown
+              className={`size-3 text-placeholder transition-transform ${processOpen ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+          </button>
+        )}
+        {/* 进行中：当前正在做什么 + 已用时 */}
+        {runningSeg && (
+          <p className="mt-1 flex items-center gap-1.5 text-caption-sm-regular text-tertiary" role="status">
+            <span className="inline-block size-1.5 animate-pulse rounded-full bg-accent-primary" aria-hidden />
+            {runningSeg.kind === "tool"
+              ? t("agent_teams_round_running_tool", { name: runningSeg.startName })
+              : runningSeg.kind === "think"
+                ? t("agent_teams_round_running_think")
+                : t("agent_teams_round_running_gen")}
+            {durationMs != null && durationMs >= 1000 && (
+              <span className="text-placeholder tabular-nums">{durationText(durationMs / 1000)}</span>
+            )}
+          </p>
+        )}
         {/* 内联过程流：叙述段/工具行/思考折叠 */}
-        <AgentTurnStream
-          trace={round.trace}
-          isCurrent={isCurrentRound}
-          nowTick={nowTick}
-          roundStatus={round.status}
-          output={failed ? null : round.output}
-        />
+        {showProcess && (
+          <AgentTurnStream
+            trace={round.trace}
+            isCurrent={isCurrentRound}
+            nowTick={nowTick}
+            roundStatus={round.status}
+            output={failed ? null : round.output}
+          />
+        )}
         {/* 结论正文（失败=人话错误文案 + 配置类失败给团队页引导） */}
         {failed ? (
           <div className="mt-1 min-w-0">

@@ -13,9 +13,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   failureIsWeak,
+  groupTraceItems,
   narrationPlan,
   pairTraceSegments,
   readAttachmentFileName,
+  roundDurationMs,
   roundConclusionBody,
   type TraceSeg,
 } from "./agent-turn-trace";
@@ -324,5 +326,67 @@ describe("readAttachmentFileName", () => {
       { t: ++c2.t, k: "tool", s: "end", name: "read_url", out: readAttachmentOut("a.pdf", "x") },
     ]);
     expect(readAttachmentFileName(other!)).toBeNull();
+  });
+});
+
+const makeToolTrace = (t: number, name: string, ms: number | null): OrchestrationTraceEntry[] => [
+  { t, k: "tool", s: "start", name },
+  ...(ms === null ? [] : [{ t: t + ms, k: "tool" as const, s: "end" as const, name, ms }]),
+];
+
+describe("roundDurationMs", () => {
+  it("已结束的轮：最后一段结束减第一段开始", () => {
+    const trace = [
+      ...makeToolTrace(1000, "read_supplements", 30),
+      { t: 1030, k: "gen" as const, s: "start" as const, text: "先看" },
+      { t: 5000, k: "gen" as const, s: "end" as const, text: "先看", ms: 3970 },
+    ];
+    expect(roundDurationMs(trace)).toBe(4000);
+  });
+  it("进行中的轮算到当前时刻", () => {
+    expect(roundDurationMs(makeToolTrace(1000, "read_supplements", null), 13000)).toBe(12000);
+  });
+  it("没有留痕或只有起点时返回 null", () => {
+    expect(roundDurationMs([])).toBeNull();
+    expect(roundDurationMs([{ t: 1000, k: "gen", s: "start", text: "" }])).toBeNull();
+  });
+});
+
+const makeToolSeg = (name: string, t: number): TraceSeg => ({
+  key: `tool:${name}:${t}`,
+  kind: "tool",
+  startName: name,
+  endName: name,
+  text: null,
+  out: null,
+  input: null,
+  error: null,
+  failed: false,
+  ended: true,
+  startMs: t,
+  ms: 10,
+});
+const makeGenSeg = (t: number): TraceSeg => ({
+  ...makeToolSeg("gen", t),
+  key: `gen::${t}`,
+  kind: "gen" as const,
+  startName: "",
+  endName: null,
+  text: "话",
+});
+
+describe("groupTraceItems", () => {
+  it("相邻同名调用归并，不同名断开", () => {
+    const items = groupTraceItems([makeToolSeg("read", 1), makeToolSeg("read", 2), makeToolSeg("edit", 3)]);
+    expect(items.map((i) => i.type)).toEqual(["group", "single"]);
+    expect(items[0].type === "group" && items[0].segs.length).toBe(2);
+  });
+  it("隔着叙述的同名调用不归并", () => {
+    const items = groupTraceItems([makeToolSeg("read", 1), makeGenSeg(2), makeToolSeg("read", 3)]);
+    expect(items.map((i) => i.type)).toEqual(["single", "single", "single"]);
+  });
+  it("单次调用不显示成组", () => {
+    const items = groupTraceItems([makeToolSeg("read", 1)]);
+    expect(items).toEqual([{ type: "single", seg: makeToolSeg("read", 1) }]);
   });
 });
