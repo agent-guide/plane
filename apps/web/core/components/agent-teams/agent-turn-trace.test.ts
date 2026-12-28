@@ -15,6 +15,7 @@ import {
   failureIsWeak,
   narrationPlan,
   pairTraceSegments,
+  readAttachmentFileName,
   roundConclusionBody,
   type TraceSeg,
 } from "./agent-turn-trace";
@@ -231,5 +232,97 @@ describe("failureIsWeak", () => {
       ...tool("create_work_order", c),
     ]);
     expect(failureIsWeak(segments, failedIndexOf(segments, "create_work_order"), "success", false)).toBe(true);
+  });
+});
+
+/** 一次 read_attachment 调用（参数没有记进留痕，input 为空——与真机记录一致）。 */
+const readAttachment = (ticks: { t: number }, outcome: { out: string } | { error?: string }): TraceSeg[] => {
+  const entries: OrchestrationTraceEntry[] = [{ t: ++ticks.t, k: "tool", s: "start", name: "read_attachment" }];
+  if ("out" in outcome) {
+    entries.push({ t: ++ticks.t, k: "tool", s: "end", name: "read_attachment", out: outcome.out });
+  } else {
+    entries.push({
+      t: ++ticks.t,
+      k: "tool",
+      s: "end",
+      name: "read_attachment",
+      status: "failed",
+      ...(outcome.error ? { error: outcome.error } : {}),
+    });
+  }
+  return pairTraceSegments(entries);
+};
+
+/** read_attachment 成功结果的原样形态：MCP 信封里是「《文件名》+ 正文 + 结尾标记」。 */
+const readAttachmentOut = (filename: string, body: string) =>
+  JSON.stringify({ content: [{ type: "text", text: `《${filename}》\n${body}\n\n[文本已完整]` }] });
+
+describe("readAttachmentFileName", () => {
+  it("成功：取结果开头的《文件名》（2026-12-28 真机：派车信息-陆运部.docx）", () => {
+    const c = clock();
+    const [seg] = readAttachment(c, {
+      out: readAttachmentOut("派车信息-陆运部.docx", "姓名: 洪克元\n车牌号: 苏CN781"),
+    });
+    expect(readAttachmentFileName(seg!)).toBe("派车信息-陆运部.docx");
+  });
+
+  it("成功但结果被留痕长度上限截断（长附件：JSON 信封不完整）→ 仍能取到文件名", () => {
+    const c = clock();
+    const full = readAttachmentOut("EBOI2025000023-客服部.xlsx", "行".repeat(5000));
+    const [seg] = readAttachment(c, { out: full.slice(0, 2000) });
+    expect(() => JSON.parse(seg!.out!)).toThrow();
+    expect(readAttachmentFileName(seg!)).toBe("EBOI2025000023-客服部.xlsx");
+  });
+
+  it("正文里后面出现的《》不干扰：只认第一个，且文件名不跨《》", () => {
+    const c = clock();
+    const [seg] = readAttachment(c, { out: readAttachmentOut("说明.md", "参见《合同.pdf》第二条") });
+    expect(readAttachmentFileName(seg!)).toBe("说明.md");
+  });
+
+  it("失败·存储读不到 / 格式解析不了：错误原文是「文件《文件名》…」", () => {
+    const c = clock();
+    const [storage] = readAttachment(c, {
+      error: "文件《EBOI2025000023-客服部.xls》读取失败（存储异常）。可向用户求助或标注缺件继续，不要凭空补数据。",
+    });
+    expect(readAttachmentFileName(storage!)).toBe("EBOI2025000023-客服部.xls");
+    const [format] = readAttachment(c, {
+      error: "文件《EBOI2025000023-客服部.xls》是暂不支持解析的格式，无法提供正文",
+    });
+    expect(readAttachmentFileName(format!)).toBe("EBOI2025000023-客服部.xls");
+  });
+
+  it("失败·无从得知文件名 → null（文件编号不存在 / 认证失败 / 修复前的历史行）", () => {
+    const c = clock();
+    const [missing] = readAttachment(c, { error: "文件编号不存在或文件不可用。请从附件清单原样复制 file_id 后重试" });
+    expect(readAttachmentFileName(missing!)).toBeNull();
+    const [legacy] = readAttachment(c, {
+      error: "附件读取失败（500，存储异常）。可向用户求助或标注缺件继续，不要凭空补数据。",
+    });
+    expect(readAttachmentFileName(legacy!)).toBeNull();
+    const [noError] = readAttachment(c, {});
+    expect(readAttachmentFileName(noError!)).toBeNull();
+  });
+
+  it("进行中（只有 start，没有结果）→ null", () => {
+    const c = clock();
+    const [seg] = pairTraceSegments([{ t: ++c.t, k: "tool", s: "start", name: "read_attachment" }]);
+    expect(readAttachmentFileName(seg!)).toBeNull();
+  });
+
+  it("失败时不用结果里的《》（失败段不读 out）；非 read_attachment 工具一律 null", () => {
+    const c = clock();
+    const [seg] = pairTraceSegments([
+      { t: ++c.t, k: "tool", s: "start", name: "read_attachment" },
+      { t: ++c.t, k: "tool", s: "end", name: "read_attachment", status: "failed", out: "《不该取》" },
+    ]);
+    expect(readAttachmentFileName(seg!)).toBeNull();
+
+    const c2 = clock();
+    const [other] = pairTraceSegments([
+      { t: ++c2.t, k: "tool", s: "start", name: "read_url" },
+      { t: ++c2.t, k: "tool", s: "end", name: "read_url", out: readAttachmentOut("a.pdf", "x") },
+    ]);
+    expect(readAttachmentFileName(other!)).toBeNull();
   });
 });

@@ -66,3 +66,34 @@ test("read_attachment exposes unavailable and internal-auth errors without ticke
     globalThis.fetch = originalFetch;
   }
 });
+
+test("read_attachment surfaces the server message (with the file name) on 5xx", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 存储读不到 / 解析不了：服务端提示带《文件名》，过程流工具行靠它显示是哪个文件
+    const message =
+      "文件《EBOI2025000023-客服部.xls》读取失败（存储异常）。可向用户求助或标注缺件继续，不要凭空补数据。";
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "storage_error", message }), { status: 500 });
+    await assert.rejects(readAttachment.run({ file_id: "file-1" }), (error: Error) => {
+      assert.equal(error.message, message);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("read_attachment falls back to a neutral message when a 5xx has no server body", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 网关/代理直接返回的错误页：没有服务端提示，兜底文案不臆断原因（不说「存储异常」）
+    globalThis.fetch = async () => new Response("<html>bad gateway</html>", { status: 502 });
+    await assert.rejects(readAttachment.run({ file_id: "file-1" }), (error: Error) => {
+      assert.match(error.message, /平台服务异常/);
+      assert.doesNotMatch(error.message, /存储异常/);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -3049,21 +3049,23 @@ class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
             id=asset_uuid, is_uploaded=True, is_deleted=False).first()
         if asset is None:
             return self._not_found(normalized_id)
+        filename = (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1]
 
         try:
             with default_storage.open(asset.asset.name, "rb") as f:
                 data = f.read()
-        except Exception:
-            log_exception()
+        except Exception as e:
+            log_exception(e)
             return Response({"error": "storage_error",
-                             "message": "存储异常，暂不可读；可求助用户或标注缺件继续"}, status=500)
+                             "message": f"文件《{filename}》读取失败（存储异常）。"
+                                        "可向用户求助或标注缺件继续，不要凭空补数据"},
+                            status=500)
 
-        filename = (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1]
         from document_parsing import parse_attachment_bytes
         try:
             full_text = parse_attachment_bytes(filename, data)
-        except Exception:
-            log_exception()
+        except Exception as e:
+            log_exception(e)
             return Response({"error": "unparsable_format",
                              "message": f"文件《{filename}》是暂不支持解析的格式，无法提供正文"},
                             status=415)

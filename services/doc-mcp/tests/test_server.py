@@ -38,6 +38,16 @@ class TestReadUrlContract:
         assert "工作表：数据" in r["text"] and "列A | 列B" in r["text"]
         assert r["mime_type"].endswith("spreadsheetml.sheet")
 
+    def test_xls_real_document(self):
+        # Excel 97-2003 二进制表格（.xls）：与 Plane 共用解析包，走 xlrd（openpyxl 读不了）。
+        # 样本用 Plane 侧同一份夹具，两边的解析行为不会漂移
+        fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                               "apps", "api", "plane", "orchestration", "tests", "fixtures", "attachment-legacy.xls")
+        with open(os.path.normpath(fixture), "rb") as f:
+            r = server.call_read_url({"content_base64": _b64(f.read()), "filename": "https://example.com/d.xls"})
+        assert "工作表：客服部" in r["text"] and "一般贸易 | 2025-11-21 | 1250.5 | True" in r["text"]
+        assert "工作表：备注" in r["text"]
+
     def test_docx_real_document(self):
         import docx
         d = docx.Document(); d.add_paragraph("草稿内容")

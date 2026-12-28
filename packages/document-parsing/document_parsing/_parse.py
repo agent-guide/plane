@@ -57,7 +57,8 @@ def parse_attachment_bytes(filename: str, data: bytes) -> str:
     - html/htm：抽正文文本（去 script/style/标签与资源 URL），不直接返源码
     - pdf：pypdf 提取文本（扫描件 pdf 提不出文本，返回空——由调用方标注「图片需人工」）
     - docx：python-docx 段落文本
-    - xlsx/xls：openpyxl 逐表转文本（行内单元格以 ``|`` 分隔）
+    - xlsx：openpyxl 逐表转文本（行内单元格以 ``|`` 分隔）
+    - xls：xlrd 逐表转文本（Excel 97-2003 二进制格式，openpyxl 读不了）
     - pptx：python-pptx 逐页提取形状文本
 
     Raises:
@@ -95,7 +96,7 @@ def parse_attachment_bytes(filename: str, data: bytes) -> str:
     if ext == "doc":
         return _extract_doc_text(data)
 
-    if ext in {"xlsx", "xls"}:
+    if ext == "xlsx":
         import openpyxl
         workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         sheets = []
@@ -107,6 +108,9 @@ def parse_attachment_bytes(filename: str, data: bytes) -> str:
                 rows.append(" | ".join("" if c is None else str(c) for c in row))
             sheets.append(f"# 工作表：{sheet.title}\n" + "\n".join(rows))
         return "\n\n".join(sheets)
+
+    if ext == "xls":
+        return _extract_xls_text(data)
 
     if ext == "pptx":
         from pptx import Presentation
@@ -130,6 +134,59 @@ def parse_attachment_bytes(filename: str, data: bytes) -> str:
         return _extract_odf_text(data, ext)
 
     raise ValueError(f"unsupported attachment type: {ext or '(no extension)'}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# .xls（Excel 97-2003 二进制格式，BIFF）文本提取
+#
+# 与 .xlsx 是两种格式：.xlsx 是 ZIP+XML（openpyxl），.xls 是 OLE2 容器里的
+# BIFF 记录流，只能由 xlrd 读——按扩展名分流到各自的库（pandas / MarkItDown
+# 同此做法）。xlrd 只读值不读显示格式：日期单元格给的是序列号数字，
+# 必须经 xldate_as_datetime 转回日期。
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _xls_cell_text(cell_type: int, value, datemode: int) -> str:
+    """单个 .xls 单元格 → 文本（空单元格为空串，行内以 ``|`` 分隔）。"""
+    import xlrd
+
+    if cell_type in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return ""
+    if cell_type == xlrd.XL_CELL_DATE:
+        try:
+            dt = xlrd.xldate_as_datetime(value, datemode)
+        except xlrd.xldate.XLDateError:
+            return str(value)  # 超出日期范围的异常值：按数字原样给出，不丢数据
+        # 整日日期不带 00:00:00，带时间的保留时分秒
+        return dt.strftime("%Y-%m-%d") if (dt.hour, dt.minute, dt.second) == (0, 0, 0) \
+            else dt.strftime("%Y-%m-%d %H:%M:%S")
+    if cell_type == xlrd.XL_CELL_NUMBER:
+        # BIFF 里整数也存为浮点（98.0）；与 .xlsx 路径一致，整数不带小数位
+        # （超过 2^53 的数值本就不保证精度，保持浮点原样）
+        return str(int(value)) if float(value).is_integer() and abs(value) < 2 ** 53 else str(value)
+    if cell_type == xlrd.XL_CELL_BOOLEAN:
+        return str(bool(value))
+    if cell_type == xlrd.XL_CELL_ERROR:
+        return xlrd.error_text_from_code.get(value, "#VALUE!")
+    return str(value)
+
+
+def _extract_xls_text(data: bytes) -> str:
+    """提取 .xls 全部工作表：每表一段，行内单元格以 ``|`` 分隔，整行空行跳过。"""
+    import xlrd
+
+    book = xlrd.open_workbook(file_contents=data)
+    sheets = []
+    for sheet in book.sheets():
+        rows = []
+        for r in range(sheet.nrows):
+            cell_types = sheet.row_types(r)
+            cell_values = sheet.row_values(r)
+            if all(t in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK) for t in cell_types):
+                continue
+            rows.append(" | ".join(
+                _xls_cell_text(t, v, book.datemode) for t, v in zip(cell_types, cell_values)))
+        sheets.append(f"# 工作表：{sheet.name}\n" + "\n".join(rows))
+    return "\n\n".join(sheets)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

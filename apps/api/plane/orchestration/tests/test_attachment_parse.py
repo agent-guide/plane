@@ -64,6 +64,38 @@ class ParseAttachmentBytesTest(TestCase):
         self.assertIn("列A | 列B", out)
         self.assertIn("1 | x", out)
 
+    def test_xls_text_numbers_dates_and_booleans(self):
+        """Excel 97-2003 二进制表格（.xls）走 xlrd：与 .xlsx 同样的「工作表 + 行内 | 分隔」
+        形态；日期单元格转回日期（原始值是序列号数字 45982.0），整数不带小数位，
+        整行空白不占行，多工作表各成一段。"""
+        from pathlib import Path
+        data = (Path(__file__).parent / "fixtures" / "attachment-legacy.xls").read_bytes()
+        out = parse_attachment_bytes("EBOI2025000023-客服部.xls", data)
+        self.assertEqual(
+            out,
+            "# 工作表：客服部\n"
+            "业务类型 | 出口日期 | 金额 | 是否加急\n"
+            "一般贸易 | 2025-11-21 | 1250.5 | True\n"
+            "进料加工 | 2025-11-22 | 98 | False\n"
+            "\n"
+            "# 工作表：备注\n"
+            "备注 | 无",
+        )
+
+    def test_xlsx_bytes_named_xls_raise(self):
+        # 扩展名 .xls 但字节是 .xlsx（ZIP+XML）：两种格式各走各的库，xlrd 明确拒绝
+        import openpyxl
+        wb = openpyxl.Workbook()
+        wb.active.append(["列A"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        with self.assertRaises(Exception):
+            parse_attachment_bytes("a.xls", buf.getvalue())
+
+    def test_corrupt_xls_raises(self):
+        with self.assertRaises(Exception):
+            parse_attachment_bytes("a.xls", b"not a real xls")
+
     def test_pptx_slides(self):
         from pptx import Presentation
         prs = Presentation()

@@ -160,3 +160,46 @@ class AttachmentReadTests(AgentAskTestBase):
         self.client.defaults.pop("HTTP_X_ORCHESTRATION_TOKEN", None)
         self.assertEqual(self._post(str(asset.id)).status_code, 401)
         self.assertEqual(self._get(str(asset.id), ticket="anything").status_code, 401)
+
+    def test_legacy_xls_attachment_is_parsed(self):
+        """Excel 97-2003 二进制表格（.xls）可读——回归：此前与 .xlsx 一并交给
+        openpyxl，读不了并落到「存储异常」500。"""
+        from pathlib import Path
+        data = (Path(__file__).parent / "fixtures" / "attachment-legacy.xls").read_bytes()
+        asset = self._upload("EBOI2025000023-客服部.xls", data)
+        r = self._post(str(asset.id))
+        self.assertEqual(r.status_code, 200, r.content)
+        body = r.json()
+        self.assertEqual(body["filename"], "EBOI2025000023-客服部.xls")
+        self.assertIn("工作表：客服部", body["text"])
+        self.assertIn("一般贸易 | 2025-11-21 | 1250.5 | True", body["text"])
+
+    def test_unparsable_attachment_is_415_naming_the_file(self):
+        """解析失败返回 415 并带文件名。回归：错误分支自身抛过异常
+        （日志调用漏传异常对象），把 415 变成了 500「存储异常」。"""
+        asset = self._upload("坏表格.xlsx", b"not a real xlsx zip")
+        with self.assertLogs("plane.exception", level="ERROR") as logs:
+            r = self._post(str(asset.id))
+        self.assertEqual(r.status_code, 415, r.content)
+        body = r.json()
+        self.assertEqual(body["error"], "unparsable_format")
+        self.assertIn("《坏表格.xlsx》", body["message"])
+        # 失败必须留痕：日志里是真实原因（解析库抛的异常），不是错误处理自身的异常
+        self.assertIn("BadZipFile", "\n".join(logs.output))
+        self.assertNotIn("TypeError", "\n".join(logs.output))
+
+    def test_storage_failure_is_500_naming_the_file(self):
+        """存储读不到返回 500 storage_error，提示带文件名，真实异常进日志。"""
+        from unittest import mock
+
+        asset = self._upload("说明.txt", b"x")
+        # open 定义在存储基类 Storage 上（各后端继承），按基类打桩对任何后端成立
+        with mock.patch("django.core.files.storage.Storage.open",
+                        side_effect=OSError("storage unreachable")):
+            with self.assertLogs("plane.exception", level="ERROR") as logs:
+                r = self._post(str(asset.id))
+        self.assertEqual(r.status_code, 500, r.content)
+        body = r.json()
+        self.assertEqual(body["error"], "storage_error")
+        self.assertIn("《说明.txt》", body["message"])
+        self.assertIn("storage unreachable", "\n".join(logs.output))

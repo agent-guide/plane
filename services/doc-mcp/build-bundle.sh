@@ -28,6 +28,7 @@ dependencies = [
     "pypdf==7.0.1",
     "python-docx==1.2.0",
     "openpyxl==3.1.2",
+    "xlrd==2.0.2",
     "python-pptx==1.0.2",
     "olefile==0.47",
 ]

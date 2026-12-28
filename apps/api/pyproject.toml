@@ -92,6 +92,8 @@ dependencies = [
     "pypdf==7.0.1",
     "python-docx==1.2.0",
     "python-pptx==1.0.2",
+    # .xls（Excel 97-2003 二进制格式）读取；.xlsx 走 openpyxl
+    "xlrd==2.0.2",
     "olefile==0.47",
     # 文档解析单一权威源（编排域注入与 doc-mcp 共用；本地路径包）
     "document-parsing",

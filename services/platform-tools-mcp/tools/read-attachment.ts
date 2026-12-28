@@ -61,7 +61,13 @@ export const readAttachment: McpTool = {
       throw new Error(data?.message ?? "文件是暂不支持解析的格式，无法提供正文。请标注缺件并告知用户。");
     }
     if (!res.ok) {
-      throw new Error(`附件读取失败（${res.status}，存储异常）。可向用户求助或标注缺件继续，不要凭空补数据。`);
+      // 服务端提示带文件名（「文件《名》读取失败（存储异常）…」）——过程流的
+      // 工具行「读取了文件《名》· 失败」从错误原文里取名，必须原样透出；
+      // 取不到（网关/代理直接返回的错误页）才用兜底文案
+      const data = await res.json().catch(() => null);
+      throw new Error(
+        data?.message ?? `附件读取失败（${res.status}，平台服务异常）。可向用户求助或标注缺件继续，不要凭空补数据。`
+      );
     }
     const data = await res.json();
     const header = `《${data.filename}》${data.offset > 0 ? `（续读，自第 ${data.offset} 字符）` : ""}`;

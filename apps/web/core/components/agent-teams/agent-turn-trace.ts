@@ -127,6 +127,24 @@ export function roundConclusionBody(
   return narrationPlan(pairTraceSegments(trace ?? []), isCurrent, roundOutput).conclusion;
 }
 
+/** read_attachment 工具行显示的附件文件名；取不到返回 null。
+
+    工具调用的参数没有记进留痕（只有 file_id，且网关没把参数带到 Plane），
+    文件名只能从 read_attachment 工具自己的结果 / 错误原文里取——两处都是
+    services/platform-tools-mcp/tools/read-attachment.ts 与 Plane 内部取件接口
+    定好的 `《文件名》` 形态（改一处必须同步另一处）：
+    - 成功：结果正文以 `《文件名》` 开头。留痕里的结果有长度上限，长附件的
+      JSON 信封会被截断成非法 JSON，所以按《》定位，不解析信封；
+    - 失败：存储读不到 / 格式解析不了的提示是 `文件《文件名》…`；文件编号
+      不存在、内部认证失败等无从得知文件名，返回 null。
+    历史记录同样适用（成功与「格式不支持」两类历史行也能显示出文件名）。 */
+export function readAttachmentFileName(seg: TraceSeg): string | null {
+  if (seg.kind !== "tool" || seg.startName !== "read_attachment") return null;
+  const source = seg.failed ? (seg.error ?? "") : (seg.out ?? "");
+  const hit = seg.failed ? source.match(/文件《([^《》\n]+)》/) : source.match(/《([^《》\n]+)》/);
+  return hit ? hit[1] : null;
+}
+
 /** 未成功工具行的轻重——只看确定事实，不推断调用之间是否「重试」。按下述顺序判定：
     1. 本轮终态失败 → 醒目（失败轮里的未成功行都是排障线索）；
     2. 进行中（running / retrying，或未提供轮次状态但正在展示进行态）→ 尚未定，弱；

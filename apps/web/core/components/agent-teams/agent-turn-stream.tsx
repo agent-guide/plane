@@ -22,6 +22,7 @@ import {
   failureIsWeak,
   narrationPlan,
   pairTraceSegments,
+  readAttachmentFileName,
   type TraceSeg,
 } from "@/components/agent-teams/agent-turn-trace";
 
@@ -197,6 +198,12 @@ export const AgentTurnStream = ({ trace, isCurrent, nowTick, roundStatus, output
         } catch {
           /* 保留原文 */
         }
+      } else if (lower === "read_attachment") {
+        // 平台附件读取：文件名从工具结果 / 错误原文里取（见 readAttachmentFileName）。
+        // 进行中、或文件编号不存在时取不到文件名，只显示动作；与沙箱读文件同一说法
+        Icon = FileText;
+        verbKey = "agent_teams_trace_verb_read";
+        object = readAttachmentFileName(sg) ?? "";
       } else if (lower === "read" || lower.startsWith("read ")) {
         Icon = FileText;
         verbKey = "agent_teams_trace_verb_read";
