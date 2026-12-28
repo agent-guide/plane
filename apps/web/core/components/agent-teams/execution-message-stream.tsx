@@ -154,6 +154,13 @@ function MarkerRow({ tone, children }: { tone?: "danger"; children: React.ReactN
 /** 人气泡（复用共享 ChatBubble——人的消息形态）：自己的消息右对齐（sage 底）、
     他人的左对齐（侧由调用方按 answered_by/actor 判定）。meta 两行＝
     成员名·时间（右）+ 动作标注；body=答复/理由正文；答复附件挂下载。 */
+
+/** 答复附件的下载地址：走工作区级端点，不带项目。确认卡上传的附件是工作区级、
+    不属于任何项目，项目级端点按「附件属于本项目」查会直接 404（12-28 生产实证：
+    步骤卡上的附件点了报「无法从网站上提取文件」）。工作区级端点对两类附件都放行。 */
+const answerAttachmentDownloadSrc = (assetId: string, workspaceSlug: string) =>
+  getEditorAssetDownloadSrc({ assetId, workspaceSlug }) ?? "#";
+
 function HumanBubble({
   label,
   body,
@@ -164,7 +171,6 @@ function HumanBubble({
   attachments,
   supplements = [],
   workspaceSlug,
-  projectId,
   mine = true,
 }: {
   label: React.ReactNode;
@@ -177,7 +183,6 @@ function HumanBubble({
   attachments?: Array<{ id: string; name: string }>;
   supplements?: BranchSupplement[];
   workspaceSlug: string;
-  projectId: string;
   mine?: boolean;
 }) {
   const timeText = (() => {
@@ -223,7 +228,7 @@ function HumanBubble({
                       return (
                         <a
                           key={assetId}
-                          href={getEditorAssetDownloadSrc({ assetId, workspaceSlug, projectId }) ?? "#"}
+                          href={answerAttachmentDownloadSrc(assetId, workspaceSlug)}
                           download={attachment?.name}
                           className="rounded bg-layer-3/60 px-1.5 py-0.5 text-caption-sm-regular text-secondary transition-colors hover:bg-layer-3 hover:text-accent-primary"
                         >
@@ -242,7 +247,7 @@ function HumanBubble({
             {commonAttachments.map((a) => (
               <a
                 key={a.id}
-                href={getEditorAssetDownloadSrc({ assetId: a.id, workspaceSlug, projectId }) ?? "#"}
+                href={answerAttachmentDownloadSrc(a.id, workspaceSlug)}
                 download={a.name}
                 className="rounded bg-layer-3/60 px-1.5 py-0.5 text-caption-sm-regular text-secondary transition-colors hover:bg-layer-3 hover:text-accent-primary"
               >
@@ -475,7 +480,6 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   body={[picked, event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
                   workspaceSlug={workspaceSlug}
-                  projectId={projectId}
                 />
               ),
             });
@@ -515,7 +519,6 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   attachments={event.attachments}
                   supplements={event.branchSupplements ?? []}
                   workspaceSlug={workspaceSlug}
-                  projectId={projectId}
                 />
               ),
             });
