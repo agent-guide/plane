@@ -62,9 +62,17 @@ export function useWorkItemRuntime(
   // [refreshInterval, ...] 为依赖，内联箭头函数每次渲染都是新引用——
   // 面板每秒秒跳重渲染会把 2s 的 setTimeout 反复清掉，轮询静默失效
   // （2026-11-05 服务端日志实证：请求间隔 20-60s）
+  //
+  // 但这个引用必须在数据第一次回来时换一次：SWR 只在挂载时和函数引用变化时
+  // 重新评估间隔。挂载那一刻数据还没到，建卡超过宽限期的旧卡按规则拿到 0，
+  // 定时器从此不再启动——执行中、等待确认的卡页面都不会自动刷新，新出现的
+  // 确认单要手动刷新才看得到（2026-12-28 生产与本机实证）。
+  const [hasLoaded, setHasLoaded] = useState(false);
   const pollInterval = useCallback(
     (latest: OrchestrationWorkItemRuntime | null | undefined) => runtimeRefreshInterval(latest, createdAt),
-    [createdAt]
+    // hasLoaded 不在函数体里用：它是为了让 SWR 在数据回来后重新评估一次间隔。
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 有意多带一个依赖以更换函数引用
+    [createdAt, hasLoaded]
   );
   // 执行中 2s 轮询（准直播），终态停；新卡未绑定仅在 30s 宽限期轮询。dedupingInterval 降到
   // 1s：轮询 revalidate 带 WITH_DEDUPE，默认 2s 去重窗与 2s 轮询同窗会吞拍
@@ -94,6 +102,9 @@ export function useWorkItemRuntime(
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- executions 派生自 summary
     [summary]
   );
+  useEffect(() => {
+    if (summary !== undefined) setHasLoaded(true);
+  }, [summary]);
   const loading = isLoading && !summary;
   const [answeringById, setAnsweringById] = useState<Record<string, string>>({});
   const [cancelling, setCancelling] = useState(false);
