@@ -175,6 +175,9 @@ def _ensure_pending_approval(execution, member, node_ref: str = "human", *, defa
         )
         contents = [(((p.result or {}).get("conclusion") or (p.result or {}).get("output") or "").strip())
                     for p in priors]
+        from .answer_content import direct_parent_answer_context, without_asset_references
+        reference_ids, _context_attachments = direct_parent_answer_context(execution, definition, node_ref)
+        contents = [without_asset_references(content, reference_ids) for content in contents]
         contents = [c for c in contents if c]
         if contents:
             question = (question + "\n\n" if question else "") + "\n\n".join(contents)

@@ -23,6 +23,7 @@ import { Bot, FileBox } from "lucide-react";
 import { useAgentApprovalsSelection } from "@/components/agent-teams/approvals-context";
 import { ApprovalAnswerArea } from "@/components/agent-teams/approval-answer";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
+import { ApprovalContextAttachments } from "@/components/agent-teams/approval-context-attachments";
 import { ApprovalReturnNote, isReturnPanelError } from "@/components/agent-teams/approval-redo-flow";
 import { AgentArtifactPreviewModal } from "@/components/agent-teams/artifact-preview-modal";
 import { useAgentTeamsLinks } from "@/components/agent-teams/helper";
@@ -159,6 +160,7 @@ export const AgentApprovalDetailPane = observer(function AgentApprovalDetailPane
             as the artifact preview. Empty question falls back to the
             generic approve-now copy. */}
         <MarkdownPreview content={selected.question || t("agent_teams_panel_approve_now")} />
+        <ApprovalContextAttachments workspaceSlug={workspaceSlug} attachments={selected.contextAttachments ?? []} />
         {/* 确认单为什么重新出现：工作被退回到这一步，或上游被退回。 */}
         {selected.returnNote ? <ApprovalReturnNote note={selected.returnNote} /> : null}
 

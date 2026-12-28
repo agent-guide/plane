@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 // components
 import { ApprovalAnswerArea } from "@/components/agent-teams/approval-answer";
 import { ApprovalAttachmentUpload, type AnswerAttachment } from "@/components/agent-teams/approval-attachments";
+import { ApprovalContextAttachments } from "@/components/agent-teams/approval-context-attachments";
 import { ApprovalReturnNote } from "@/components/agent-teams/approval-redo-flow";
 import { MarkdownPreview } from "@/components/agent-teams/markdown-preview";
 // services
@@ -79,6 +80,7 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
         content={approval.question || approval.taskTitle || ""}
         className="prose-p:my-1 prose-p:leading-5 text-body-xs-regular leading-5"
       />
+      <ApprovalContextAttachments workspaceSlug={workspaceSlug} attachments={approval.contextAttachments ?? []} />
       {/* 确认单为什么重新出现：工作被退回到这一步，或上游被退回。 */}
       {approval.returnNote ? <ApprovalReturnNote note={approval.returnNote} /> : null}
       {isNextStepOnly && !approval.humanDecided && (approval.contextArtifacts?.length ?? 0) > 0 ? (

@@ -26,7 +26,9 @@ from rest_framework.response import Response
 from . import services, workflows
 from .issue_activity import child_cards_json
 from .issue_status_actions import repair_issue_status
-from .answer_content import valid_answer_attachment_ids, choice_target
+from .answer_content import (
+    choice_target, direct_parent_answer_context, valid_answer_attachment_ids, without_asset_references,
+)
 from .execution_context import answer_attachment_results
 from .models import (
     AgentTeam, AgentTeamMember, BusinessApproval, ProjectTeamBinding,
@@ -340,6 +342,10 @@ def _approval_json(a: BusinessApproval):
             "attachments": [{"id": str(asset.id), "name": (asset.attributes or {}).get("name")
                              or asset.asset.name.rsplit("/", 1)[-1]} for asset in branch_assets],
         })
+    if node.get("type") == "human_approval":
+        reference_ids, context_attachments = direct_parent_answer_context(e, definition, a.node_ref)
+    else:
+        reference_ids, context_attachments = [], []
     return {
         "id": a.id, "executionId": a.execution_id, "nodeRef": a.node_ref, "kind": a.kind,
         # 这张确认单属于哪一步：确认卡标题写明「等待确认 · 步骤名」。
@@ -348,7 +354,9 @@ def _approval_json(a: BusinessApproval):
         # 人工决定的分派节点从不调模型，确认单上没有「让系统重新判断」可点。
         "humanDecided": is_branch_selection and bool(node.get("byHuman")),
         "nextSteps": next_steps,
-        "question": a.question, "options": a.options, "freeText": a.free_text,
+        # 新生成的确认单已存净正文；这里同源清理旧落库数据，老卡也不再露出 file_id。
+        "question": without_asset_references(a.question, reference_ids), "options": a.options, "freeText": a.free_text,
+        "contextAttachments": context_attachments,
         "branchSupplements": branch_supplements,
         "returnNote": _return_note(a, node),
         "result": a.result, "reason": a.reason,

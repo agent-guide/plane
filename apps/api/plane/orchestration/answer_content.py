@@ -3,6 +3,7 @@
 """人工确认与兜底选路共用的作答内容组装、附件处理和节点产出保存。"""
 
 import logging
+import re
 from collections.abc import Callable
 
 from django.db import transaction
@@ -10,6 +11,56 @@ from django.db import transaction
 from .services import TeamDomainError
 
 logger = logging.getLogger(__name__)
+
+
+def direct_parent_answer_context(execution, definition: dict, node_ref: str) -> tuple[list[str], list[dict]]:
+    """直接上游当前成功轮的附件：引用 ID 全集 + 当前可下载的文件清单。
+
+    节点 output 里的 file_id 供数字员工读取；人工确认单另用这份结构化附件，
+    不把机器引用当正文展示。只读当前目标实际继承的公共输出与对应方向输出，
+    不使用作答后合并了公共/方向附件的 approval.attachment_ids 反推归属。
+    """
+    from plane.db.models import FileAsset
+    from .node_runtime import NodeRuntimeRecord
+    parent_edges = [edge for edge in (definition.get("edges") or []) if edge.get("target") == node_ref]
+    parent_keys = {edge.get("source") for edge in parent_edges}
+    branch_labels = {
+        parent: {edge.get("label") for edge in parent_edges if edge.get("source") == parent and edge.get("label")}
+        for parent in parent_keys
+    }
+    records = NodeRuntimeRecord.objects.filter(
+        execution=execution, node_key__in=parent_keys, status=NodeRuntimeRecord.Status.SUCCESS)
+    reference_ids = []
+    for record in records:
+        result = record.result or {}
+        texts = [str(result.get("output") or "")]
+        texts.extend(str(item.get("output") or "") for item in (result.get("branchSupplements") or [])
+                     if item.get("branch") in branch_labels[record.node_key])
+        for text in texts:
+            reference_ids.extend(re.findall(r"file_id=([0-9a-fA-F-]{32,36})", text))
+    reference_ids = list(dict.fromkeys(reference_ids))
+    if not reference_ids:
+        return [], []
+    assets = FileAsset.objects.filter(
+        id__in=reference_ids, is_uploaded=True, is_deleted=False).order_by("created_at")
+    attachments = [{
+        "id": str(asset.id),
+        "name": (asset.attributes or {}).get("name") or asset.asset.name.rsplit("/", 1)[-1],
+    } for asset in assets]
+    return reference_ids, attachments
+
+
+def without_asset_references(text: str, reference_ids: list[str]) -> str:
+    """从人工正文中移除后端生成的附件引用块；只匹配直接上游输出中的引用 ID。
+
+    不做通用 UUID 正则清洗，用户自己写的其他编号或业务内容不受影响。
+    """
+    cleaned = text
+    for asset_id in reference_ids:
+        cleaned = re.sub(
+            rf"^[ \t]*- [^\n]*\n[ \t]*file_id={re.escape(str(asset_id))}[ \t]*(?:\n|$)",
+            "", cleaned, flags=re.MULTILINE)
+    return cleaned.strip()
 
 
 def valid_answer_attachment_ids(approval, requested: list[str], *, include_all_mounted=True) -> list[str]:

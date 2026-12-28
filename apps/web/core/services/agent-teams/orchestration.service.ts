@@ -971,6 +971,8 @@ export interface OrchestrationApproval {
   createdAt: string;
   /** 已挂载答复附件（C7）：刷新后面板按此恢复附件列表。 */
   attachments?: { id: string; name: string }[];
+  /** 当前确认单直接上游答复的附件：在确认依据处直接下载，不暴露 file_id。 */
+  contextAttachments?: { id: string; name: string }[];
   /** 人工审批节点（通过/驳回）：默认形态驳回=把工作退回上游某一步，可附理由/附件。 */
   humanNode?: boolean;
   /** 这张确认单为什么重新出现：工作被退回到这一步，或上游被退回、这一步要在它完成后重新确认。 */

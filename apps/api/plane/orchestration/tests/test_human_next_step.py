@@ -559,6 +559,50 @@ class BranchSupplementTests(HumanNextStepTestBase):
         self.assertEqual(event["branchSupplements"][0]["attachments"], [
             {"id": str(assets[0].id), "name": "enter.txt"}])
 
+    def test_next_confirmation_has_downloadable_answer_attachments_without_machine_ids(self):
+        from plane.db.models import FileAsset
+        from plane.orchestration.views import _approval_json
+        execution, approval, _ = self._waiting(approvers=[str(self.owner.id)], mode="multiple")
+        asset = FileAsset.objects.create(
+            workspace=self.ws, user=self.owner, asset=f"answers/{approval.id}.pdf",
+            attributes={"name": "合同.pdf"}, size=100, is_uploaded=True)
+        sibling_asset = FileAsset.objects.create(
+            workspace=self.ws, user=self.owner, asset=f"answers/{approval.id}-sibling.pdf",
+            attributes={"name": "兄弟分支.pdf"}, size=100, is_uploaded=True)
+        response = self._answer(approval, {
+            "decision": "approved", "reason": "申报地海关：徐州海关", "selectedBranches": ["Enter", "Fix"],
+            "attachment_ids": [str(asset.id)],
+            "branchSupplements": [{"branch": "Fix", "reason": "另一分支专用",
+                                   "attachmentIds": [str(sibling_asset.id)]}],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        # 数字员工消费的节点 output 保留 file_id，不能为了人的展示破坏读取链。
+        source_output = self._record(execution, CONFIRM).result["output"]
+        self.assertIn(f"file_id={asset.id}", source_output)
+        self.assertIn(str(sibling_asset.id),
+                      self._record(execution, CONFIRM).result["branchSupplements"][0]["output"])
+
+        target = self._record(execution, ENTER)
+        target.status = NodeRuntimeRecord.Status.RUNNING
+        target.save(update_fields=["status"])
+        on_human_handoff(execution_id=execution.id, event_id="handoff:enter:with-asset",
+                         member=None, node_ref=ENTER)
+        next_approval = BusinessApproval.objects.get(
+            execution=execution, node_ref=ENTER, result=BusinessApproval.Result.PENDING)
+        body = _approval_json(next_approval)
+        self.assertIn("申报地海关：徐州海关", body["question"])
+        self.assertNotIn(str(asset.id), body["question"])
+        self.assertNotIn("合同.pdf", body["question"])
+        self.assertEqual(body["contextAttachments"], [{"id": str(asset.id), "name": "合同.pdf"}])
+
+        # 旧确认单的 question 已带引用块：接口投影同源清理，不必重写历史数据。
+        next_approval.question = f"{next_approval.question}\n- 合同.pdf\n  file_id={asset.id}"
+        next_approval.save(update_fields=["question"])
+        legacy = _approval_json(next_approval)
+        self.assertNotIn("file_id=", legacy["question"])
+        self.assertNotIn(str(asset.id), legacy["question"])
+        self.assertEqual(legacy["contextAttachments"], body["contextAttachments"])
+
     def test_shared_asset_can_be_deleted_only_after_its_last_reference_is_removed(self):
         from django.core.files.base import ContentFile
         from django.core.files.storage import default_storage
