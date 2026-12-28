@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Running · agent will pick it up",
   "agent_teams_chat_shared": "Shared to \"{name}\"",
   "agent_teams_chat_shared_to": "Shared to \"{name}\"",
-  "agent_teams_panel_retry_node": "Re-run \"{node}\"",
+  "agent_teams_panel_retry_node": "Run \"{node}\" again. If it succeeds, the following steps will continue. Other completed steps are not affected.",
   "agent_teams_panel_retry_full": "Run all steps from the beginning",
   "agent_teams_panel_retry_no_checkpoint": "No completed steps yet — everything will run from the beginning",
   "agent_teams_panel_retrying_text": "Retrying…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "This digital worker is temporarily unavailable. Please try again later",
   "agent_teams_error_gateway_rejected": "The operation could not be completed. Please contact an administrator",
   "agent_teams_error_gateway_credential_pending": "The connection to this digital worker is not ready yet. Please contact an administrator",
-  "agent_teams_error_gateway_server_error": "The service is temporarily unavailable. Please try again later",
+  "agent_teams_error_gateway_server_error": "This digital employee run failed. Try again",
   "agent_teams_trace_think": "Thinking…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "The agent repeatedly failed to complete the routing decision in time.",
   "agent_teams_dispatch_reason_generic": "Automatic dispatch failed several times.",
   "agent_teams_dispatch_handoff_action": "Choose a path below to continue without rerunning the work item.",
-  "agent_teams_dispatch_terminal_action": "Retry the work item; if the problem persists, ask an administrator to check the dispatch configuration."
+  "agent_teams_dispatch_terminal_action": "Retry the work item; if the problem persists, ask an administrator to check the dispatch configuration.",
+  "agent_teams_error_connection_verification_failed": "The connection check failed. Ask an administrator to check the deployment and access credential"
 }

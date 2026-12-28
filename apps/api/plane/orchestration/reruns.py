@@ -51,6 +51,12 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
             approval.save(update_fields=["result", "answered_at", "answered_by", "reason", "return_target",
                                          "updated_at"])
         target = target_def["key"]
+        if kind == "manual_retry":
+            if ex.business_status in ("completed", "cancelled"):
+                raise TeamDomainError("execution_already_terminal", "Only a failed execution can retry a failed node")
+            target_record = ex.node_records.filter(node_key=target).first()
+            if target_record is None or target_record.status != target_record.Status.FAILED:
+                raise TeamDomainError("workflow_node_invalid", "Only a failed node can be retried")
         affected = {target} | descendants(definition, target)
         # source 必须在目标下游；非法显式 target 不得制造无关重置。
         if source_node_key not in affected:
@@ -80,13 +86,17 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
                 record.result = record_dispatch_attempt(record.result, status="pending", advance=True)
             else:
                 if record.status != NodeRuntimeRecord.Status.PENDING:
-                    snapshot_attempt(record, reason=AttemptReason.REDO_REJECT,
-                                     trigger=feedback[:2000])
+                    snapshot_attempt(
+                        record,
+                        reason=(AttemptReason.MANUAL_RETRY if kind == "manual_retry" else AttemptReason.REDO_REJECT),
+                        trigger=feedback[:2000],
+                    )
                 record.failure_retries = 0
             # 驳回意见交给被退回的那一步，重做和重派都带：数字员工在指令里读到它，
             # 人工同事在重新打开的确认单上看到它。途中的步骤不带意见，按新产出重跑。
             record.human_answer = "" if record.node_key != target or target_is_human else feedback
-            if record.node_key == target or (by_key.get(record.node_key) or {}).get("type") == "human_approval":
+            if kind != "manual_retry" and (
+                    record.node_key == target or (by_key.get(record.node_key) or {}).get("type") == "human_approval"):
                 record.result["handback"] = {
                     **handback,
                     "kind": "return" if record.node_key == target else "upstream",
@@ -107,6 +117,10 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
             execution=ex, target_node_key=target, affected_node_keys=affected_keys,
             kind=kind, feedback=feedback, requested_by=requested_by,
         )
+        if kind == "manual_retry" and ex.business_status == "failed":
+            from .execution import transition_execution
+            ex = transition_execution(
+                execution=ex, target="running", event_id=event_id, allow_failed_retry=True)
         defer_command(
             idempotency_key=f"rerun:{operation.id}:0",
             task_name="orchestration.rerun_subgraph",
@@ -114,6 +128,20 @@ def create_rerun(*, execution, source_node_key: str, target_def: dict, feedback:
         )
         ex = refresh_execution_status(ex, event_id=event_id)
         return ex, operation
+
+
+def retry_failed_node(*, execution, node_key: str, requested_by) -> tuple:
+    """在当前执行里重试失败节点；不新建整卡执行，不带驳回语义。"""
+    from .execution_context import frozen_definition
+    definition = frozen_definition(execution)
+    target = next((node for node in (definition.get("nodes") or []) if node.get("key") == node_key), None)
+    if target is None:
+        raise TeamDomainError("workflow_node_invalid", "Unknown workflow node")
+    return create_rerun(
+        execution=execution, source_node_key=node_key, target_def=target,
+        feedback="", event_id=f"manual-retry:{node_key}:{timezone.now().isoformat()}", kind="manual_retry",
+        requested_by=requested_by,
+    )
 
 
 def handle_rerun(rerun_id: str) -> None:
@@ -128,7 +156,13 @@ def handle_rerun(rerun_id: str) -> None:
     if operation.status in (ExecutionRerun.Status.READY, ExecutionRerun.Status.CANCELLED):
         return
     ex = operation.execution
-    if ex.business_status in ("completed", "failed", "cancelled"):
+    if ex.business_status == "failed" and operation.kind == "manual_retry":
+        # 清引擎前的并发窗口里 DAG 可能又报了 failed；只允许这条专用恢复链重开。
+        from .execution import transition_execution
+        ex = transition_execution(
+            execution=ex, target="running", event_id=f"manual-retry:{operation.id}", allow_failed_retry=True)
+        operation.execution = ex
+    elif ex.business_status in ("completed", "failed", "cancelled"):
         operation.status = ExecutionRerun.Status.CANCELLED
         operation.completed_at = timezone.now()
         operation.save(update_fields=["status", "completed_at", "updated_at"])

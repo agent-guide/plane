@@ -27,6 +27,7 @@ class AttemptReason:
     ASK_ANSWER = "ask_answer"      # 求助答复后重跑（人参与）
     REDO_REJECT = "redo_reject"    # 驳回后重跑（人参与）
     FAILURE_RETRY = "failure_retry"  # 失败自动重试（机器内部）
+    MANUAL_RETRY = "manual_retry"    # 失败后由人主动重试当前节点（当前执行内恢复）
 
 
 def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
@@ -46,6 +47,9 @@ def snapshot_attempt(record, *, reason: str, trigger: str = "") -> int:
         "status": record.status,
         "output": ((record.result or {}).get("output") or "")[:4000],
         "artifacts": list((record.result or {}).get("artifacts") or []),
+        # 手动重试也保留失败原因；不能只留 output 而把 error_normalized 丢掉。
+        "errorCode": ((record.result or {}).get("error_normalized") or {}).get("code"),
+        "errorDetail": ((record.result or {}).get("error_normalized") or {}).get("detail"),
         "trace": list(record.trace or []),
         "reason": reason,
         "trigger": (trigger or "")[:2000],
@@ -116,6 +120,8 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
             "output": (s.get("output") or "")[:4000],
             "artifacts": list(s.get("artifacts") or []),
             "trace": s.get("trace") or [],
+            "errorCode": s.get("errorCode"),
+            "errorDetail": s.get("errorDetail"),
             "chosenBranches": (_snapshot_dispatch_choices(s)[:1] or [None])[0],
             "redecidedBranches": _snapshot_dispatch_choices(s)[1:],
             "startedAt": s.get("started_at"),
@@ -137,6 +143,7 @@ def rounds_json(record, member_name: str | None = None) -> list[dict]:
         "output": output[:4000],
         "artifacts": list(raw_result.get("artifacts") or []),
         "errorCode": error_code,
+        "errorDetail": normalized.get("detail") if isinstance(normalized, dict) else None,
         "trace": record.trace or [],
         # 当前轮的分派结果：第一次判断与之后的重新判断都留着。
         "chosenBranches": (_dispatch_choices(raw_result)[:1] or [None])[0],

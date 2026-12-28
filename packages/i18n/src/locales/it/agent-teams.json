@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "In esecuzione · l'agente la leggerà automaticamente",
   "agent_teams_chat_shared": "Condiviso su \"{name}\"",
   "agent_teams_chat_shared_to": "Condiviso su \"{name}\"",
-  "agent_teams_panel_retry_node": "Esegui di nuovo \"{node}\"",
+  "agent_teams_panel_retry_node": "Esegui di nuovo \"{node}\". In caso di successo, i passaggi successivi continueranno. Gli altri passaggi completati non saranno interessati.",
   "agent_teams_panel_retry_full": "Esegui tutto dall'inizio",
   "agent_teams_panel_retry_no_checkpoint": "Nessun passo completato: verrà eseguito tutto dall'inizio",
   "agent_teams_panel_retrying_text": "Nuovo tentativo…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Questo lavoratore digitale è temporaneamente non disponibile. Riprova più tardi",
   "agent_teams_error_gateway_rejected": "L'operazione non è stata completata. Contatta un amministratore",
   "agent_teams_error_gateway_credential_pending": "La connessione a questo lavoratore digitale non è ancora pronta. Contatta un amministratore",
-  "agent_teams_error_gateway_server_error": "Il servizio è temporaneamente non disponibile. Riprova più tardi",
+  "agent_teams_error_gateway_server_error": "Questa esecuzione del dipendente digitale non è riuscita. Riprova",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "L’agente non ha completato la decisione di routing nei tempi previsti per più tentativi.",
   "agent_teams_dispatch_reason_generic": "Il giudizio automatico non è riuscito più volte consecutive.",
   "agent_teams_dispatch_handoff_action": "Scegli un percorso qui sotto per continuare senza rieseguire l’intero elemento di lavoro.",
-  "agent_teams_dispatch_terminal_action": "Riprova l’esecuzione; se il problema persiste, chiedi a un amministratore di controllare la configurazione di assegnazione."
+  "agent_teams_dispatch_terminal_action": "Riprova l’esecuzione; se il problema persiste, chiedi a un amministratore di controllare la configurazione di assegnazione.",
+  "agent_teams_error_connection_verification_failed": "La verifica della connessione non è riuscita. Un amministratore deve controllare distribuzione e credenziali di accesso"
 }

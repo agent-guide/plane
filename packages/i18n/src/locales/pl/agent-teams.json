@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "W trakcie · pracownik odbierze automatycznie",
   "agent_teams_chat_shared": "Udostępniono do „{name}”",
   "agent_teams_chat_shared_to": "Udostępniono do „{name}”",
-  "agent_teams_panel_retry_node": "Uruchom ponownie „{node}\"",
+  "agent_teams_panel_retry_node": "Uruchom ponownie „{node}”. Po powodzeniu kontynuowane będą kolejne kroki. Inne ukończone kroki pozostaną bez zmian.",
   "agent_teams_panel_retry_full": "Uruchom wszystkie kroki od początku",
   "agent_teams_panel_retry_no_checkpoint": "Brak ukończonych kroków — wszystko zostanie uruchomione od początku",
   "agent_teams_panel_retrying_text": "Ponawianie…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Ten cyfrowy pracownik jest chwilowo niedostępny. Spróbuj ponownie później",
   "agent_teams_error_gateway_rejected": "Operacja nie została zakończona. Skontaktuj się z administratorem",
   "agent_teams_error_gateway_credential_pending": "Połączenie z tym cyfrowym pracownikiem nie jest jeszcze gotowe. Skontaktuj się z administratorem",
-  "agent_teams_error_gateway_server_error": "Usługa jest chwilowo niedostępna. Spróbuj ponownie później",
+  "agent_teams_error_gateway_server_error": "To wykonanie cyfrowego pracownika nie powiodło się. Spróbuj ponownie",
   "agent_teams_trace_think": "Myślenie…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Agent wielokrotnie nie ukończył decyzji o trasowaniu na czas.",
   "agent_teams_dispatch_reason_generic": "Automatyczna ocena nie powiodła się kilka razy z rzędu.",
   "agent_teams_dispatch_handoff_action": "Wybierz ścieżkę poniżej, aby kontynuować bez ponownego uruchamiania całego elementu pracy.",
-  "agent_teams_dispatch_terminal_action": "Uruchom element ponownie; jeśli problem będzie się powtarzał, poproś administratora o sprawdzenie konfiguracji przydzielania."
+  "agent_teams_dispatch_terminal_action": "Uruchom element ponownie; jeśli problem będzie się powtarzał, poproś administratora o sprawdzenie konfiguracji przydzielania.",
+  "agent_teams_error_connection_verification_failed": "Sprawdzenie połączenia nie powiodło się. Administrator powinien sprawdzić wdrożenie i dane dostępu"
 }

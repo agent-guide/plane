@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "执行中·员工将自动读取",
   "agent_teams_chat_shared": "已分享到《{name}》",
   "agent_teams_chat_shared_to": "已分享到《{name}》",
-  "agent_teams_panel_retry_node": "重新执行「{node}」",
+  "agent_teams_panel_retry_node": "将重新执行「{node}」，成功后继续后续步骤。其他已完成步骤不受影响。",
   "agent_teams_panel_retry_full": "从头执行全部步骤",
   "agent_teams_panel_retry_no_checkpoint": "本单尚无已完成的步骤，将从头执行",
   "agent_teams_panel_retrying_text": "重试中…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "数字员工暂时不可用，请稍后重试",
   "agent_teams_error_gateway_rejected": "操作未完成，请联系管理员处理",
   "agent_teams_error_gateway_credential_pending": "数字员工的连接尚未就绪，请联系管理员处理",
-  "agent_teams_error_gateway_server_error": "服务暂时不可用，请稍后重试",
+  "agent_teams_error_gateway_server_error": "数字员工本轮执行失败，请重试",
   "agent_teams_trace_think": "思考中…",
   "agent_teams_error_binding_credentials_rejected": "租户 ID 或应用凭据不正确，请核对后重试（凭据需属于该租户）",
   "agent_teams_error_binding_probe_unreachable": "暂时无法连接执行平台，请稍后重试",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "数字员工多次未能在时限内完成判断。",
   "agent_teams_dispatch_reason_generic": "系统自动判断连续多次未成功。",
   "agent_teams_dispatch_handoff_action": "请直接选择下方路径继续，无需重新执行整个工作项。",
-  "agent_teams_dispatch_terminal_action": "请重新执行；若持续出现，请联系管理员检查分派配置。"
+  "agent_teams_dispatch_terminal_action": "请重新执行；若持续出现，请联系管理员检查分派配置。",
+  "agent_teams_error_connection_verification_failed": "连接检查未通过，请联系管理员检查部署和调用凭证"
 }

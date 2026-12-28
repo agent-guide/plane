@@ -264,6 +264,8 @@ _RAW: list[tuple[str, ErrorSpec]] = [
           "Gateway or manager returned a server error (5xx)"),
     _spec("gateway_rejected", "runtime", 0, "admin", False, True,
           "Upstream rejected the request (unclassified, admin should check logs)"),
+    _spec("connection_verification_failed", "runtime", 0, "admin", False, True,
+          "External connection verification failed before the agent turn"),
 ]
 
 REGISTRY: dict[str, ErrorSpec] = dict(_RAW)

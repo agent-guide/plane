@@ -575,6 +575,7 @@ export type AgentErrorCode =
   | "gateway_unreachable"
   | "connection_contract_mismatch"
   | "gateway_rejected"
+  | "connection_verification_failed"
   | "gateway_credential_pending"
   | "gateway_server_error";
 
@@ -603,6 +604,7 @@ export const AGENT_ERROR_MESSAGE_KEYS: Record<AgentErrorCode, string> = {
   gateway_unreachable: "agent_teams_error_gateway_unreachable",
   connection_contract_mismatch: "agent_teams_error_connection_contract_mismatch",
   gateway_rejected: "agent_teams_error_gateway_rejected",
+  connection_verification_failed: "agent_teams_error_connection_verification_failed",
   gateway_credential_pending: "agent_teams_error_gateway_credential_pending",
   gateway_server_error: "agent_teams_error_gateway_server_error",
 };
@@ -675,7 +677,7 @@ export interface OrchestrationTimelineEvent {
 /** 一轮节点执行（12-07 消息流）：agent turn 的一次运行，含本轮完整过程留痕。 */
 export interface OrchestrationRound {
   attempt: number;
-  /** 本轮因何开始：initial（首次）| ask_answer | redo_reject | failure_retry。 */
+  /** 本轮因何开始：initial | ask_answer | redo_reject | failure_retry | manual_retry。 */
   reason: string;
   /** 触发本轮的内容（答复原文/驳回意见），initial 为 null。 */
   trigger: string | null;
@@ -686,8 +688,10 @@ export interface OrchestrationRound {
   startedAt?: string | null;
   /** 本轮结束时刻（历史轮有；当前轮进行中为 null）。 */
   finishedAt: string | null;
-  /** 当前轮的失败错误码（历史轮快照不存错误码）。 */
+  /** 本轮失败错误码；手动重试前的历史轮也保留。 */
   errorCode?: AgentErrorCode | null;
+  /** 本轮失败详情；由后端按错误面契约提供。 */
+  errorDetail?: string | null;
   /** 执行者显示名（§11.2 I 名字冻结：历史回放用当时名）。 */
   memberName?: string | null;
   /** 负责决定下一步的步骤：这一轮第一次判断选中的分支（分派成功才有）。 */
@@ -861,6 +865,19 @@ export async function startExecution(
   return request(`${PJ(workspace, projectId)}/executions/start/`, {
     method: "POST",
     body: JSON.stringify({ issueId, mode }),
+    headers: csrfHeaders(),
+  });
+}
+
+/** 在当前执行里重试失败节点；与整卡 startExecution 是两条独立动作。 */
+export async function retryFailedNode(
+  workspace: string,
+  projectId: string,
+  issueId: string,
+  nodeKey: string
+): Promise<OrchestrationExecution> {
+  return request(`${PJ(workspace, projectId)}/work-items/${issueId}/nodes/${encodeURIComponent(nodeKey)}/retry/`, {
+    method: "POST",
     headers: csrfHeaders(),
   });
 }
@@ -1177,6 +1194,7 @@ export const orchestrationService = {
   upgradeBinding,
   listExecutions,
   startExecution,
+  retryFailedNode,
   getProjectTeamPanel,
   getProjectRuntimeOverview,
   getWorkItemRuntime,

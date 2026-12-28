@@ -22,13 +22,16 @@ from .state_machine import TERMINAL_STATUSES, require_transition
 ENGINE_TERMINAL_MAP = {"success": "completed", "failed": "failed", "cancelled": "cancelled"}
 
 
-def transition_execution(*, execution: WorkItemExecution, target: str, event_id: str) -> WorkItemExecution:
+def transition_execution(*, execution: WorkItemExecution, target: str, event_id: str,
+                         allow_failed_retry: bool = False) -> WorkItemExecution:
     """核心转移：守卫 + 乐观锁 + 终态副作用。
 
     任何失败都不落库、不改内存对象（调用方按 TeamDomainError 处理）。
+    failed→running 只供「重试失败节点」的专用恢复链显式开启；普通事件仍遵守终态吸收。
     """
     current = execution.business_status
-    require_transition(current, target)  # 非法转移 → InvalidTransition(400 语义)
+    if not (allow_failed_retry and current == "failed" and target == "running"):
+        require_transition(current, target)  # 非法转移 → InvalidTransition(400 语义)
     event_id = (event_id or "")[:64]  # last_event_id varchar(64)：幂等锚截断防 DataError
     terminal = target in TERMINAL_STATUSES
     now = dj_tz.now()
@@ -465,6 +468,16 @@ def on_engine_terminal(*, execution_id: str, event_id: str, engine_status: str) 
     from .reruns import active_rerun
     if active_rerun(ex) is not None:
         # clear 会重新激活 run；ready 前的旧成功/失败不得提前结算业务执行。
+        return ex
+    # clear 已 ready 后，旧 DAG 的终态事件仍可能迟到。手动重试的目标节点已经
+    # 重新进入活动态时，这条终态属于重试前快照，不能把恢复中的执行再次结算。
+    from .node_runtime import NodeRuntimeRecord
+    manual = ex.reruns.filter(kind="manual_retry").order_by("-created_at").first()
+    if manual and ex.node_records.filter(
+            node_key=manual.target_node_key,
+            status__in=[NodeRuntimeRecord.Status.PENDING, NodeRuntimeRecord.Status.RUNNING,
+                        NodeRuntimeRecord.Status.RETRYING, NodeRuntimeRecord.Status.WAITING_HUMAN],
+    ).exists():
         return ex
     settled = transition_execution(execution=ex, target=target, event_id=event_id)
     # 终局统一收口活动节点（含 waiting_human）：Airflow sensor 不会立即

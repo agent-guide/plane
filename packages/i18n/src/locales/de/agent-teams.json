@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Läuft · Agent liest automatisch mit",
   "agent_teams_chat_shared": "Auf „{name}“ geteilt",
   "agent_teams_chat_shared_to": "Auf „{name}“ geteilt",
-  "agent_teams_panel_retry_node": "„{node}\" erneut ausführen",
+  "agent_teams_panel_retry_node": "„{node}“ erneut ausführen. Nach erfolgreicher Ausführung werden die nächsten Schritte fortgesetzt. Andere abgeschlossene Schritte bleiben unverändert.",
   "agent_teams_panel_retry_full": "Alle Schritte von vorn ausführen",
   "agent_teams_panel_retry_no_checkpoint": "Noch keine abgeschlossenen Schritte — alles wird von vorn ausgeführt",
   "agent_teams_panel_retrying_text": "Wird wiederholt…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Dieser digitale Mitarbeiter ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
   "agent_teams_error_gateway_rejected": "Der Vorgang konnte nicht abgeschlossen werden. Bitte Administrator kontaktieren",
   "agent_teams_error_gateway_credential_pending": "Die Verbindung zu diesem digitalen Mitarbeiter ist noch nicht bereit. Bitte Administrator kontaktieren",
-  "agent_teams_error_gateway_server_error": "Der Dienst ist vorübergehend nicht verfügbar. Bitte später erneut versuchen",
+  "agent_teams_error_gateway_server_error": "Diese Ausführung des digitalen Mitarbeiters ist fehlgeschlagen. Bitte erneut versuchen",
   "agent_teams_trace_think": "Denken…",
   "agent_teams_error_binding_credentials_rejected": "Mandanten-ID oder Anmeldedaten sind falsch. Die Anmeldedaten müssen zu diesem Mandanten gehören.",
   "agent_teams_error_binding_probe_unreachable": "Die Ausführungsplattform ist derzeit nicht erreichbar. Bitte später erneut versuchen.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Der Agent beendete die Routing-Entscheidung wiederholt nicht rechtzeitig.",
   "agent_teams_dispatch_reason_generic": "Die automatische Entscheidung ist mehrfach fehlgeschlagen.",
   "agent_teams_dispatch_handoff_action": "Wähle unten einen Pfad, um fortzufahren, ohne das gesamte Arbeitselement erneut auszuführen.",
-  "agent_teams_dispatch_terminal_action": "Führe das Arbeitselement erneut aus. Bleibt das Problem bestehen, soll ein Administrator die Zuweisungskonfiguration prüfen."
+  "agent_teams_dispatch_terminal_action": "Führe das Arbeitselement erneut aus. Bleibt das Problem bestehen, soll ein Administrator die Zuweisungskonfiguration prüfen.",
+  "agent_teams_error_connection_verification_failed": "Die Verbindungsprüfung ist fehlgeschlagen. Ein Administrator sollte Bereitstellung und Zugangsdaten prüfen"
 }

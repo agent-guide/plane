@@ -407,6 +407,9 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     retryError,
     retryFromRestart,
     setRetryFromRestart,
+    retryTarget,
+    openNodeRetry,
+    openExecutionRetry,
     handleRetry,
     retryNodeName,
     retryCanResume,
@@ -607,8 +610,14 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                 isCurrentRound={isCurrentNode && isLatest && round.finishedAt == null}
                 isLatestRound={isLatest}
                 at={at}
-                errorCode={isLatest ? event.errorCode : null}
-                errorDetail={isLatest ? event.errorDetail : null}
+                errorCode={round.errorCode ?? (isLatest ? event.errorCode : null)}
+                errorDetail={round.errorDetail ?? (isLatest ? event.errorDetail : null)}
+                onRetry={
+                  !disabled && isCurrentExec && isLatest && round.status === "failed"
+                    ? () => openNodeRetry(event.nodeKey ?? "", event.nodeName || event.nodeKey || "")
+                    : undefined
+                }
+                retrying={retrying}
                 teamId={summary.teamId}
                 nowTick={nowTick}
                 autoRetries={autoRetries}
@@ -743,6 +752,8 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
     activityOperations,
     handleAnswer,
     handleCancel,
+    openNodeRetry,
+    retrying,
     timeline,
   ]);
 
@@ -957,10 +968,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                         variant="secondary"
                         size="lg"
                         disabled={disabled}
-                        onClick={() => {
-                          setRetryFromRestart(false);
-                          setRetryConfirmOpen(true);
-                        }}
+                        onClick={openExecutionRetry}
                         label={t("agent_teams_panel_retry")}
                       />
                     )}
@@ -978,20 +986,26 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
         <div data-prevent-outside-click onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
           <ModalCore isOpen={retryConfirmOpen} handleClose={() => setRetryConfirmOpen(false)} width={EModalWidth.SM}>
             <div className="flex flex-col gap-4 p-6">
-              <h3 className="text-base-medium text-primary">{t("agent_teams_panel_retry")}</h3>
+              <h3 className="text-base-medium text-primary">
+                {retryTarget === "node" ? t("agent_teams_project_retry") : t("agent_teams_panel_retry")}
+              </h3>
               <p className="text-body-sm-regular text-secondary">
-                {t("agent_teams_panel_retry_node", { node: retryNodeName ?? "" })}
+                {retryTarget === "node"
+                  ? t("agent_teams_panel_retry_node", { node: retryNodeName ?? "" })
+                  : t("agent_teams_panel_retry_confirm")}
               </p>
-              {retryCanResume ? null : (
+              {retryTarget === "execution" && !retryCanResume && (
                 <p className="text-body-xs-regular text-placeholder">{t("agent_teams_panel_retry_no_checkpoint")}</p>
               )}
-              <button
-                type="button"
-                onClick={() => setRetryFromRestart((v) => !v)}
-                className="self-start text-left text-body-xs-medium text-tertiary transition-colors hover:text-accent-primary"
-              >
-                {retryFromRestart ? "◉" : "○"} {t("agent_teams_panel_retry_full")}
-              </button>
+              {retryTarget === "execution" && (
+                <button
+                  type="button"
+                  onClick={() => setRetryFromRestart((v) => !v)}
+                  className="self-start text-left text-body-xs-medium text-tertiary transition-colors hover:text-accent-primary"
+                >
+                  {retryFromRestart ? "◉" : "○"} {t("agent_teams_panel_retry_full")}
+                </button>
+              )}
               {retryError && (
                 <p className="rounded bg-danger-subtle px-2.5 py-1.5 text-body-xs-medium text-danger-primary">
                   {retryError}
@@ -1010,9 +1024,13 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   stretch="auto"
                   variant="primary"
                   size="lg"
-                  onClick={() => void handleRetry(retryFromRestart ? "restart" : "resume")}
+                  onClick={() => void handleRetry()}
                   disabled={retrying}
-                  label={retrying ? t("agent_teams_panel_retrying_text") : t("agent_teams_panel_retry")}
+                  label={
+                    retrying
+                      ? t("agent_teams_panel_retrying_text")
+                      : t(retryTarget === "node" ? "agent_teams_project_retry" : "agent_teams_panel_retry")
+                  }
                 />
               </div>
             </div>

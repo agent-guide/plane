@@ -285,43 +285,65 @@ export function useWorkItemRuntime(
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- t 每渲染新引用，既往教训
   }, [refresh, workspaceSlug, projectId, issueId]);
 
-  // 重试=终态后重新受控启动（同工作项新执行，绑定校验链照走）
+  // 节点「重试」与整卡「重新运行」是两条动作：前者原地恢复当前执行，后者新建执行。
   const [retryConfirmOpen, setRetryConfirmOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryFromRestart, setRetryFromRestart] = useState(false);
-  // 确认弹窗上下文：失败的节点名（直陈文案）+ 可续跑（有成功前置步骤才给
-  // 「从头执行全部步骤」的差异选项——无成功节点时两个模式等价，不摆无效选择）
-  const failedStep = steps.find((step) => step.status === "failed");
-  const retryNodeName = failedStep?.name ?? null;
+  const [retryTarget, setRetryTarget] = useState<"node" | "execution">("execution");
+  const [retryNodeKey, setRetryNodeKey] = useState<string | null>(null);
+  const [retryNodeName, setRetryNodeName] = useState<string | null>(null);
   const retryCanResume = steps.some((step) => step.status === "success");
-  // 断点续跑（12-02 定案）：默认 resume（从失败处继续，沿用已完成步骤——地下
-  // 管道界面零标注）；confirm 弹窗次要选项切 restart（从头执行全部步骤）
-  const handleRetry = useCallback(
-    async (mode: "resume" | "restart" = "resume") => {
-      setRetryError(null);
-      setRetrying(true);
-      try {
-        await orchestrationService.startExecution(workspaceSlug, projectId, issueId, mode);
+  const openNodeRetry = useCallback((nodeKey: string, nodeName: string) => {
+    setRetryTarget("node");
+    setRetryNodeKey(nodeKey);
+    setRetryNodeName(nodeName);
+    setRetryError(null);
+    setRetryConfirmOpen(true);
+  }, []);
+  const openExecutionRetry = useCallback(() => {
+    setRetryTarget("execution");
+    setRetryNodeKey(null);
+    setRetryNodeName(null);
+    setRetryFromRestart(false);
+    setRetryError(null);
+    setRetryConfirmOpen(true);
+  }, []);
+  const handleRetry = useCallback(async () => {
+    setRetryError(null);
+    setRetrying(true);
+    try {
+      if (retryTarget === "node") {
+        if (!retryNodeKey) throw new Error("Retry node is missing");
+        await orchestrationService.retryFailedNode(workspaceSlug, projectId, issueId, retryNodeKey);
         setRetryConfirmOpen(false);
-        // 串行有界重拉：终态无轮询可恢复，必须逐次确认（并行无意义）
-        for (let attempt = 0; attempt < 10; attempt += 1) {
-          // oxlint-disable-next-line eslint(no-await-in-loop)
-          await refresh();
-          // oxlint-disable-next-line eslint(no-await-in-loop)
-          const status = (await mutateSummary())?.businessStatus ?? "";
-          if (status && !TERMINAL.has(status)) break;
-          // oxlint-disable-next-line eslint(no-await-in-loop)
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-      } catch (error) {
-        setRetryError((error as Error).message ?? String(error));
-      } finally {
-        setRetrying(false);
+        await refresh();
+        await mutateSummary();
+        return;
       }
-    },
-    [refresh, mutateSummary, workspaceSlug, projectId, issueId]
-  );
+      await orchestrationService.startExecution(
+        workspaceSlug,
+        projectId,
+        issueId,
+        retryFromRestart ? "restart" : "resume"
+      );
+      setRetryConfirmOpen(false);
+      // 整卡终态后重新受控启动：逐次确认，直到新执行离开终态。
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        // oxlint-disable-next-line eslint(no-await-in-loop)
+        await refresh();
+        // oxlint-disable-next-line eslint(no-await-in-loop)
+        const status = (await mutateSummary())?.businessStatus ?? "";
+        if (status && !TERMINAL.has(status)) break;
+        // oxlint-disable-next-line eslint(no-await-in-loop)
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    } catch (error) {
+      setRetryError((error as Error).message ?? String(error));
+    } finally {
+      setRetrying(false);
+    }
+  }, [refresh, mutateSummary, workspaceSlug, projectId, issueId, retryTarget, retryNodeKey, retryFromRestart]);
 
   return {
     // data
@@ -353,6 +375,9 @@ export function useWorkItemRuntime(
     retryError,
     retryFromRestart,
     setRetryFromRestart,
+    retryTarget,
+    openNodeRetry,
+    openExecutionRetry,
     handleRetry,
     retryNodeName,
     retryCanResume,

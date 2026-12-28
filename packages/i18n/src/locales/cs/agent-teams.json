@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Běží · agent ji automaticky přečte",
   "agent_teams_chat_shared": "Sdíleno na „{name}“",
   "agent_teams_chat_shared_to": "Sdíleno na „{name}“",
-  "agent_teams_panel_retry_node": "Znovu spustit „{node}\"",
+  "agent_teams_panel_retry_node": "Znovu spustit „{node}“. Po úspěchu pokračují následující kroky. Ostatní dokončené kroky nejsou ovlivněny.",
   "agent_teams_panel_retry_full": "Spustit všechny kroky od začátku",
   "agent_teams_panel_retry_no_checkpoint": "Žádné dokončené kroky — vše se spustí od začátku",
   "agent_teams_panel_retrying_text": "Opakuji…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Tento digitální pracovník je dočasně nedostupný. Zkuste to později znovu",
   "agent_teams_error_gateway_rejected": "Operace nebyla dokončena. Obraťte se na správce",
   "agent_teams_error_gateway_credential_pending": "Připojení k tomuto digitálnímu pracovníkovi ještě není připraveno. Obraťte se na správce",
-  "agent_teams_error_gateway_server_error": "Služba je dočasně nedostupná. Zkuste to později znovu",
+  "agent_teams_error_gateway_server_error": "Toto spuštění digitálního pracovníka selhalo. Zkuste to znovu",
   "agent_teams_trace_think": "Přemýšlení…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Agent opakovaně nedokončil rozhodnutí o směrování včas.",
   "agent_teams_dispatch_reason_generic": "Automatické posouzení několikrát za sebou selhalo.",
   "agent_teams_dispatch_handoff_action": "Vyberte níže cestu a pokračujte bez opětovného spuštění celé pracovní položky.",
-  "agent_teams_dispatch_terminal_action": "Spusťte položku znovu; pokud problém přetrvává, požádejte administrátora o kontrolu konfigurace přiřazení."
+  "agent_teams_dispatch_terminal_action": "Spusťte položku znovu; pokud problém přetrvává, požádejte administrátora o kontrolu konfigurace přiřazení.",
+  "agent_teams_error_connection_verification_failed": "Kontrola připojení selhala. Administrátor by měl zkontrolovat nasazení a přihlašovací údaje"
 }

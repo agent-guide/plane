@@ -88,6 +88,13 @@ class AgentTurnClient:
         self._prepared = False
         self._cancelled = False
 
+    def _log_failure(self, stage: str, exc: Exception) -> None:
+        """Plane 侧保留部署与线程关联；不记录 bearer、prompt 或附件正文。"""
+        logging.getLogger("plane.orchestration.agent_turn").warning(
+            "agent turn %s failed agent=%s deployment=%s runtime=%s context=%s code=%s err=%s",
+            stage, self._agent_definition_id, self._deployment_id, self._runtime_type,
+            self._log_context, getattr(exc, "code", ""), str(exc)[:500])
+
     # ---------------------------------------------------------------- 准备与打开
 
     def _prepare(self) -> None:
@@ -121,6 +128,7 @@ class AgentTurnClient:
                     raise direct_call.DirectCallError(
                         "connection_contract_mismatch", "invocation response missing id")
         except direct_call.DirectCallError as exc:
+            self._log_failure("prepare", exc)
             raise _as_turn_error(exc) from exc
         self._prepared = True
 
@@ -180,6 +188,7 @@ class AgentTurnClient:
         except urllib.error.HTTPError as exc:
             mapped = direct_call.map_gateway_http_error(exc)
             if mapped.code != "gateway_credential_expired":
+                self._log_failure("open", mapped)
                 raise _as_turn_error(mapped) from exc
         except TimeoutError as exc:
             raise AgentTurnError("timeout", f"gateway turn open timed out: {exc}") from exc
@@ -217,8 +226,9 @@ class AgentTurnClient:
                 payload = detail
             code = (payload.get("error_type") or _fallback_turn_error_code(exc.code)) \
                 if isinstance(payload, dict) else _fallback_turn_error_code(exc.code)
-            raise AgentTurnError(code, f"agent turn rejected: HTTP {exc.code} {detail}",
-                                 detail=payload) from exc
+            error = AgentTurnError(code, f"agent turn rejected: HTTP {exc.code} {detail}", detail=payload)
+            self._log_failure("open", error)
+            raise error from exc
         except TimeoutError as exc:
             raise AgentTurnError("timeout", f"agwmngr turn open timed out: {exc}") from exc
         except OSError as exc:

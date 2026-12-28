@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "En ejecución · el empleado lo leerá automáticamente",
   "agent_teams_chat_shared": "Compartido a «{name}»",
   "agent_teams_chat_shared_to": "Compartido a «{name}»",
-  "agent_teams_panel_retry_node": "Reejecutar «{node}»",
+  "agent_teams_panel_retry_node": "Volver a ejecutar «{node}». Si se completa correctamente, continuarán los pasos siguientes. Los demás pasos completados no se verán afectados.",
   "agent_teams_panel_retry_full": "Ejecutar todo desde el principio",
   "agent_teams_panel_retry_no_checkpoint": "Aún no hay pasos completados; se ejecutará todo desde el principio",
   "agent_teams_panel_retrying_text": "Reintentando…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Este trabajador digital no está disponible temporalmente. Inténtelo de nuevo más tarde",
   "agent_teams_error_gateway_rejected": "La operación no se pudo completar. Contacte con un administrador",
   "agent_teams_error_gateway_credential_pending": "La conexión con este trabajador digital aún no está lista. Contacte con un administrador",
-  "agent_teams_error_gateway_server_error": "El servicio no está disponible temporalmente. Inténtelo de nuevo más tarde",
+  "agent_teams_error_gateway_server_error": "Esta ejecución del empleado digital falló. Inténtalo de nuevo",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "El ID de inquilino o la credencial es incorrecto. La credencial debe pertenecer a este inquilino.",
   "agent_teams_error_binding_probe_unreachable": "No se puede conectar con la plataforma de ejecución ahora mismo. Inténtalo de nuevo más tarde.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "El agente no completó la decisión de enrutamiento a tiempo en varios intentos.",
   "agent_teams_dispatch_reason_generic": "El juicio automático falló varias veces seguidas.",
   "agent_teams_dispatch_handoff_action": "Elige una ruta abajo para continuar sin volver a ejecutar todo el elemento de trabajo.",
-  "agent_teams_dispatch_terminal_action": "Vuelve a ejecutarlo; si el problema persiste, pide a un administrador que revise la configuración de asignación."
+  "agent_teams_dispatch_terminal_action": "Vuelve a ejecutarlo; si el problema persiste, pide a un administrador que revise la configuración de asignación.",
+  "agent_teams_error_connection_verification_failed": "La comprobación de conexión falló. Un administrador debe revisar la implementación y la credencial de acceso"
 }

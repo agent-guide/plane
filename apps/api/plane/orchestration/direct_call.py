@@ -190,6 +190,9 @@ def _map_consumer_error(exc: urllib.error.HTTPError, phase: str, *, detail: str 
                                f"consumer {phase} not found (binding/deployment 未开通): {detail}")
     if exc.code == 429:
         return DirectCallError("rate_limit", f"consumer rate limited: {detail}", retryable=True)
+    if phase == "connection" and exc.code == 409:
+        return DirectCallError("connection_verification_failed",
+                               f"consumer connection verification rejected (HTTP 409): {detail}")
     if "verified external credential required" in detail:
         # 12-05 阿里云实证：绑定 active 但凭据未完成网关验证——管理员操作，
         # 用户"稍后重试"没用（模糊提示误导性正是此场景引发的 redesign）

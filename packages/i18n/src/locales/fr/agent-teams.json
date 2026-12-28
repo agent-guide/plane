@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "En cours · l'agent le prendra en charge",
   "agent_teams_chat_shared": "Partagé vers « {name} »",
   "agent_teams_chat_shared_to": "Partagé vers « {name} »",
-  "agent_teams_panel_retry_node": "Réexécuter « {node} »",
+  "agent_teams_panel_retry_node": "Réexécuter « {node} ». En cas de réussite, les étapes suivantes continuent. Les autres étapes terminées ne sont pas affectées.",
   "agent_teams_panel_retry_full": "Tout réexécuter depuis le début",
   "agent_teams_panel_retry_no_checkpoint": "Aucune étape terminée — tout sera exécuté depuis le début",
   "agent_teams_panel_retrying_text": "Nouvelle tentative…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Ce travailleur numérique est temporairement indisponible. Réessayez plus tard",
   "agent_teams_error_gateway_rejected": "L'opération n'a pas pu être terminée. Contactez un administrateur",
   "agent_teams_error_gateway_credential_pending": "La connexion à ce travailleur numérique n'est pas encore prête. Contactez un administrateur",
-  "agent_teams_error_gateway_server_error": "Le service est temporairement indisponible. Réessayez plus tard",
+  "agent_teams_error_gateway_server_error": "Cette exécution de l’employé numérique a échoué. Réessayez",
   "agent_teams_trace_think": "Réflexion…",
   "agent_teams_error_binding_credentials_rejected": "L'ID de locataire ou les identifiants sont incorrects. Les identifiants doivent appartenir à ce locataire.",
   "agent_teams_error_binding_probe_unreachable": "La plateforme d'exécution est momentanément inaccessible. Réessayez plus tard.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "L’agent n’a pas terminé la décision de routage dans les délais à plusieurs reprises.",
   "agent_teams_dispatch_reason_generic": "Le jugement automatique a échoué plusieurs fois de suite.",
   "agent_teams_dispatch_handoff_action": "Choisissez un chemin ci-dessous pour continuer sans relancer tout l’élément de travail.",
-  "agent_teams_dispatch_terminal_action": "Relancez l’élément. Si le problème persiste, demandez à un administrateur de vérifier la configuration de répartition."
+  "agent_teams_dispatch_terminal_action": "Relancez l’élément. Si le problème persiste, demandez à un administrateur de vérifier la configuration de répartition.",
+  "agent_teams_error_connection_verification_failed": "La vérification de la connexion a échoué. Un administrateur doit vérifier le déploiement et les identifiants d’accès"
 }

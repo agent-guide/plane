@@ -1040,8 +1040,11 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                 execution_id, node_key, _why, str(exc)[:120])
             return
         logging.getLogger("plane.orchestration").warning(
-            "agent invoke failed (engine retry ladder takes over): %s:%s err=%s",
-            execution_id, node_key, str(exc)[:300])
+            "agent invoke failed (engine retry ladder takes over): execution=%s node=%s attempt=%s "
+            "dispatch=%s thread=%s code=%s err=%s",
+            execution_id, node_key, attempt, dispatch_only,
+            f"{execution_id}:{node_key}:{'dispatch' if dispatch_only else 'work'}:{attempt}",
+            getattr(exc, "code", ""), str(exc)[:300])
         try:
             # 重试对用户透明（11-24 状态机定案）：尝试失败但额度未尽落
             # RETRYING（引擎传感器经 view() 映射回 failed 照常重试）；

@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Beží · agent ju automaticky prečíta",
   "agent_teams_chat_shared": "Zdieľané na „{name}“",
   "agent_teams_chat_shared_to": "Zdieľané na „{name}“",
-  "agent_teams_panel_retry_node": "Znovu spustiť „{node}\"",
+  "agent_teams_panel_retry_node": "Znovu spustiť „{node}“. Po úspechu pokračujú nasledujúce kroky. Ostatné dokončené kroky nie sú ovplyvnené.",
   "agent_teams_panel_retry_full": "Spustiť všetky kroky od začiatku",
   "agent_teams_panel_retry_no_checkpoint": "Žiadne dokončené kroky — všetko sa spustí od začiatku",
   "agent_teams_panel_retrying_text": "Opakujem…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Tento digitálny pracovník je dočasne nedostupný. Skúste to neskôr znovu",
   "agent_teams_error_gateway_rejected": "Operácia nebola dokončená. Obráťte sa na správcu",
   "agent_teams_error_gateway_credential_pending": "Pripojenie k tomuto digitálnemu pracovníkovi ešte nie je pripravené. Obráťte sa na správcu",
-  "agent_teams_error_gateway_server_error": "Služba je dočasne nedostupná. Skúste to neskôr znovu",
+  "agent_teams_error_gateway_server_error": "Toto spustenie digitálneho pracovníka zlyhalo. Skúste znova",
   "agent_teams_trace_think": "Premýšľanie…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Agent opakovane nedokončil rozhodnutie o smerovaní včas.",
   "agent_teams_dispatch_reason_generic": "Automatické posúdenie zlyhalo niekoľkokrát za sebou.",
   "agent_teams_dispatch_handoff_action": "Vyberte cestu nižšie a pokračujte bez opätovného spustenia celej pracovnej položky.",
-  "agent_teams_dispatch_terminal_action": "Spustite položku znova; ak problém pretrváva, požiadajte administrátora o kontrolu konfigurácie priradenia."
+  "agent_teams_dispatch_terminal_action": "Spustite položku znova; ak problém pretrváva, požiadajte administrátora o kontrolu konfigurácie priradenia.",
+  "agent_teams_error_connection_verification_failed": "Kontrola pripojenia zlyhala. Administrátor by mal skontrolovať nasadenie a prístupové údaje"
 }

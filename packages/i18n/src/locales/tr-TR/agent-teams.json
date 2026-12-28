@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Çalışıyor · ajan otomatik okuyacak",
   "agent_teams_chat_shared": "“{name}” kartına paylaşıldı",
   "agent_teams_chat_shared_to": "“{name}” kartına paylaşıldı",
-  "agent_teams_panel_retry_node": "\"{node}\" adımını yeniden çalıştır",
+  "agent_teams_panel_retry_node": "\"{node}\" yeniden çalıştırılacak. Başarılı olursa sonraki adımlar devam eder. Tamamlanan diğer adımlar etkilenmez.",
   "agent_teams_panel_retry_full": "Tüm adımları baştan çalıştır",
   "agent_teams_panel_retry_no_checkpoint": "Henüz tamamlanmış adım yok — her şey baştan çalışacak",
   "agent_teams_panel_retrying_text": "Yeniden deneniyor…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Bu dijital çalışan geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
   "agent_teams_error_gateway_rejected": "İşlem tamamlanamadı. Yöneticiyle iletişime geçin",
   "agent_teams_error_gateway_credential_pending": "Bu dijital çalışanın bağlantısı henüz hazır değil. Yöneticiyle iletişime geçin",
-  "agent_teams_error_gateway_server_error": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin",
+  "agent_teams_error_gateway_server_error": "Dijital çalışanın bu çalıştırması başarısız oldu. Tekrar deneyin",
   "agent_teams_trace_think": "Düşünüyor…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Temsilci yönlendirme kararını birçok denemede süresinde tamamlayamadı.",
   "agent_teams_dispatch_reason_generic": "Otomatik karar art arda birkaç kez başarısız oldu.",
   "agent_teams_dispatch_handoff_action": "Tüm iş öğesini yeniden çalıştırmadan devam etmek için aşağıdan bir yol seçin.",
-  "agent_teams_dispatch_terminal_action": "Yeniden çalıştırın; sorun sürerse yöneticiden yönlendirme yapılandırmasını kontrol etmesini isteyin."
+  "agent_teams_dispatch_terminal_action": "Yeniden çalıştırın; sorun sürerse yöneticiden yönlendirme yapılandırmasını kontrol etmesini isteyin.",
+  "agent_teams_error_connection_verification_failed": "Bağlantı kontrolü başarısız oldu. Bir yönetici dağıtımı ve erişim kimlik bilgilerini kontrol etmeli"
 }

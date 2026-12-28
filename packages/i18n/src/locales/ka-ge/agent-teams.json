@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "სრულდება · თანამშრომელი ავტომატურად წაიკითხავს",
   "agent_teams_chat_shared": "გაზიარდა „{name}“-ში",
   "agent_teams_chat_shared_to": "გაზიარდა „{name}“-ში",
-  "agent_teams_panel_retry_node": "ხელახლა შესრულება „{node}“",
+  "agent_teams_panel_retry_node": "„{node}“ ხელახლა შესრულდება. წარმატების შემდეგ გაგრძელდება შემდეგი ნაბიჯები. სხვა დასრულებული ნაბიჯები არ შეიცვლება.",
   "agent_teams_panel_retry_full": "ყველა ნაბიჯის თავიდან შესრულება",
   "agent_teams_panel_retry_no_checkpoint": "ამ შეკვეთას დასრულებული ნაბიჯი ჯერ არ აქვს, თავიდან შესრულდება",
   "agent_teams_panel_retrying_text": "იცდის ხელახლა…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "ეს ციფრული თანამშრომელი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
   "agent_teams_error_gateway_rejected": "ოპერაცია ვერ დასრულდა. დაუკავშირდით ადმინისტრატორს",
   "agent_teams_error_gateway_credential_pending": "ამ ციფრულ თანამშრომელთან კავშირი ჯერ არ არის მზად. დაუკავშირდით ადმინისტრატორს",
-  "agent_teams_error_gateway_server_error": "სერვისი დროებით მიუწვდომელია. სცადეთ მოგვიანებით",
+  "agent_teams_error_gateway_server_error": "ციფრული თანამშრომლის ეს გაშვება ვერ შესრულდა. სცადეთ ხელახლა",
   "agent_teams_trace_think": "ფიქრობს…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "აგენტმა რამდენჯერმე ვერ დაასრულა მარშრუტიზაცია დროულად.",
   "agent_teams_dispatch_reason_generic": "ავტომატური შეფასება რამდენჯერმე ზედიზედ ვერ შესრულდა.",
   "agent_teams_dispatch_handoff_action": "აირჩიეთ ქვემოთ მოცემული გზა და განაგრძეთ მთელი სამუშაო ელემენტის ხელახლა გაშვების გარეშე.",
-  "agent_teams_dispatch_terminal_action": "გაუშვით ხელახლა; თუ პრობლემა გრძელდება, სთხოვეთ ადმინისტრატორს შეამოწმოს განაწილების კონფიგურაცია."
+  "agent_teams_dispatch_terminal_action": "გაუშვით ხელახლა; თუ პრობლემა გრძელდება, სთხოვეთ ადმინისტრატორს შეამოწმოს განაწილების კონფიგურაცია.",
+  "agent_teams_error_connection_verification_failed": "კავშირის შემოწმება ვერ შესრულდა. ადმინისტრატორმა უნდა შეამოწმოს განთავსება და წვდომის მონაცემები"
 }

@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Berjalan · agent akan membacanya otomatis",
   "agent_teams_chat_shared": "Dibagikan ke \"{name}\"",
   "agent_teams_chat_shared_to": "Dibagikan ke \"{name}\"",
-  "agent_teams_panel_retry_node": "Jalankan ulang \"{node}\"",
+  "agent_teams_panel_retry_node": "Jalankan ulang \"{node}\". Jika berhasil, langkah berikutnya akan dilanjutkan. Langkah lain yang sudah selesai tidak terpengaruh.",
   "agent_teams_panel_retry_full": "Jalankan semua langkah dari awal",
   "agent_teams_panel_retry_no_checkpoint": "Belum ada langkah yang selesai — semuanya akan dijalankan dari awal",
   "agent_teams_panel_retrying_text": "Mencoba ulang…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Pekerja digital ini sementara tidak tersedia. Coba lagi nanti",
   "agent_teams_error_gateway_rejected": "Operasi tidak dapat diselesaikan. Hubungi administrator",
   "agent_teams_error_gateway_credential_pending": "Koneksi ke pekerja digital ini belum siap. Hubungi administrator",
-  "agent_teams_error_gateway_server_error": "Layanan sementara tidak tersedia. Coba lagi nanti",
+  "agent_teams_error_gateway_server_error": "Jalannya digital employee ini gagal. Coba lagi",
   "agent_teams_trace_think": "Berpikir…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Agen berulang kali tidak menyelesaikan keputusan perutean tepat waktu.",
   "agent_teams_dispatch_reason_generic": "Penilaian otomatis gagal beberapa kali berturut-turut.",
   "agent_teams_dispatch_handoff_action": "Pilih jalur di bawah untuk melanjutkan tanpa menjalankan ulang seluruh item kerja.",
-  "agent_teams_dispatch_terminal_action": "Jalankan ulang item; jika masalah berlanjut, minta administrator memeriksa konfigurasi distribusi."
+  "agent_teams_dispatch_terminal_action": "Jalankan ulang item; jika masalah berlanjut, minta administrator memeriksa konfigurasi distribusi.",
+  "agent_teams_error_connection_verification_failed": "Pemeriksaan koneksi gagal. Minta administrator memeriksa deployment dan kredensial akses"
 }

@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "În execuție · angajatul îl va prelua automat",
   "agent_teams_chat_shared": "Distribuit la „{name}”",
   "agent_teams_chat_shared_to": "Distribuit la „{name}”",
-  "agent_teams_panel_retry_node": "Rulează din nou „{node}\"",
+  "agent_teams_panel_retry_node": "Rulează din nou „{node}”. După succes, pașii următori continuă. Ceilalți pași finalizați nu sunt afectați.",
   "agent_teams_panel_retry_full": "Rulează toți pașii de la început",
   "agent_teams_panel_retry_no_checkpoint": "Niciun pas finalizat — totul va rula de la început",
   "agent_teams_panel_retrying_text": "Reîncearc…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Acest angajat digital este temporar indisponibil. Încercați din nou mai târziu",
   "agent_teams_error_gateway_rejected": "Operațiunea nu a fost finalizată. Contactați un administrator",
   "agent_teams_error_gateway_credential_pending": "Conexiunea la acest angajat digital nu este încă pregătită. Contactați un administrator",
-  "agent_teams_error_gateway_server_error": "Serviciul este temporar indisponibil. Încercați din nou mai târziu",
+  "agent_teams_error_gateway_server_error": "Această rulare a angajatului digital a eșuat. Încearcă din nou",
   "agent_teams_trace_think": "Gândire…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Agentul nu a finalizat decizia de rutare la timp în mod repetat.",
   "agent_teams_dispatch_reason_generic": "Evaluarea automată a eșuat de mai multe ori consecutiv.",
   "agent_teams_dispatch_handoff_action": "Alege o cale de mai jos pentru a continua fără a reexecuta întregul element de lucru.",
-  "agent_teams_dispatch_terminal_action": "Reexecută elementul; dacă problema persistă, cere unui administrator să verifice configurația de repartizare."
+  "agent_teams_dispatch_terminal_action": "Reexecută elementul; dacă problema persistă, cere unui administrator să verifice configurația de repartizare.",
+  "agent_teams_error_connection_verification_failed": "Verificarea conexiunii a eșuat. Un administrator trebuie să verifice implementarea și acreditarea de acces"
 }

@@ -2514,6 +2514,25 @@ class WorkItemRuntimeEndpoint(OrchestrationBaseView):
         return Response({"executionId": execution.id, "businessStatus": execution.business_status})
 
 
+class WorkItemNodeRetryEndpoint(OrchestrationBaseView):
+    project_roles = (PJ_MEMBER, PJ_MEMBER)
+
+    def post(self, request, slug, project_id, issue_id, node_key):
+        """在当前执行里重试失败节点；不经过整卡重新启动。"""
+        from .reruns import retry_failed_node
+        execution = WorkItemExecution.objects.filter(
+            binding__project__workspace__slug=slug, binding__project_id=project_id, issue_id=issue_id,
+        ).order_by("-created_at").first()
+        if execution is None:
+            return Response({"error": "not found"}, status=404)
+        try:
+            execution, operation = retry_failed_node(
+                execution=execution, node_key=node_key, requested_by=request.user)
+        except TeamDomainError as exc:
+            return _error_response(exc)
+        return Response({**_execution_json(execution), "rerunId": str(operation.id)})
+
+
 class StartExecutionEndpoint(OrchestrationBaseView):
     project_roles = (PJ_MEMBER, PJ_MEMBER)  # 授权声明（default-deny 基类）
     def post(self, request, slug, project_id):

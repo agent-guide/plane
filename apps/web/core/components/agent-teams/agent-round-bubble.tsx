@@ -11,6 +11,7 @@
 import { useState } from "react";
 // i18n
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@makeplane/propel/components/button";
 import { durationText } from "@/components/agent-teams/agent-turn-stream";
 // icons
 import { ChevronDown } from "lucide-react";
@@ -55,9 +56,12 @@ export interface AgentRoundBubbleProps {
   isLatestRound: boolean;
   /** 时间戳（历史轮=结束时刻，当前轮=节点事件时间）。 */
   at: string;
-  /** 当前轮失败错误码/排障详情（历史轮快照不携带）。 */
+  /** 本轮失败错误码/排障详情；历史轮也可携带。 */
   errorCode?: string | null;
   errorDetail?: string | null;
+  /** 仅当前执行的最后一个失败轮提供：原地重试该节点。 */
+  onRetry?: () => void;
+  retrying?: boolean;
   teamId: string;
   /** 父组件秒级心跳（进行中时驱动过程流耗时跳动）。 */
   nowTick: number;
@@ -80,6 +84,7 @@ const ACK_MARKER = "【采纳说明】";
 function roundReasonKey(reason: string): string | null {
   if (reason === "redo_reject") return "agent_teams_round_reject_redo";
   if (reason === "ask_answer") return "agent_teams_round_ask_answer";
+  if (reason === "manual_retry") return "agent_teams_project_retry";
   return null;
 }
 
@@ -127,6 +132,8 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
     at,
     errorCode,
     errorDetail,
+    onRetry,
+    retrying = false,
     teamId,
     nowTick,
     autoRetries = 0,
@@ -283,6 +290,18 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
               >
                 {t("agent_teams_error_view_team")}
               </Link>
+            )}
+            {onRetry && isLatestRound && (
+              <div className="mt-2" data-testid="node-retry">
+                <Button
+                  stretch="auto"
+                  variant="secondary"
+                  size="lg"
+                  onClick={onRetry}
+                  disabled={retrying}
+                  label={retrying ? t("agent_teams_project_retrying") : t("agent_teams_project_retry")}
+                />
+              </div>
             )}
           </div>
         ) : (

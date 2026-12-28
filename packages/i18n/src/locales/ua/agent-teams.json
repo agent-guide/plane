@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Виконується · агент прочитає автоматично",
   "agent_teams_chat_shared": "Поділено на картку «{name}»",
   "agent_teams_chat_shared_to": "Поділено на картку «{name}»",
-  "agent_teams_panel_retry_node": "Повторити «{node}»",
+  "agent_teams_panel_retry_node": "Повторити «{node}». Після успішного виконання наступні кроки продовжаться. Інші завершені кроки не зміняться.",
   "agent_teams_panel_retry_full": "Виконати всі кроки з початку",
   "agent_teams_panel_retry_no_checkpoint": "Завершених кроків ще немає — усе буде виконано з початку",
   "agent_teams_panel_retrying_text": "Повторна спроба…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Цифровий співробітник тимчасово недоступний. Спробуйте пізніше",
   "agent_teams_error_gateway_rejected": "Операція не була завершена. Зверніться до адміністратора",
   "agent_teams_error_gateway_credential_pending": "З'єднання з цим цифровим співробітником ще не готове. Зверніться до адміністратора",
-  "agent_teams_error_gateway_server_error": "Сервіс тимчасово недоступний. Спробуйте пізніше",
+  "agent_teams_error_gateway_server_error": "Цей запуск цифрового працівника не вдався. Спробуйте знову",
   "agent_teams_trace_think": "Розумування…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Агент кілька разів не завершив маршрутизацію вчасно.",
   "agent_teams_dispatch_reason_generic": "Автоматичне визначення кілька разів поспіль було невдалим.",
   "agent_teams_dispatch_handoff_action": "Оберіть шлях нижче, щоб продовжити без повторного запуску всього робочого елемента.",
-  "agent_teams_dispatch_terminal_action": "Перезапустіть елемент; якщо проблема повториться, попросіть адміністратора перевірити конфігурацію розподілення."
+  "agent_teams_dispatch_terminal_action": "Перезапустіть елемент; якщо проблема повториться, попросіть адміністратора перевірити конфігурацію розподілення.",
+  "agent_teams_error_connection_verification_failed": "Перевірка з’єднання не пройшла. Адміністратор має перевірити розгортання та облікові дані доступу"
 }

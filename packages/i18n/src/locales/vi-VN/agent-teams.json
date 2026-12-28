@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Đang chạy · agent sẽ tự động đọc",
   "agent_teams_chat_shared": "Đã chia sẻ sang \"{name}\"",
   "agent_teams_chat_shared_to": "Đã chia sẻ sang \"{name}\"",
-  "agent_teams_panel_retry_node": "Chạy lại «{node}»",
+  "agent_teams_panel_retry_node": "Chạy lại «{node}». Nếu thành công, các bước tiếp theo sẽ tiếp tục. Các bước khác đã hoàn thành không bị ảnh hưởng.",
   "agent_teams_panel_retry_full": "Chạy lại từ đầu",
   "agent_teams_panel_retry_no_checkpoint": "Chưa có bước nào hoàn thành — sẽ chạy lại từ đầu",
   "agent_teams_panel_retrying_text": "Đang thử lại…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Nhân viên số tạm thời không khả dụng. Vui lòng thử lại sau",
   "agent_teams_error_gateway_rejected": "Không thể hoàn tất thao tác. Vui lòng liên hệ quản trị viên",
   "agent_teams_error_gateway_credential_pending": "Kết nối với nhân viên số này chưa sẵn sàng. Vui lòng liên hệ quản trị viên",
-  "agent_teams_error_gateway_server_error": "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau",
+  "agent_teams_error_gateway_server_error": "Lần chạy này của nhân viên số không thành công. Hãy thử lại",
   "agent_teams_trace_think": "Đang suy nghĩ…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "Nhân viên số nhiều lần không hoàn thành phán đoán đúng hạn.",
   "agent_teams_dispatch_reason_generic": "Hệ thống đã phán đoán tự động thất bại nhiều lần liên tiếp.",
   "agent_teams_dispatch_handoff_action": "Hãy chọn một đường bên dưới để tiếp tục mà không cần chạy lại toàn bộ mục công việc.",
-  "agent_teams_dispatch_terminal_action": "Hãy chạy lại; nếu vẫn xảy ra, hãy nhờ quản trị viên kiểm tra cấu hình phân nhánh."
+  "agent_teams_dispatch_terminal_action": "Hãy chạy lại; nếu vẫn xảy ra, hãy nhờ quản trị viên kiểm tra cấu hình phân nhánh.",
+  "agent_teams_error_connection_verification_failed": "Kiểm tra kết nối không thành công. Quản trị viên cần kiểm tra triển khai và thông tin xác thực truy cập"
 }

@@ -514,7 +514,7 @@
   "agent_teams_chat_share_live": "Em execução · o agente vai ler automaticamente",
   "agent_teams_chat_shared": "Compartilhado em \"{name}\"",
   "agent_teams_chat_shared_to": "Compartilhado em \"{name}\"",
-  "agent_teams_panel_retry_node": "Executar novamente \"{node}\"",
+  "agent_teams_panel_retry_node": "Executar \"{node}\" novamente. Em caso de sucesso, as etapas seguintes continuarão. As outras etapas concluídas não serão afetadas.",
   "agent_teams_panel_retry_full": "Executar tudo desde o início",
   "agent_teams_panel_retry_no_checkpoint": "Nenhuma etapa concluída — tudo será executado do início",
   "agent_teams_panel_retrying_text": "Tentando novamente…",
@@ -592,7 +592,7 @@
   "agent_teams_error_connection_contract_mismatch": "Este trabalhador digital está temporariamente indisponível. Tente novamente mais tarde",
   "agent_teams_error_gateway_rejected": "A operação não foi concluída. Contate um administrador",
   "agent_teams_error_gateway_credential_pending": "A conexão com este trabalhador digital ainda não está pronta. Contate um administrador",
-  "agent_teams_error_gateway_server_error": "O serviço está temporariamente indisponível. Tente novamente mais tarde",
+  "agent_teams_error_gateway_server_error": "Esta execução do funcionário digital falhou. Tente novamente",
   "agent_teams_trace_think": "Pensando…",
   "agent_teams_error_binding_credentials_rejected": "Tenant ID or application credential is incorrect. Make sure the credential belongs to this tenant.",
   "agent_teams_error_binding_probe_unreachable": "Cannot reach the execution platform right now. Please try again later.",
@@ -906,5 +906,6 @@
   "agent_teams_dispatch_reason_timeout": "O agente não concluiu a decisão de roteamento dentro do prazo em várias tentativas.",
   "agent_teams_dispatch_reason_generic": "O julgamento automático falhou várias vezes seguidas.",
   "agent_teams_dispatch_handoff_action": "Escolha um caminho abaixo para continuar sem executar novamente todo o item de trabalho.",
-  "agent_teams_dispatch_terminal_action": "Execute novamente; se o problema persistir, peça a um administrador para verificar a configuração de direcionamento."
+  "agent_teams_dispatch_terminal_action": "Execute novamente; se o problema persistir, peça a um administrador para verificar a configuração de direcionamento.",
+  "agent_teams_error_connection_verification_failed": "A verificação da conexão falhou. Peça a um administrador para verificar a implantação e a credencial de acesso"
 }

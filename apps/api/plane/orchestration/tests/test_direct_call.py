@@ -84,6 +84,12 @@ class ConnectionInfoTests(TestCase):
                 connection_info(CONN, "d1", workspace_key="w1")
         self.assertEqual(ctx.exception.code, "direct_binding_unauthorized")
 
+    def test_connection_conflict_is_a_verification_failure(self):
+        exc = _http_error(409, {"error": "external connection could not be verified"})
+        mapped = direct_call._map_consumer_error(exc, "connection")
+        self.assertEqual(mapped.code, "connection_verification_failed")
+        self.assertFalse(mapped.retryable)
+
     def test_credential_pending_maps_specific(self):
         exc = _http_error(409, {"error": "verified external credential required"})
         mapped = _map_consumer(exc)
