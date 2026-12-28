@@ -329,8 +329,15 @@ def on_agent_ask(*, execution_id: str, event_id: str, node_ref: str, question: s
 
     options/free_text 为结构化求助（2026-11-13）：模型可给出「通过/驳回」或
     选项按钮（confirm/choice），缺省仍是自由文本（text）。
+
+    执行已取消/失败/完成时明确拒绝（execution_already_terminal，409 语义）：
+    此前走到状态机才被拦下，抛出的是没人处理的 InvalidTransition，数字员工
+    只看到「求助登记失败（500）」（12-28 生产实证：取消后迟到的两次求助）。
     """
     ex = _load_active(execution_id)
+    if ex.business_status in TERMINAL_STATUSES:
+        raise TeamDomainError("execution_already_terminal",
+                              "Execution already ended: the ask cannot be registered")
     from .execution_status import child_step_keys
     if ex.business_status == "waiting_human" or node_ref in child_step_keys(ex):
         # 子卡 Agent 求助只让所属子卡等待；主卡不先跳转再被聚合拉回。

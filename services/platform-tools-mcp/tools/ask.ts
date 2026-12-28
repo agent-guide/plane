@@ -10,6 +10,7 @@
  * 挂起等待会被误判成调用失败。求助登记/答复语义（幂等、7 天上限）不变。
  */
 import type { McpTool } from "../tool.ts";
+import { EXECUTION_ENDED_MESSAGE, executionEnded } from "./ended-turn.ts";
 
 const PLANE_BASE = (process.env.PLANE_INTERNAL_BASE ?? "http://127.0.0.1:8001").replace(/\/$/, "");
 const TOKEN = process.env.ORCHESTRATION_INTERNAL_TOKEN ?? "";
@@ -44,6 +45,8 @@ export const ask: McpTool = {
     });
     if (reg.status === 403) throw new Error("票据无效或已过期，请按任务指令中的当前票据调用");
     if (reg.status === 401) throw new Error("平台工具服务未授权（联系管理员）");
+    // 执行已被取消/结束：不是失败，是叫停——说「失败」模型会再试一次（12-28 生产实证）
+    if (await executionEnded(reg)) throw new Error(EXECUTION_ENDED_MESSAGE);
     if (!reg.ok) throw new Error(`求助登记失败（${reg.status}）`);
     const data = (await reg.json()) as { approvalRegistered?: boolean; duplicate?: boolean; existingQuestion?: string };
     const dupNote = data.duplicate

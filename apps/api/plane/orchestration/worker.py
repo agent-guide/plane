@@ -21,6 +21,7 @@ import logging
 # 成功一轮即重置）
 _RECONCILE_FAIL: dict[str, int] = {}
 from threading import Lock
+import threading  # noqa: E402 —— 停机看门狗（本文件导入段在常量之后，同下）
 import time
 import urllib.error
 import urllib.request
@@ -527,11 +528,15 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       trace_sink=None, workspace_id: str | None = None,
-                      run_id: str = "", should_stop=None) -> str:
+                      run_id: str = "", stop_reason=None) -> str:
     """agent 节点执行：通过 AgentTurnClient 消费统一事件流，聚合为完整回复。
 
     部署/凭据/请求/取消/SSE/双看门狗均在客户端；本函数只负责节点过程留痕
     （生成/思考/工具段）与求助期间的看门狗豁免，不再另养一套传输实现。
+
+    stop_reason：无参可调用，返回非空原因（见 node_stop.turn_stop_reason）表示
+    这一轮必须停下——返回即抛 AgentTurnError（node_skipped / node_cancelled）
+    并断开连接；数字员工不出事件的期间由停机看门狗负责。None 表示不检查。
     """
     client = AgentTurnClient(agent_definition_id=agent_definition_id,
                              workspace_id=workspace_id, opener=_local_opener,
@@ -649,23 +654,65 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                         "ms": int((now - started) * 1000) if started is not None else None,
                         "out": out})
     # 步骤被人跳过后，这一轮数字员工就没有意义了：最多每 5 秒看一次，跳过即停。
+    # 停机判定（并行执行设计 §6.5）：stop_reason 返回非空原因（skipped / cancelled /
+    # ended）即该停。两条触发路径，缺一不可：
+    # - 事件驱动：每来一条事件查一次（5 秒节流）；
+    # - 看门狗：每秒查一次。数字员工执行长工具或长时间不吐事件时没有事件可触发，
+    #   只靠事件会一直等到它自己做完（12-28 生产实证：取消后又跑了 62 秒）。
+    # 停下 = 本轮抛错结束 → 客户端 finally 断开连接 → 网关给数字员工发原生取消。
     _last_stop_check = [0.0]
 
-    def _stopped() -> bool:
-        if should_stop is None:
-            return False
+    def _stopped() -> str:
+        if stop_reason is None:
+            return ""
         now = time.monotonic()
         if now - _last_stop_check[0] < 5:
-            return False
+            return ""
         _last_stop_check[0] = now
-        return bool(should_stop())
+        return stop_reason() or ""
 
+    _watch_done = threading.Event()
+
+    def _watch_stop() -> None:
+        try:
+            while not _watch_done.wait(1.0):
+                try:
+                    reason = stop_reason()
+                except Exception as exc:  # noqa: BLE001 —— 停机判定自身出错
+                    # 不中断原有失败处理，但绝不能无声退出——否则一次 DB 抖动就让
+                    # 「取消即停」永久失效。记日志、下轮再试。
+                    logging.getLogger("plane.orchestration.worker").warning(
+                        "停机看门狗查询失败（下轮再试）run=%s: %s", run_id, exc)
+                    continue
+                if reason:
+                    try:
+                        client.cancel()
+                    except Exception as exc:  # noqa: BLE001 —— 断连失败也必须留痕
+                        logging.getLogger("plane.orchestration.worker").warning(
+                            "停机看门狗断连失败 run=%s: %s", run_id, exc)
+                    return
+        finally:
+            # 本线程用过的 Django 连接随线程退出关闭——长生命周期 worker 里
+            # 每个 turn 一个看门狗线程，连接不释放会累积。
+            from django.db import connections
+            connections.close_all()
+
+    def _raise_stopped(reason: str) -> None:
+        if reason == "skipped":
+            raise AgentTurnError("node_skipped", f"step was skipped while the agent was running: {run_id}")
+        # node_cancelled 是「正常停止」信号，不是错误：handle_agent_invoke 会据
+        # turn_stop_reason 把它吞掉，不应作为运行时错误码注册进 REGISTRY。
+        raise AgentTurnError("node_cancelled", f"turn stopped ({reason}) while the agent was running: {run_id}")
+
+    if stop_reason is not None:
+        threading.Thread(target=_watch_stop, name="agent-turn-stop-watch", daemon=True).start()
     try:
         for event in client.events(
                 prompt, session_hint, idle_timeout=idle_timeout,
                 total_timeout=total_timeout, is_waiting=lambda: bool(_ask_open)):
-            if _stopped():
-                raise AgentTurnError("node_skipped", f"step was skipped while the agent was running: {run_id}")
+            reason = _stopped()
+            if reason:
+                _raise_stopped(reason)
             kind = event["type"]
             if kind == "delta":
                 pieces.append(event["text"])
@@ -689,9 +736,13 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
             elif kind == "done":
                 _emit("gen", "end")
                 return "".join(pieces)
-    except AgentTurnError:
+    except Exception:  # noqa: BLE001 —— 见下：只收口生成段，异常原样上抛
+        # 看门狗断连时客户端抛出的不一定是 AgentTurnError（读已关闭的响应会得到
+        # 其它异常）。任何结束方式都先把生成段收口，再由调用方判定「被停下」还是「失败」
         _emit("gen", "end")
         raise
+    finally:
+        _watch_done.set()
     _emit("gen", "end")
     return "".join(pieces)
 
@@ -977,12 +1028,16 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
             return
         import logging
         from .node_runtime import NodeRuntimeRecord
-        from .node_skip import node_was_skipped
-        if node_was_skipped(execution_id, node_key):
-            # 步骤已被人跳过：这一轮停下不是失败。不能改写成失败、更不能让引擎重试——
-            # 否则被跳过的步骤会被重跑，跳过记录也会被覆盖（2026-12-20 生产回归发现）。
+        from .node_stop import turn_stop_reason
+        _why = turn_stop_reason(execution_id, node_key)
+        if _why:
+            # 步骤已被人跳过，或执行已取消/结束：这一轮停下不是失败。不能改写成
+            # 失败、更不能让引擎重试——否则被跳过的步骤会被重跑、跳过记录会被
+            # 覆盖（2026-12-20 生产回归发现）；已取消的节点会被改回「重试中/失败」。
+            # turn_stop_reason 一次查询同判跳过与终态，不再单独查 node_was_skipped。
             logging.getLogger("plane.orchestration.worker").info(
-                "步骤已跳过，忽略这一轮的结束方式 execution=%s node=%s (%s)", execution_id, node_key, str(exc)[:120])
+                "步骤已跳过或执行已取消，忽略这一轮的结束方式 execution=%s node=%s reason=%s (%s)",
+                execution_id, node_key, _why, str(exc)[:120])
             return
         logging.getLogger("plane.orchestration").warning(
             "agent invoke failed (engine retry ladder takes over): %s:%s err=%s",
@@ -1105,12 +1160,16 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     from .models import WorkItemExecution
     execution = WorkItemExecution.objects.select_related(
         "binding", "binding__workflow_version").get(id=execution_id)
-    from .node_skip import node_was_skipped
-    if node_was_skipped(execution_id, node_key):
-        # 已经被跳过的步骤不再发起任何一轮数字员工调用。
+    from .node_stop import turn_stop_reason
+    _why = turn_stop_reason(execution_id, node_key)
+    if _why:
+        # 被跳过，或执行已取消/结束：排队中的这一轮命令不再发起调用。
+        # turn_stop_reason 一次查询同时判跳过与终态（含 result.skipped 判据，
+        # 与 node_skip.node_was_skipped 一致），不必再单独查一次跳过。
         import logging as _logging
         _logging.getLogger("plane.orchestration.worker").info(
-            "步骤已跳过，不再执行 execution=%s node=%s", execution_id, node_key)
+            "步骤已跳过或执行已取消，不再发起这一轮 execution=%s node=%s reason=%s",
+            execution_id, node_key, _why)
         return
     from .execution_context import frozen_definition
     definition = frozen_definition(execution)
@@ -1292,7 +1351,13 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
 
     # 工作区绑定解析执行平台连接（2026-12-02 多平台）：execution 经 issue 取
     _workspace_id = str(execution.issue.workspace_id)
-    from .node_skip import node_was_skipped
+    from .node_stop import turn_stop_reason
+
+    def _stop_now() -> str:
+        """本轮该不该停（被跳过 / 被取消 / 执行已结束）；空串表示继续。
+        turn_stop_reason 一次查询同判跳过与终态，不必再单独查 node_was_skipped。"""
+        return turn_stop_reason(execution.id, node_key)
+
     reply = invoke_agent_node(
         agent_definition_id=node["expertId"], prompt=prompt,
         session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
@@ -1300,18 +1365,28 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
         # 轨迹由网关 metrics + run_id 承接，设计 §四）
         run_id=f"{execution.id}:{node['key']}:{'dispatch' if dispatch_only else 'work'}:{attempt}",
-        should_stop=lambda: node_was_skipped(execution.id, node_key))
+        stop_reason=_stop_now)
+    _why = _stop_now()
+    if _why:
+        # 被停下的一轮（看门狗断连时流可能以「读尽」收尾）：结果不上报，也不得
+        # 进入下面的空回复重试——那会为一个已取消的执行再发起一轮
+        logging.getLogger("plane.orchestration.worker").info(
+            "这一轮已被停下，丢弃本轮结果 execution=%s node=%s reason=%s",
+            execution.id, node_key, _why)
+        return
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
     if not reply.strip():
         reply = invoke_agent_node(
             agent_definition_id=node["expertId"], prompt=prompt,
             session_hint=f"{thread_hint}:r", total_timeout=node_total,
-            trace_sink=trace_sink, workspace_id=_workspace_id)
-    if node_was_skipped(execution.id, node_key):
-        # 步骤已被跳过：这轮结果不上报、不覆盖跳过记录。
+            trace_sink=trace_sink, workspace_id=_workspace_id, stop_reason=_stop_now)
+    _why = _stop_now()
+    if _why:
+        # 步骤已被跳过或执行已取消/结束：这轮结果不上报、不覆盖已有记录。
         logging.getLogger("plane.orchestration.worker").info(
-            "步骤已跳过，丢弃本轮结果 execution=%s node=%s", execution.id, node_key)
+            "步骤已跳过或执行已结束，丢弃本轮结果 execution=%s node=%s reason=%s",
+            execution.id, node_key, _why)
         return
     if not reply.strip():
         raise AgentTurnError(

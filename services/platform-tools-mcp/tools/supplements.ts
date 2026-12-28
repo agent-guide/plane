@@ -6,6 +6,7 @@
  * 已明确（hasNew=false 立即继续）。
  */
 import type { McpTool } from "../tool.ts";
+import { EXECUTION_ENDED_MESSAGE, executionEnded } from "./ended-turn.ts";
 
 const PLANE_BASE = (process.env.PLANE_INTERNAL_BASE ?? "http://127.0.0.1:8001").replace(/\/$/, "");
 const TOKEN = process.env.ORCHESTRATION_INTERNAL_TOKEN ?? "";
@@ -29,6 +30,8 @@ export const supplements: McpTool = {
       headers: { "X-Orchestration-Token": TOKEN },
     });
     if (res.status === 403) throw new Error("票据无效或已过期");
+    // 执行已被取消/结束：不是失败，是叫停（见 ended-turn.ts）
+    if (await executionEnded(res)) throw new Error(EXECUTION_ENDED_MESSAGE);
     if (!res.ok) throw new Error(`补料查询失败（${res.status}）`);
     const data = await res.json();
     return { content: [{ type: "text", text: JSON.stringify(data) }] };

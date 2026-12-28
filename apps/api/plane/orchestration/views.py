@@ -2897,6 +2897,24 @@ def _load_grant(ticket: str):
     return grant
 
 
+def _execution_ended(grant) -> bool:
+    """票据对应的执行已取消、失败或完成——持这张票据的这一轮一定是迟到的。
+
+    取消只在库里做标记，正在跑的数字员工由停机看门狗中止（并行执行设计
+    §6.5）；中止到达前它仍可能带着有效票据调平台工具。票据本身没过期，所以
+    不能靠过期拦截：这里是平台侧的关门——已结束的执行不再登记求助、不再收
+    产出文件、不再提供补料（12-28 生产实证：取消后仍成功调用了补料查询、
+    求助登记抛 500）。
+    """
+    from .state_machine import TERMINAL_STATUSES
+    return grant.execution.business_status in TERMINAL_STATUSES
+
+
+def _ended_response():
+    from plane.errors import error_payload
+    return Response(error_payload("execution_already_terminal"), status=409)
+
+
 class PlatformToolsAuthMixin:
     """平台工具服务（MCP）→ Plane 内部端点的共享鉴权（同 supplements 口径）。"""
 
@@ -2927,6 +2945,8 @@ class PlatformAskRegisterView(PlatformToolsAuthMixin, BaseAPIView):
         grant = _load_grant(str(request.data.get("ticket") or ""))
         if grant is None:
             return Response({"error": "invalid or expired ticket"}, status=403)
+        if _execution_ended(grant):
+            return _ended_response()
         question = str(request.data.get("question") or "").strip()
         if not question:
             return Response({"error": "question required"}, status=400)
@@ -3002,6 +3022,8 @@ class PlatformSupplementsByTicketView(PlatformToolsAuthMixin, BaseAPIView):
         grant = _load_grant(ticket)
         if grant is None:
             return Response({"error": "invalid or expired ticket"}, status=403)
+        if _execution_ended(grant):
+            return _ended_response()
         from .supplement_access import supplement_entries
         entries = supplement_entries(grant.execution.issue, after_dt=grant.created_at)
         return Response({"supplements": entries, "hasNew": bool(entries)})
@@ -3118,6 +3140,8 @@ class PlatformUploadView(PlatformToolsAuthMixin, BaseAPIView):
         grant = _load_grant(str(request.data.get("ticket") or ""))
         if grant is None:
             return Response({"error": "invalid or expired ticket"}, status=403)
+        if _execution_ended(grant):
+            return _ended_response()
 
         import base64
         import binascii

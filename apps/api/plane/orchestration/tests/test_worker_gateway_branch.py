@@ -447,3 +447,61 @@ class ChatAndWorkerParityTests(SimpleTestCase):
                 self.assertFalse(any(c.kwargs.get("force_refresh") for c in claim.call_args_list),
                                  "非 401 不得触发重领")
 
+
+
+class _SilentStream:
+    """一直不出事件的流：close() 才放行（模拟看门狗断开已关闭的连接）。"""
+
+    def __init__(self):
+        import threading
+        self.closed = threading.Event()
+
+    def __iter__(self):
+        # 阻塞直到 close，或给足超时上限防测试挂死
+        self.closed.wait(timeout=30)
+        return iter(())
+
+    def close(self):
+        self.closed.set()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class StopWatchdogTests(SimpleTestCase):
+    """停机看门狗：数字员工长时间不出事件时，取消/跳过也能在几秒内把这一轮断开。"""
+
+    def setUp(self):
+        self.patches = _gateway_mocks()
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_watchdog_cancels_a_silent_turn_within_seconds(self):
+        import time as _time
+        stream = _SilentStream()
+        opener = mock.patch("plane.orchestration.worker._local_opener")
+        m = opener.start()
+        self.addCleanup(opener.stop)
+        m.open.return_value = stream
+
+        # 第一次查询不该停，随后取消（模拟执行被取消）；看门狗每秒问一次
+        calls = {"n": 0}
+
+        def reason():
+            calls["n"] += 1
+            return "" if calls["n"] == 1 else "cancelled"
+
+        started = _time.monotonic()
+        with self.assertRaises(AgentTurnError):
+            invoke_agent_node(
+                agent_definition_id="agent:t1:x", prompt="hi",
+                session_hint="s1", workspace_id="w1", total_timeout=30,
+                stop_reason=reason)
+        elapsed = _time.monotonic() - started
+        self.assertTrue(stream.closed.is_set(), "看门狗必须断开连接（client.cancel → response.close）")
+        self.assertLess(elapsed, 5, f"看门狗周期 1 秒，取消后应在 1–2 秒内停下（留调度余量），实际 {elapsed:.1f}s")
+        self.assertGreaterEqual(calls["n"], 2, "看门狗应反复查询停机原因")

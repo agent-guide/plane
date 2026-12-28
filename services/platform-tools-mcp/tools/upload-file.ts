@@ -9,6 +9,7 @@
  * 失败降级（§6.4）：plane 不可达时返回 isError，引导 agent 以文本输出内容。
  */
 import type { McpTool } from "../tool.ts";
+import { EXECUTION_ENDED_MESSAGE, executionEnded } from "./ended-turn.ts";
 
 const PLANE_BASE = (process.env.PLANE_INTERNAL_BASE ?? "http://127.0.0.1:8001").replace(/\/$/, "");
 const TOKEN = process.env.ORCHESTRATION_INTERNAL_TOKEN ?? "";
@@ -53,6 +54,8 @@ export const uploadFile: McpTool = {
       throw new Error("文件上传失败（平台服务不可达）。请将文件内容以文本形式直接输出在回复中，不要丢弃产出。");
     }
     if (res.status === 401 || res.status === 403) throw new Error("上传被拒绝（票据无效或已过期）");
+    // 执行已被取消/结束：必须先于下面的降级提示——已取消的执行不该再把产出写成文本
+    if (await executionEnded(res)) throw new Error(EXECUTION_ENDED_MESSAGE);
     if (!res.ok)
       throw new Error(`文件上传失败（${res.status}）。请将文件内容以文本形式直接输出在回复中，不要丢弃产出。`);
     const data = await res.json();
