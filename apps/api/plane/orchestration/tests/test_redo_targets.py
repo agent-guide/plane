@@ -311,6 +311,10 @@ class RedoReturnTests(ExecutionTestBase):
                  {"source": source["key"], "target": submit["key"], "label": "提交复核"},
                  *_chain(supplement, CONFIRM), *_chain(submit, CONFIRM)]
         ex, approval = self._waiting_at([source, supplement, submit, CONFIRM], edges)
+        # 两条分支起初都未执行，并已因未选中而跳过；驳回重跑会为 skipped 节点留下历史轮，
+        # 但这条历史不代表新分支以前执行过。
+        NodeRuntimeRecord.objects.filter(execution=ex, node_key__in=[supplement["key"], submit["key"]]).update(
+            status=NodeRuntimeRecord.Status.SKIPPED, result={})
         response = self._answer(approval, decision="rejected", reason="应该走补齐资料", redoAction="redispatch")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(ex.reruns.get().target_node_key, source["key"])
@@ -331,6 +335,12 @@ class RedoReturnTests(ExecutionTestBase):
         from plane.orchestration.routing_fallback import answer_branch_selection
         answer_branch_selection(approval=reopened, selected=["补齐资料"])
         self.assertNotIn("handback", self._record(ex, source["key"]).result)
+        # 换路后，新分支第一次出现的确认单不重复上一次的驳回说明。
+        on_human_handoff(execution_id=ex.id, event_id="handoff:supplement:first",
+                         member=None, node_ref=supplement["key"])
+        first_branch_approval = BusinessApproval.objects.get(
+            execution=ex, node_ref=supplement["key"], result=BusinessApproval.Result.PENDING)
+        self.assertIsNone(_approval_json(first_branch_approval)["returnNote"])
 
     def test_the_stream_says_what_was_decided_returned_and_confirmed(self):
         """过程流里每个成员自己那一步只说一次：决定下一步、确认、驳回去向都在本人这条话里。"""

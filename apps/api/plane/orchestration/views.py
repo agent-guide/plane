@@ -277,7 +277,11 @@ def _redo_choice_error(approval, definition: dict, action: str, options: list[di
 
 def _return_note(a: BusinessApproval, node: dict) -> dict | None:
     """这张确认单为什么重新出现：工作被退回到这一步（return），或上游被退回、
-    这一步要在上游完成后重新确认（upstream）。只随待确认的人工确认单出。"""
+    这一步要在上游完成后重新确认（upstream）。只随待确认的人工确认单出。
+
+    换路后新分支第一次出现的确认单不是「重新打开」，不重复上一次的驳回说明；
+    该节点以前执行过或出过确认单、现在因上游重做再次出现时，仍说明重开的原因。
+    """
     from .node_runtime import NodeRuntimeRecord
     if a.result != BusinessApproval.Result.PENDING or node.get("type") != "human_approval":
         return None
@@ -285,6 +289,15 @@ def _return_note(a: BusinessApproval, node: dict) -> dict | None:
     note = (record.result or {}).get("handback") if record else None
     if not note:
         return None
+    if note.get("kind") == "upstream":
+        has_previous_approval = BusinessApproval.objects.filter(
+            execution_id=a.execution_id, node_ref=a.node_ref, in_turn=False).exclude(id=a.id).exists()
+        # 未选分支在驳回重跑时也会留下 skipped 历史轮；它从未执行，不算「重新打开」。
+        has_previous_round = any(
+            item.get("status") != NodeRuntimeRecord.Status.SKIPPED
+            for item in (record.attempts or []) if isinstance(item, dict))
+        if not (has_previous_round or has_previous_approval):
+            return None
     return {key: note.get(key) for key in ("kind", "action", "by", "fromName", "targetName", "reason", "at")}
 
 
