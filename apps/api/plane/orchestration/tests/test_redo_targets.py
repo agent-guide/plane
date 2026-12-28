@@ -359,7 +359,19 @@ class RedoReturnTests(ExecutionTestBase):
         decided = events[f"approval:{CONFIRM['key']}"]
         self.assertEqual((decided["status"], decided["nodeName"], decided["output"]), ("rejected", "主管复核", "金额核对错了"))
         self.assertEqual(decided["returnTarget"], {"key": AMOUNT["key"], "name": AMOUNT["name"], "action": "redo"})
-        confirmed = events[f"approval:{AMOUNT['key']}"]
+        # 之后别的确认单选了下一步、留了方向说明，不会串到之前已驳回的单上。
+        later = BusinessApproval.objects.create(
+            execution=ex, node_ref=CONFIRM["key"], result=BusinessApproval.Result.APPROVED,
+            selected_branches=["直接归档"], branch_supplements=[{"branch": "直接归档", "reason": "补充一句", "attachmentIds": []}],
+            answered_by=self.approver)
+        events = {f"{e['kind']}:{e['nodeKey']}:{e['status']}": e for e in _execution_timeline_events(ex, {})}
+        rejected_events = [e for k, e in events.items() if k.startswith(f"approval:{CONFIRM['key']}:rejected")]
+        self.assertTrue(rejected_events)
+        for e in rejected_events:
+            self.assertIsNone(e["chosenBranches"]); self.assertEqual(e["branchSupplements"], [])
+        self.assertEqual(events[f"approval:{CONFIRM['key']}:approved"]["chosenBranches"], ["直接归档"])
+        self.assertEqual(later.branch_supplements[0]["reason"], "补充一句")
+        confirmed = events[f"approval:{AMOUNT['key']}:approved"]
         self.assertEqual((confirmed["status"], confirmed["nodeName"], confirmed["output"]), ("approved", "金额复核", "金额无误"))
 
     def test_returned_and_intermediate_confirmations_say_why_they_reopen(self):

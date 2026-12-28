@@ -568,7 +568,10 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
         })
     results_by_key = {n.node_key: (n.result or {}) for n in records}
     for a in execution.approvals.order_by("created_at"):
-        branch_supplements = (results_by_key.get(a.node_ref) or {}).get("branchSupplements") or []
+        # 方向说明以确认单自己的记录为准；旧数据（通过且没留记录）才退回节点当前结果，驳回的单不借用。
+        branch_supplements = list(a.branch_supplements or []) or (
+            list((results_by_key.get(a.node_ref) or {}).get("branchSupplements") or [])
+            if a.result == BusinessApproval.Result.APPROVED else [])
         from plane.db.models import FileAsset as _FA
         answer_asset_ids = list(a.attachment_ids or []) + [
             asset_id for supplement in branch_supplements for asset_id in (supplement.get("attachmentIds") or [])
@@ -584,6 +587,8 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
                               if str(asset_id) in answer_assets]
         branch_supplements = [{
             **supplement,
+            # 确认单自己的记录存的是 reason，节点记录存的是 output：对外统一两个键都有。
+            "output": supplement.get("output") or supplement.get("reason"),
             "attachments": [answer_assets[str(asset_id)] for asset_id in (supplement.get("attachmentIds") or [])
                             if str(asset_id) in answer_assets],
         } for supplement in branch_supplements]
@@ -601,11 +606,14 @@ def _execution_timeline_events(execution: WorkItemExecution, names: dict) -> lis
             "agentAsk": (approval_node.get("type") in ("ai", "condition")
                          and a.kind != BusinessApproval.Kind.BRANCH_SELECTION
                          and not approval_node.get("byHuman")),
-            # 人在这张确认单上选了什么（供时间线展示；事实源是节点记录）
-            "chosenBranches": (results_by_key.get(a.node_ref) or {}).get("chosenBranches")
-            or ((results_by_key.get(a.node_ref) or {}).get("dispatch") or {}).get("chosenBranches")
-            or (a.selected_branches or None),
-            "chosenOption": (results_by_key.get(a.node_ref) or {}).get("chosenOption"),
+            # 人在这张确认单上选了什么、答了哪个选项：以确认单自己的记录为准。旧数据（通过且
+            # 没留记录）才退回节点当前结果；驳回的单绝不借用之后别的确认单的选择。
+            "chosenBranches": (a.selected_branches or None) or (
+                ((results_by_key.get(a.node_ref) or {}).get("chosenBranches")
+                 or ((results_by_key.get(a.node_ref) or {}).get("dispatch") or {}).get("chosenBranches"))
+                if a.result == BusinessApproval.Result.APPROVED else None),
+            "chosenOption": ((results_by_key.get(a.node_ref) or {}).get("chosenOption")
+                             if a.result == BusinessApproval.Result.APPROVED else None),
             # 驳回退回：工作退给了哪一步、要它做什么（过程流里本人的这条话据此说全）
             "returnTarget": a.return_target,
             "answeredById": str(a.answered_by_id) if a.answered_by_id else None,
@@ -1638,6 +1646,11 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             request, approval, definition=_definition, node=_node_def, decision=decision)
         if _answer_error is not None:
             return _answer_error
+        # 点了选项按钮答复数字员工的求助：选项必须是这张确认单上真实存在的，先于一切状态变更校验。
+        _option_label = str(request.data.get("optionLabel") or "").strip()
+        if _option_label and not any(
+                str(option.get("label") or "").strip() == _option_label for option in (approval.options or [])):
+            return Response(error_payload("workflow_node_invalid", "Unknown option"), status=400)
         if decision == "approved":
             from django.db import transaction
             with transaction.atomic():
@@ -1732,7 +1745,14 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             from .node_runtime import AttemptReason, NodeRuntimeRecord, snapshot_attempt
             record = NodeRuntimeRecord.objects.filter(
                 execution=approval.execution, node_key=approval.node_ref).first()
-            human_answer = (approval.reason or "").strip() or "已确认，按你的判断继续。"
+            # 点了选项按钮：所选的选项就是答复内容——交给数字员工，也记在这张确认单上
+            #（此前选项值丢了，员工只拿到一句「已确认，按你的判断继续」，全靠自己猜）。
+            if _option_label:
+                BusinessApproval.objects.filter(id=approval.id).update(selected_branches=[_option_label])
+            human_answer = (
+                (f"{(approval.reason or '').strip()}\n\n（选择：{_option_label}）" if (approval.reason or "").strip()
+                 else _option_label) if _option_label
+                else ((approval.reason or "").strip() or "已确认，按你的判断继续。"))
             attempt = (record.attempt + 1) if record else 1
             # 答复附件（2026-11-14）：agent 问「要文档」而文本框答不了——答复面板
             # 可传附件，服务端用评论附件同源管线解析成文本并入重跑 prompt。

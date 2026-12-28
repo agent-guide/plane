@@ -458,6 +458,10 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
             // ——由终态印记「执行已取消」承载，这里不渲染成「答复了/驳回」气泡
             //（否则取消被显示成答复、且无作答人）
             if (event.status !== "approved") continue;
+            // 点了选项按钮的答复：把选了哪一项写出来，不能只有一句「答复了」。
+            const picked = event.chosenBranches?.length
+              ? t("agent_teams_stream_answer_option", { name: event.chosenBranches.join("、") })
+              : "";
             items.push({
               key: event.id,
               ts,
@@ -468,7 +472,7 @@ export const ExecutionMessageStream = observer(function ExecutionMessageStream(p
                   mine={mine}
                   member={event.answeredByName}
                   label={t("agent_teams_decision_answered", { name: askNodeName })}
-                  body={event.output ?? ""}
+                  body={[picked, event.output ?? ""].filter(Boolean).join("\n\n")}
                   attachments={event.attachments}
                   workspaceSlug={workspaceSlug}
                   projectId={projectId}

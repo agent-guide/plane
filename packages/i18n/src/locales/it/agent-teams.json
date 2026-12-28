@@ -880,6 +880,7 @@
   "agent_teams_content_required_placeholder": "Aggiungi una nota",
   "agent_teams_stream_chosen_steps": "Passaggio successivo: {names}",
   "agent_teams_stream_chosen_option": "Decisione: {name}",
+  "agent_teams_stream_answer_option": "Scelto: «{name}»",
   "agent_teams_error_next_step_required": "Scegli un passaggio successivo prima di approvare",
   "agent_teams_error_approval_content_required": "Aggiungi prima una nota o allega un file",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",

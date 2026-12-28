@@ -880,6 +880,7 @@
   "agent_teams_content_required_placeholder": "Додайте примітку",
   "agent_teams_stream_chosen_steps": "Наступний крок: {names}",
   "agent_teams_stream_chosen_option": "Рішення: {name}",
+  "agent_teams_stream_answer_option": "Вибрано: «{name}»",
   "agent_teams_error_next_step_required": "Перед погодженням виберіть наступний крок",
   "agent_teams_error_approval_content_required": "Спочатку додайте примітку або прикріпіть файл",
   "agent_teams_canvas_dispatch_no_edges_hint": "Draw a connection from this step first",

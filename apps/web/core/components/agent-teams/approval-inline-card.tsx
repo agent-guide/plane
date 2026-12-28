@@ -66,8 +66,8 @@ export function ApprovalInlineCard(props: ApprovalInlineCardProps) {
               ? "agent_teams_ask_label"
               : "agent_teams_status_waiting_human"
         )}
-        {/* 这是哪一步在等人处理：确认卡必须说清步骤名。 */}
-        {approval.nodeName && !isAsk ? ` · ${approval.nodeName}` : ""}
+        {/* 这是哪一步在等人处理：确认卡必须说清步骤名（数字员工求助同样写明是哪一步在问）。 */}
+        {approval.nodeName ? ` · ${approval.nodeName}` : ""}
       </p>
       {/* 这段待确认内容的依据来自哪些步骤。 */}
       {!isNextStepOnly && !isAsk && basis.length > 0 ? (

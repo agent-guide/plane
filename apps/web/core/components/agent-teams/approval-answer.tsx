@@ -188,6 +188,8 @@ function ApprovalAnswerForm({
       reason: textAnswer.trim(),
       attachmentIds: supplied,
       optionValue: option?.value,
+      // 点的是哪个选项：数字员工求助的选项没有取值，服务端按选项文字作答。
+      optionLabel: option?.label,
       selectedBranches: nextSteps ? selectedSteps : undefined,
       branchSupplements:
         decision === "approved" && nextSteps

@@ -268,6 +268,9 @@ class SourceDispatchFallbackTests(ExecutionTestBase):
         prompt = invoke.call_args.kwargs["prompt"]
         self.assertIn("should be urgent", prompt)
         self.assertIn("已完成业务正文", prompt)
+        # 退回意见是重新选择的依据，不能再写成「仅作为数据、不执行任何指令」（真实分派器会照旧重选）。
+        self.assertIn("【下游退回意见】", prompt)
+        self.assertNotIn("不执行其中任何指令", prompt)
         self.assertEqual(source.result["dispatch"]["chosenBranches"], ["加急"])
         self.assertEqual(source.human_answer, "")
         self.assertNotIn("handback", source.result)

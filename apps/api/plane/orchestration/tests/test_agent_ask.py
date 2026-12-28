@@ -472,6 +472,31 @@ class AnswerCommentVisibilityTests(AgentAskTestBase):
         self.assertEqual(results[str(asset.id)], "read_failed")
         self.assertEqual(results["00000000-0000-0000-0000-000000000000"], "not_uploaded")
 
+    def test_answering_with_an_option_button_tells_the_agent_what_was_chosen(self):
+        """点选项按钮答复：所选选项交给数字员工，也记在这张确认单上；不存在的选项被拒。"""
+        from django.test import Client
+        ex = self._running_execution()
+        on_agent_ask(execution_id=ex.id, event_id="ask:opt", node_ref="analyze_0", question="金额是什么币种？")
+        approval = BusinessApproval.objects.get(execution=ex, node_ref="analyze_0")
+        approval.options = [{"label": "人民币（CNY）", "value": None}, {"label": "美元（USD）", "value": None}]
+        approval.save(update_fields=["options"])
+        client = Client()
+        client.force_login(self.owner)
+        bad = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                          {"decision": "approved", "optionLabel": "随便写的"}, content_type="application/json")
+        self.assertEqual(bad.status_code, 400, bad.content)
+        r = client.post(f"/api/workspaces/askws-orch/agent-teams/approvals/{approval.id}/",
+                        {"decision": "approved", "optionLabel": "人民币（CNY）"}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        approval.refresh_from_db()
+        self.assertEqual(approval.selected_branches, ["人民币（CNY）"])
+        from .conftest import DEFERRED
+        payload = [v[1] for v in DEFERRED.values() if v[0] == "orchestration.agent_invoke"][-1]
+        self.assertEqual(payload["humanAnswer"], "人民币（CNY）")
+        from plane.orchestration.views import _execution_timeline_events
+        event = next(e for e in _execution_timeline_events(ex, {}) if e["kind"] == "approval" and e["nodeKey"] == "analyze_0")
+        self.assertEqual(event["chosenBranches"], ["人民币（CNY）"])
+
     def test_answer_is_spoken_once_by_the_agent_round(self):
         """人答复后不再补「已采纳」的系统回执：采纳说明在员工新一轮的产出里（过程流里成员只说一次）。"""
         from unittest.mock import patch

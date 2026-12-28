@@ -911,6 +911,8 @@ export interface ApprovalAnswer {
   retryRouting?: boolean;
   /** 画布自定义表态选项里点到的那一项。 */
   optionValue?: string;
+  /** 点了哪个选项按钮（数字员工求助的选项没有取值，按选项文字作答）。 */
+  optionLabel?: string;
 }
 
 export type RedoAction = "redo_content" | "redispatch";
@@ -1122,6 +1124,7 @@ export async function answerApproval(
     branchSupplements,
     retryRouting,
     optionValue,
+    optionLabel,
   } = answer;
   return request(`${WS(workspace)}/agent-teams/approvals/${approvalId}/`, {
     method: "POST",
@@ -1135,6 +1138,7 @@ export async function answerApproval(
       branchSupplements,
       retryRouting,
       optionValue,
+      optionLabel,
     }),
     headers: csrfHeaders(),
   });
