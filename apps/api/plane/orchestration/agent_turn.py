@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import socket
 import threading
 import time
 import urllib.error
@@ -87,6 +88,10 @@ class AgentTurnClient:
         self._response = None
         self._prepared = False
         self._cancelled = False
+        self._close_lock = threading.Lock()
+        self._reading = False          # 读线程正在逐行读响应
+        self._close_requested = False  # 读线程还在读时有人要断开：收尾时由它关
+        self._finished = False         # 消费方已正常读完，不会再取事件
 
     def _log_failure(self, stage: str, exc: Exception) -> None:
         """Plane 侧保留部署与线程关联；不记录 bearer、prompt 或附件正文。"""
@@ -243,18 +248,48 @@ class AgentTurnClient:
 
     # ---------------------------------------------------------------- 取消
 
+    def _disconnect(self) -> None:
+        """取消/断开直连：先关套接字，再关响应。只执行一次，调用方须持 _close_lock。
+
+        只关响应不够——读线程正阻塞着等下一条事件时，关闭要等对端下一次输出
+        才能完成。求助后由系统结束本轮时对端往往正在安静地想（12-28 重放实证：
+        对端 3 秒不吐字，断开就晚 3 秒）；取消执行走的是同一个关闭。
+        shutdown 让阻塞的读立刻返回。
+
+        关了套接字之后读线程会自己读到流尽，标准库会在那里面关连接；这里再关
+        就会和它撞车。所以这种情况只记下请求，由读线程收尾时关。没有套接字可关
+        （测试替身）时照旧直接关响应——读线程靠它被叫醒。
+
+        正常读完不走这里：那条路径保持原来的收尾（见 events）。
+        """
+        response = self._response
+        if response is None:
+            return
+        sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+                sock.close()
+            except OSError:
+                pass  # 对端已经关了：关响应即可
+            if self._reading:
+                self._close_requested = True
+                return
+        self._response = None
+        try:
+            response.close()
+        except Exception as exc:  # noqa: BLE001 —— 取消失败=潜在孤儿
+            logger.warning("直调取消断连失败（潜在孤儿 turn，%s）: %s",
+                           self._log_context or self._deployment_id, exc)
+
     def cancel(self) -> None:
         """未正常收流时取消。幂等、best-effort；失败必须留痕（孤儿 turn 红线）。"""
         if self._cancelled:
             return
         self._cancelled = True
         if self._mode == "gateway":
-            if self._response is not None:
-                try:
-                    self._response.close()
-                except Exception as exc:  # noqa: BLE001 —— 取消失败=潜在孤儿
-                    logger.warning("直调取消断连失败（潜在孤儿 turn，%s）: %s",
-                                   self._log_context or self._deployment_id, exc)
+            with self._close_lock:
+                self._disconnect()
             return
         if not self._invocation_id:
             return
@@ -286,111 +321,133 @@ class AgentTurnClient:
             raise
         waiting = is_waiting or (lambda: False)
         finished = False
+        response = self._response
         try:
-            with self._response as response:
-                started = time.monotonic()
-                last_event = started
-                waiting_since: float | None = None
-                waited = 0.0
-                event_type = ""
-                # A blocking HTTP read cannot enforce application deadlines while the
-                # peer is silent. One bounded reader thread supplies wakeable lines;
-                # cancel()/response.close() remains the single teardown path.
-                lines = queue.Queue(maxsize=100)
+            started = time.monotonic()
+            last_event = started
+            waiting_since: float | None = None
+            waited = 0.0
+            event_type = ""
+            # A blocking HTTP read cannot enforce application deadlines while the
+            # peer is silent. One bounded reader thread supplies wakeable lines;
+            # cancel() (shutdown + close) is the teardown path for abandoned streams.
+            lines = queue.Queue(maxsize=100)
 
-                def read_lines():
-                    try:
-                        for item in response:
-                            lines.put(("line", item))
-                    except BaseException as exc:  # delivered to the consumer thread
-                        lines.put(("error", exc))
-                    finally:
-                        lines.put(("eof", None))
-
-                threading.Thread(target=read_lines, name="agent-turn-sse-reader", daemon=True).start()
+            def deliver(item):
                 while True:
-                    now = time.monotonic()
-                    waiting_now = waiting()
-                    if waiting_now:
-                        if waiting_since is None:
-                            waiting_since = now
-                        # 等人工不是空闲/超支：不推进 idle，也豁免 total。
-                        last_event = now
-                    elif waiting_since is not None:
-                        # 恢复的第一条事件：扣除整段等待，并重置空闲时钟。
-                        # 仅在等待期间跳过判断会把等待时间留到恢复后结算，
-                        # 长审批后的第一条事件会立刻 idle/total 超时。
-                        waited += now - waiting_since
-                        waiting_since = None
-                        last_event = now
-                    if now - last_event > idle_timeout:
-                        raise AgentTurnError(
-                            "timeout", f"agent turn idle timeout: no SSE event for {idle_timeout:.0f}s")
-                    if now - started - waited > total_timeout and not waiting_now:
-                        raise AgentTurnError(
-                            "timeout", f"agent turn total timeout: exceeded {total_timeout:.0f}s budget")
-                    if waiting_now:
-                        wake_after = 1.0
-                    else:
-                        wake_after = max(0.001, min(
-                            1.0, idle_timeout - (now - last_event),
-                            total_timeout - (now - started - waited)))
                     try:
-                        item_kind, raw = lines.get(timeout=wake_after)
-                    except queue.Empty:
-                        continue
-                    if item_kind == "error":
-                        raise raw
-                    if item_kind == "eof":
-                        break
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line or line.startswith(":"):
-                        continue  # keepalive 不算真实事件，不重置空闲时钟
+                        lines.put(item, timeout=0.5)
+                        return
+                    except queue.Full:
+                        # 队列满：取消或读完后消费方不会再取，别把读线程卡死在这里。
+                        if self._cancelled or self._finished:
+                            return
+
+            def read_lines():
+                try:
+                    for item in response:
+                        deliver(("line", item))
+                except BaseException as exc:  # delivered to the consumer thread
+                    deliver(("error", exc))
+                finally:
+                    # 先登记「读完了」再放行流尽：消费方据此知道此刻关响应不会
+                    # 和这里的读撞车。
+                    with self._close_lock:
+                        self._reading = False
+                        if self._cancelled or self._close_requested:
+                            # 被断开后读到的流尽：连接在这里收掉。
+                            self._disconnect()
+                        elif self._finished and self._response is not None:
+                            # 消费方先读到 done：沿用原来的收尾，不算取消。
+                            self._response.__exit__(None, None, None)
+                    deliver(("eof", None))
+
+            with self._close_lock:
+                self._reading = True
+            threading.Thread(target=read_lines, name="agent-turn-sse-reader", daemon=True).start()
+            while True:
+                now = time.monotonic()
+                waiting_now = waiting()
+                if waiting_now:
+                    if waiting_since is None:
+                        waiting_since = now
+                    # 等人工不是空闲/超支：不推进 idle，也豁免 total。
                     last_event = now
-                    if line.startswith("event: "):
-                        event_type = line[len("event: "):].strip()
-                        continue
-                    if not line.startswith("data: "):
-                        continue
-                    data = line[len("data: "):].strip()
-                    if data == "[DONE]":
-                        finished = True
-                        yield {"type": "done"}
-                        return
-                    try:
-                        envelope = json.loads(data)
-                    except ValueError:
-                        continue
-                    if event_type == "error":
-                        nested = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
-                        gateway_code = str(nested.get("error_type") or "")
-                        # data.error_type 有两代形态：已是 Plane 码则透传；
-                        # 网关自有码（backend_timeout 等）才走归一映射。
-                        if gateway_code in RUNTIME_ERROR_CODES:
-                            code = gateway_code
-                        elif gateway_code:
-                            code = _GATEWAY_TURN_CODE_MAP.get(gateway_code, "agent_error")
-                        else:
-                            code = str(envelope.get("error_type") or "agent_error")
-                        message = str(nested.get("message") or envelope.get("message") or "").strip()
-                        raise AgentTurnError(code, f"agent turn error: {message or str(envelope)[:1000]}",
-                                             detail=envelope)
-                    if event_type == "delta" and isinstance(envelope.get("text"), str):
-                        yield {"type": "delta", "text": envelope["text"]}
-                    elif event_type == "reasoning" and isinstance(envelope.get("text"), str):
-                        yield {"type": "reasoning", "text": envelope["text"]}
-                    elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
-                        yield {"type": "tool_call", "data": envelope["data"]}
-                    elif event_type == "done":
-                        stop_reason = ""
-                        if isinstance(envelope.get("data"), dict):
-                            stop_reason = str(envelope["data"].get("stop_reason") or "")
-                        finished = True
-                        yield {"type": "done", "stopReason": stop_reason}
-                        return
-                # 流尽无 done：与旧两条路径一致，按完成收口，不误触发取消。
-                finished = True
-                yield {"type": "done"}
+                elif waiting_since is not None:
+                    # 恢复的第一条事件：扣除整段等待，并重置空闲时钟。
+                    # 仅在等待期间跳过判断会把等待时间留到恢复后结算，
+                    # 长审批后的第一条事件会立刻 idle/total 超时。
+                    waited += now - waiting_since
+                    waiting_since = None
+                    last_event = now
+                if now - last_event > idle_timeout:
+                    raise AgentTurnError(
+                        "timeout", f"agent turn idle timeout: no SSE event for {idle_timeout:.0f}s")
+                if now - started - waited > total_timeout and not waiting_now:
+                    raise AgentTurnError(
+                        "timeout", f"agent turn total timeout: exceeded {total_timeout:.0f}s budget")
+                if waiting_now:
+                    wake_after = 1.0
+                else:
+                    wake_after = max(0.001, min(
+                        1.0, idle_timeout - (now - last_event),
+                        total_timeout - (now - started - waited)))
+                try:
+                    item_kind, raw = lines.get(timeout=wake_after)
+                except queue.Empty:
+                    continue
+                if item_kind == "error":
+                    raise raw
+                if item_kind == "eof":
+                    break
+                line = raw.decode("utf-8", "replace").strip()
+                if not line or line.startswith(":"):
+                    continue  # keepalive 不算真实事件，不重置空闲时钟
+                last_event = now
+                if line.startswith("event: "):
+                    event_type = line[len("event: "):].strip()
+                    continue
+                if not line.startswith("data: "):
+                    continue
+                data = line[len("data: "):].strip()
+                if data == "[DONE]":
+                    finished = True
+                    yield {"type": "done"}
+                    return
+                try:
+                    envelope = json.loads(data)
+                except ValueError:
+                    continue
+                if event_type == "error":
+                    nested = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
+                    gateway_code = str(nested.get("error_type") or "")
+                    # data.error_type 有两代形态：已是 Plane 码则透传；
+                    # 网关自有码（backend_timeout 等）才走归一映射。
+                    if gateway_code in RUNTIME_ERROR_CODES:
+                        code = gateway_code
+                    elif gateway_code:
+                        code = _GATEWAY_TURN_CODE_MAP.get(gateway_code, "agent_error")
+                    else:
+                        code = str(envelope.get("error_type") or "agent_error")
+                    message = str(nested.get("message") or envelope.get("message") or "").strip()
+                    raise AgentTurnError(code, f"agent turn error: {message or str(envelope)[:1000]}",
+                                         detail=envelope)
+                if event_type == "delta" and isinstance(envelope.get("text"), str):
+                    yield {"type": "delta", "text": envelope["text"]}
+                elif event_type == "reasoning" and isinstance(envelope.get("text"), str):
+                    yield {"type": "reasoning", "text": envelope["text"]}
+                elif event_type == "tool_call" and isinstance(envelope.get("data"), dict):
+                    yield {"type": "tool_call", "data": envelope["data"]}
+                elif event_type == "done":
+                    stop_reason = ""
+                    if isinstance(envelope.get("data"), dict):
+                        stop_reason = str(envelope["data"].get("stop_reason") or "")
+                    finished = True
+                    yield {"type": "done", "stopReason": stop_reason}
+                    return
+            # 流尽无 done：与旧两条路径一致，按完成收口，不误触发取消。
+            finished = True
+            yield {"type": "done"}
         except AgentTurnError:
             self.cancel()
             raise
@@ -401,5 +458,12 @@ class AgentTurnClient:
             self.cancel()
             raise AgentTurnError("gateway_unreachable", f"agent turn stream failed: {exc}") from exc
         finally:
-            if not finished:
-                self.cancel()
+            try:
+                if not finished:
+                    self.cancel()
+            finally:
+                with self._close_lock:
+                    self._finished = True
+                    if finished and not self._reading and self._response is not None:
+                        # 正常读完：与原来 with 语句退出时一致（真实响应在这里关闭），不算取消。
+                        self._response.__exit__(None, None, None)

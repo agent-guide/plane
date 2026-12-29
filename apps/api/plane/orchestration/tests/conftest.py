@@ -26,6 +26,15 @@ DEFERRED: dict = {}
 
 
 @pytest.fixture(autouse=True)
+def _short_ask_seal_wait(monkeypatch):
+    """答复前等求助轮封存的上限缩到 50ms：多数既有用例直接调 on_agent_ask（没有
+    在跑的一轮可封存），不必每个答复都空等真实的 2 秒。等待语义由
+    test_ask_round_sealing 单独按自己的上限验证。"""
+    import plane.orchestration.views as views
+    monkeypatch.setattr(views, "ASK_SEAL_WAIT_SECONDS", 0.05)
+
+
+@pytest.fixture(autouse=True)
 def _stub_command_defer(request, monkeypatch):
     """defer_command/command_exists 打桩（全套件 autouse）。
 

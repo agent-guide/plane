@@ -528,7 +528,7 @@ def _platform_tools_discipline(*, execution_id: str, node_key: str) -> str:
 def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: str,
                       idle_timeout: float = 240.0, total_timeout: float = 1800.0,
                       trace_sink=None, workspace_id: str | None = None,
-                      run_id: str = "", stop_reason=None) -> str:
+                      run_id: str = "", stop_reason=None, stop_on_ask: bool = False) -> str:
     """agent 节点执行：通过 AgentTurnClient 消费统一事件流，聚合为完整回复。
 
     部署/凭据/请求/取消/SSE/双看门狗均在客户端；本函数只负责节点过程留痕
@@ -537,6 +537,10 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     stop_reason：无参可调用，返回非空原因（见 node_stop.turn_stop_reason）表示
     这一轮必须停下——返回即抛 AgentTurnError（node_skipped / node_cancelled）
     并断开连接；数字员工不出事件的期间由停机看门狗负责。None 表示不检查。
+
+    stop_on_ask：求助登记成功后由系统结束本轮（抛 AskRegisteredStop 并断开
+    连接），不等模型自觉收尾；当时另有工具在执行时等它跑完再停。只有节点
+    执行打开，起标题等不向人提问的调用保持原样。
     """
     client = AgentTurnClient(agent_definition_id=agent_definition_id,
                              workspace_id=workspace_id, opener=_local_opener,
@@ -553,6 +557,7 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
     # 等人工≠空闲/超支——豁免 idle/total 双看门狗（求助自带上限，plane 侧
     # 7 天语义），防等待期被误判超时杀 turn
     _ask_open: set[str] = set()
+    _ask_registered = False
     _gen_last_touch = 0.0
     _GEN_TEXT_CAP = 20000
     _think_open = False
@@ -704,6 +709,25 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
         # turn_stop_reason 把它吞掉，不应作为运行时错误码注册进 REGISTRY。
         raise AgentTurnError("node_cancelled", f"turn stopped ({reason}) while the agent was running: {run_id}")
 
+    def _stop_if_asked() -> None:
+        """求助登记成功后由系统结束本轮。
+
+        提问即停止点，不交给模型自觉：登记成功的那一刻确认卡就可答复，如果
+        这一轮还继续跑，答复开出的新一轮会和它重叠（12-28 生产实证：模型又
+        跑了 41 秒，旧轮的留痕写进了新一轮，流程卡住）。当时另有工具在执行
+        的，等它跑完再停——不把写到一半的业务操作打断。
+        """
+        if not (_ask_registered and stop_on_ask):
+            return
+        if any(key.startswith("tool:") for key in _starts):
+            return
+        try:
+            client.cancel()
+        except Exception as exc:  # noqa: BLE001 —— 断连失败也必须留痕
+            logging.getLogger("plane.orchestration.worker").warning(
+                "求助后断连失败（潜在孤儿 turn，%s）: %s", run_id, exc)
+        raise AskRegisteredStop(f"help request registered, round closed by platform: {run_id}")
+
     if stop_reason is not None:
         threading.Thread(target=_watch_stop, name="agent-turn-stop-watch", daemon=True).start()
     try:
@@ -728,11 +752,17 @@ def invoke_agent_node(*, agent_definition_id: str, prompt: str, session_hint: st
                     _emit("tool", parsed["phase"], parsed["name"], parsed["cid"],
                           parsed["out"], parsed.get("input", ""), parsed.get("error", ""))
                     ask_key = parsed["cid"] or parsed["name"]
-                    if parsed["name"].startswith("request_human_input"):
+                    if _is_ask_tool(parsed["name"]):
                         if parsed["phase"] == "start":
                             _ask_open.add(ask_key)
                         else:
                             _ask_open.discard(ask_key)
+                            # 只认登记成功的证据：调用成功返回，且带着求助工具的
+                            # 登记标记。失败帧不算；有的运行时不报失败、只把错误
+                            # 当结果返回，那种结果里没有登记标记，同样不算。
+                            _ask_registered = _ask_registered or (
+                                parsed["phase"] == "end" and "[ASK_REGISTERED" in str(parsed["out"]))
+                _stop_if_asked()
             elif kind == "done":
                 _emit("gen", "end")
                 return "".join(pieces)
@@ -924,19 +954,55 @@ def _parse_need_input(reply: str) -> dict | None:
     return {"type": "text", "question": raw, "options": [], "freeText": True}
 
 
+class AskRegisteredStop(Exception):
+    """求助已登记，系统结束本轮。不是失败：调用方按「已求助」收口，不 finish 节点。"""
+
+
+def _is_ask_tool(name) -> bool:
+    """向人提问的平台工具；容忍平台服务前缀（agwmngr_package43_request_human_input）。"""
+    return str(name or "").endswith("request_human_input")
+
+
+def _save_round_trace(record_id, attempt, trace_events: list) -> None:
+    """把本轮留痕写回节点记录，按轮次号隔离。
+
+    答复、重试会把同一条记录切到新一轮；旧一轮迟到的写入在这里直接丢弃。
+    12-28 生产实证：答复时旧轮还在收尾，它把自己整份旧留痕（含上一轮的
+    求助记录）写回了新一轮，新一轮被误判为「仍在等答复」而没有收口。
+    """
+    from .node_runtime import NodeRuntimeRecord
+    NodeRuntimeRecord.objects.filter(id=record_id, attempt=int(attempt)).update(trace=trace_events)
+
+
+def _seal_ask_round(record_id, attempt: int) -> None:
+    """发出求助的这一轮已彻底结束：落下带轮次号的封存标记，之后的答复才开新一轮。
+
+    同样按轮次号隔离——记录已经进入新一轮时，旧一轮的收尾不再写任何东西。
+    """
+    from django.db import transaction
+    from .node_runtime import NodeRuntimeRecord
+    with transaction.atomic():
+        row = NodeRuntimeRecord.objects.select_for_update().filter(
+            id=record_id, attempt=int(attempt)).first()
+        if row is None:
+            return
+        row.result = {**(row.result or {}), "askSealedAttempt": int(attempt)}
+        row.save(update_fields=["result", "updated_at"])
+
+
 def _ask_registered(trace_events: list) -> bool:
     """本轮 trace 中存在成功完成的 request_human_input 调用（2026-12-10
     defer 收口判定）：工具登记即返回哨兵并结束本轮，登记端点（on_agent_ask）
     已建求助卡——事实源是登记，这里只认「调用成功」这一确定事实。
 
-    名字匹配容忍平台服务前缀（agwmngr_package43_request_human_input）；
-    失败调用（status=failed）不算——失败时模型会按纪律走 NEED_INPUT 文本
-    兜底，由既有 engine.agent_ask 路径收口。
+    兜底判定：登记成功后系统会直接结束本轮（AskRegisteredStop），走到这里
+    的是模型自己先收了尾、或起标题等不拦截的调用。留痕按轮次隔离，这里
+    看到的只会是本轮的调用。失败调用（status=failed）不算——失败时模型
+    会按纪律走 NEED_INPUT 文本兜底，由既有 engine.agent_ask 路径收口。
     """
     for e in trace_events:
         if (e.get("k") == "tool" and e.get("s") == "end"
-                and str(e.get("name") or "").endswith("request_human_input")
-                and e.get("status") != "failed"):
+                and _is_ask_tool(e.get("name")) and e.get("status") != "failed"):
             return True
     return False
 
@@ -1329,7 +1395,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                     if e.get("k") == "tool" and e.get("s") == "start" and e.get("name") == evt.get("old"):
                         e["name"] = evt["new"]
                         if record is not None and not dispatch_only:
-                            NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
+                            _save_round_trace(record.id, attempt, trace_events)
                         return
                 return
             if evt.get("s") == "touch":
@@ -1340,14 +1406,14 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
                         if evt.get("text"):
                             e["text"] = evt["text"]
                         if record is not None and not dispatch_only:
-                            NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
+                            _save_round_trace(record.id, attempt, trace_events)
                         return
                 return
             if len(trace_events) >= _TRACE_CAP:
                 return
             trace_events.append(evt)
             if record is not None and not dispatch_only:
-                NodeRuntimeRecord.objects.filter(id=record.id).update(trace=trace_events)
+                _save_round_trace(record.id, attempt, trace_events)
         except Exception as exc:  # noqa: BLE001 —— trace 非事实源，debug 留痕
             logging.getLogger("plane.orchestration.worker").debug(
                 "trace 事件写库跳过（node=%s）: %s", node.get("key"), exc)
@@ -1361,14 +1427,21 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         turn_stop_reason 一次查询同判跳过与终态，不必再单独查 node_was_skipped。"""
         return turn_stop_reason(execution.id, node_key)
 
-    reply = invoke_agent_node(
-        agent_definition_id=node["expertId"], prompt=prompt,
-        session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
-        workspace_id=_workspace_id,
-        # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
-        # 轨迹由网关 metrics + run_id 承接，设计 §四）
-        run_id=f"{execution.id}:{node['key']}:{'dispatch' if dispatch_only else 'work'}:{attempt}",
-        stop_reason=_stop_now)
+    # 求助登记成功后这一轮由系统结束（AskRegisteredStop）：按「已求助」收口，
+    # 不是失败，也不进入空回复重试——那会在求助卡已经可答复时再发起一轮。
+    ask_stopped = False
+    try:
+        reply = invoke_agent_node(
+            agent_definition_id=node["expertId"], prompt=prompt,
+            session_hint=thread_hint, total_timeout=node_total, trace_sink=trace_sink,
+            workspace_id=_workspace_id,
+            # run_id 每次尝试唯一（网关侧注册去重；审计等价——代理链的 invocation
+            # 轨迹由网关 metrics + run_id 承接，设计 §四）
+            run_id=f"{execution.id}:{node['key']}:{'dispatch' if dispatch_only else 'work'}:{attempt}",
+            stop_reason=_stop_now, stop_on_ask=not dispatch_only)
+    except AskRegisteredStop:
+        reply = ""
+        ask_stopped = True
     _why = _stop_now()
     if _why:
         # 被停下的一轮（看门狗断连时流可能以「读尽」收尾）：结果不上报，也不得
@@ -1379,11 +1452,16 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
         return
     # 空回复（模型偶发空补全）：就地重试一次（SDK 惯例），仍空
     # 报失败交引擎重试线——空串当成功曾是"假完成"漏洞
-    if not reply.strip():
-        reply = invoke_agent_node(
-            agent_definition_id=node["expertId"], prompt=prompt,
-            session_hint=f"{thread_hint}:r", total_timeout=node_total,
-            trace_sink=trace_sink, workspace_id=_workspace_id, stop_reason=_stop_now)
+    if not reply.strip() and not ask_stopped:
+        try:
+            reply = invoke_agent_node(
+                agent_definition_id=node["expertId"], prompt=prompt,
+                session_hint=f"{thread_hint}:r", total_timeout=node_total,
+                trace_sink=trace_sink, workspace_id=_workspace_id, stop_reason=_stop_now,
+                stop_on_ask=not dispatch_only)
+        except AskRegisteredStop:
+            reply = ""
+            ask_stopped = True
     _why = _stop_now()
     if _why:
         # 步骤已被跳过或执行已取消/结束：这轮结果不上报、不覆盖已有记录。
@@ -1391,7 +1469,7 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
             "步骤已跳过或执行已结束，丢弃本轮结果 execution=%s node=%s reason=%s",
             execution.id, node_key, _why)
         return
-    if not reply.strip():
+    if not reply.strip() and not ask_stopped:
         raise AgentTurnError(
             "empty_reply",
             f"agent {node.get('expertId')} returned empty reply for node {node_key}")
@@ -1423,7 +1501,8 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # 不再区分是否答复重跑（2026-11-15 B1）：问询-答复无限轮，
     # 答复后补充仍不完整时 agent 会再次 NEED_INPUT（prompt 纪律
     # 明示），必须照常解析——旧「有答复就不再问」的守卫会掐断多轮。
-    _asked = False
+    # 系统因求助结束的那一轮，事实已经确定，不必再从留痕里找。
+    _asked = ask_stopped
     ask = _parse_need_input(reply)
     if ask:
         _post_internal_event({
@@ -1443,6 +1522,9 @@ def _agent_invoke_inner(*, execution_id: str, node_key: str, attempt: int,
     # 哨兵判定与文本协议互不排斥（模型两路都走时 on_agent_ask 幂等）。
     if not _asked and _ask_registered(trace_events):
         _asked = True
+    if _asked and record is not None:
+        # 这一轮到此彻底结束：封存后才允许答复开新一轮（views._wait_for_ask_seal）。
+        _seal_ask_round(record.id, attempt)
     if not _asked:
         # 截断显式标注 + 结论拆分（node-output-passing §4.1/§4.2）：纯函数
         # _success_result（单测锁定），全文 output 保留为事实源。

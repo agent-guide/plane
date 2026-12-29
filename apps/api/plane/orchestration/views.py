@@ -436,6 +436,32 @@ def _reclaim_approval_assets(approval, *, keep_asset_ids=(), additional_asset_id
     reclaim_approval_assets(approval, keep_asset_ids=keep_asset_ids, additional_asset_ids=additional_asset_ids)
 
 
+# 答复前等发出求助的那一轮封存，最多等这么久。
+ASK_SEAL_WAIT_SECONDS = 2.0
+
+
+def _wait_for_ask_seal(record) -> bool:
+    """答复求助前，等发出这张求助单的那一轮彻底结束。
+
+    求助登记成功后系统会结束本轮并落下封存标记（worker._seal_ask_round）；
+    标记之前的答复最多等 ASK_SEAL_WAIT_SECONDS。超时照常答复：留痕写入按
+    轮次隔离（worker._save_round_trace），旧一轮迟到的写入进不了新一轮。
+    返回是否等到了封存。
+    """
+    import time
+    from .models import NodeRuntimeRecord
+    deadline = time.monotonic() + ASK_SEAL_WAIT_SECONDS
+    while (record.result or {}).get("askSealedAttempt") != record.attempt:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.info("求助的这一轮尚未封存，按既有方式继续答复 node=%s attempt=%s",
+                        record.node_key, record.attempt)
+            return False
+        time.sleep(min(0.05, remaining))
+        record = NodeRuntimeRecord.objects.filter(id=record.id).first() or record
+    return True
+
+
 def _reclaim_unlinked(approval, merged_ids, *, additional_asset_ids=()):
     """作答后回收未纳入本次作答的挂载附件（12-08 单一真值：纳入作答的即认领，
     不再投影成评论、不按 comment_id 认领）。"""
@@ -1789,6 +1815,8 @@ class ApprovalsEndpoint(OrchestrationBaseView):
             if _attachment_blocks:
                 human_answer = human_answer + "\n\n" + "\n".join(_attachment_blocks)
             if record:
+                # 新一轮必须在发出求助的那一轮彻底结束之后才开始。
+                _wait_for_ask_seal(record)
                 # 答复 → 节点从 waiting_human 回到 running（重跑），观察循环继续等其
                 # 终态。B1（2026-11-14）：人工答复=新一轮——failure_retries 清零
                 #（失败重派预算不与问询-答答复共线），答复落 human_answer 供后续
