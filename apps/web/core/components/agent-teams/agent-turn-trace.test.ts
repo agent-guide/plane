@@ -390,3 +390,60 @@ describe("groupTraceItems", () => {
     expect(items).toEqual([{ type: "single", seg: makeToolSeg("read", 1) }]);
   });
 });
+
+// 生产留痕的真实形态（2026-12-29 红豆杉）：起草步骤并行读 5 个附件，网关只记一条
+// start，随后每个调用各记一条 end；最后两条是解析不了的两份装箱单。
+const parallelReads = (): OrchestrationTraceEntry[] => [
+  { t: 2850, k: "tool", s: "start", name: "read_attachment" },
+  { t: 2891, k: "tool", s: "end", name: "read_attachment", ms: 40, out: "《合同-1201.xls》……" },
+  { t: 2903, k: "tool", s: "end", name: "read_attachment", out: "《发票-1201.xlsx》……" },
+  { t: 2906, k: "tool", s: "end", name: "read_attachment", out: "《合同-1201.xls》……" },
+  {
+    t: 3172,
+    k: "tool",
+    s: "end",
+    name: "read_attachment",
+    error: "文件《装箱单-1201.pdf》是暂不支持解析的格式",
+    status: "failed",
+  },
+  {
+    t: 3174,
+    k: "tool",
+    s: "end",
+    name: "read_attachment",
+    error: "文件《装箱单-1201.pdf》是暂不支持解析的格式",
+    status: "failed",
+  },
+];
+
+describe("parallel tool calls share one start", () => {
+  it("每条 end 都是一个调用，失败的也在", () => {
+    const segs = pairTraceSegments(parallelReads());
+    expect(segs).toHaveLength(5);
+    expect(segs.every((sg) => sg.ended && sg.startMs === 2850)).toBe(true);
+    expect(segs.filter((sg) => sg.failed).map((sg) => sg.error)).toEqual([
+      "文件《装箱单-1201.pdf》是暂不支持解析的格式",
+      "文件《装箱单-1201.pdf》是暂不支持解析的格式",
+    ]);
+    expect(readAttachmentFileName(segs[0])).toBe("合同-1201.xls");
+    expect(new Set(segs.map((sg) => sg.key)).size).toBe(5);
+  });
+  it("并行的同类调用归并成一组，失败的调用按规则醒目", () => {
+    const segs = pairTraceSegments(parallelReads());
+    const items = groupTraceItems(segs);
+    expect(items).toHaveLength(1);
+    expect(items[0].type === "group" && items[0].segs.length).toBe(5);
+    // 已结束的轮里失败之后没有再成功：醒目，不弱化
+    expect(failureIsWeak(segs, 3, "success")).toBe(false);
+  });
+  it("没有 start 的 end 仍然丢弃；不同工具各配各的", () => {
+    expect(pairTraceSegments([{ t: 1, k: "tool", s: "end", name: "read" }])).toEqual([]);
+    const segs = pairTraceSegments([
+      { t: 1, k: "tool", s: "start", name: "read" },
+      { t: 1, k: "tool", s: "start", name: "grep" },
+      { t: 5, k: "tool", s: "end", name: "grep", ms: 4 },
+      { t: 6, k: "tool", s: "end", name: "read", ms: 5 },
+    ]);
+    expect(segs.map((sg) => `${sg.startName}:${sg.ms}`)).toEqual(["read:5", "grep:4"]);
+  });
+});

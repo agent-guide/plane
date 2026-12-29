@@ -38,6 +38,9 @@ export interface TraceSeg {
     结果摘要）；连发 start 去重。工具名剥平台服务前缀。 */
 export function pairTraceSegments(trace: OrchestrationTraceEntry[]): TraceSeg[] {
   const open = new Map<string, { seg: TraceSeg }>();
+  // 最近一次开始的时刻（段已闭合也留着）：并行调用共用同一次「开始」。
+  const startedAt = new Map<string, number>();
+  let siblings = 0;
   const segments: TraceSeg[] = [];
   for (const e of trace) {
     const rawName = e.name ?? "";
@@ -60,12 +63,40 @@ export function pairTraceSegments(trace: OrchestrationTraceEntry[]): TraceSeg[] 
         ms: null,
       };
       open.set(id, { seg });
+      startedAt.set(id, e.t);
+      siblings = 0;
       segments.push(seg);
     } else if (e.s === "touch") {
       continue; // 已由后端原地并入 start 条目
     } else {
+      const exact = open.get(id);
+      if (!exact) {
+        // 并行调用：数字员工同时发起多次同名工具调用时，网关只记一条 start，
+        // 随后每个调用各记一条 end。多出来的 end 是同一次发起的又一个调用——
+        // 此前直接丢弃，读取失败的附件在过程里完全看不到（生产实证：读 6 次
+        // 只显示 2 行，两份解析不了的文件不可见）。
+        const base = startedAt.get(id);
+        if (base !== undefined) {
+          siblings += 1;
+          segments.push({
+            key: `${id}:${base}#${siblings}`,
+            kind: e.k,
+            startName: eName,
+            endName: e.k === "tool" ? eName || null : null,
+            text: e.k === "tool" ? null : (e.text ?? null),
+            out: e.k === "tool" ? e.out || null : null,
+            input: null,
+            error: e.k === "tool" ? e.error || null : null,
+            failed: e.k === "tool" && e.status === "failed",
+            ended: true,
+            startMs: base,
+            ms: e.ms ?? null,
+          });
+          continue;
+        }
+      }
       const hit =
-        open.get(id) ??
+        exact ??
         (() => {
           for (const [k, v] of open) {
             if (k.startsWith(`${e.k}:`)) return (open.delete(k), v);
