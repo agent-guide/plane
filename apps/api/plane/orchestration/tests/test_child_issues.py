@@ -143,12 +143,45 @@ class BranchStatusWriterTests(SimpleTestCase):
 
 
 class ChildTitleTextTests(SimpleTestCase):
-    def test_generated_title_is_single_line_short_and_free_of_prefixes(self):
-        from plane.orchestration.child_titles import clean_generated_title
-        self.assertEqual(clean_generated_title("标题：「录入报关资料」\n解释", fallback="分支"), "录入报关资料")
-        self.assertEqual(clean_generated_title("   \n", fallback="分支"), "")
-        self.assertEqual(clean_generated_title("分支", fallback="分支"), "")
-        self.assertEqual(len(clean_generated_title("任" * 100, fallback="分支")), 80)
+    def test_generated_extra_is_single_line_short_and_free_of_prefixes(self):
+        from plane.orchestration.child_titles import clean_generated_extra
+        self.assertEqual(clean_generated_extra("补充信息：「SEAF-20261229-0002」\n解释",
+                                               parent="任务单29", branch="客服部-提供货代数据"), "SEAF-20261229-0002")
+        self.assertEqual(clean_generated_extra("   \n", parent="p", branch="b"), "")
+        self.assertEqual(clean_generated_extra("客服部-提供货代数据", parent="p", branch="客服部-提供货代数据"), "")
+        self.assertEqual(clean_generated_extra("任" * 21, parent="p", branch="b"), "", "超过 20 字自由发挥不收")
+        self.assertEqual(clean_generated_extra("a｜b", parent="p", branch="b"), "a b", "分隔符不进第三段")
+
+    def test_title_is_parent_branch_and_optional_extra(self):
+        from plane.orchestration.child_issues import compose_child_title
+        self.assertEqual(compose_child_title(parent_title="任务单29", branch_label="客服部-提供货代数据"),
+                         "任务单29｜客服部-提供货代数据")
+        self.assertEqual(compose_child_title(parent_title="任务单29", branch_label="客服部-提供货代数据",
+                                             custom="SEAF-20261229-0002"),
+                         "任务单29｜客服部-提供货代数据｜SEAF-20261229-0002")
+        self.assertEqual(compose_child_title(parent_title="任务单29", node_name="客服部-提供货代数据"),
+                         "任务单29｜客服部-提供货代数据", "没配分支标签时用起点步骤名")
+        self.assertEqual(compose_child_title(parent_title="", branch_label="分支", custom="补充"), "分支｜补充")
+
+    def test_deterministic_extra_always_gives_a_third_segment(self):
+        from plane.orchestration.child_issues import deterministic_child_extra
+        self.assertEqual(deterministic_child_extra(branch_description="按客户确认口径补录。其余略", step_work="x"), "按客户确认口径补录。")
+        self.assertEqual(deterministic_child_extra(step_work="核对发票与合同。再核对装箱单"), "核对发票与合同。")
+        self.assertEqual(deterministic_child_extra(step_work="长" * 40), "长" * 19 + "…")
+        self.assertEqual(deterministic_child_extra(parent_description="<p>父任务说明首句。第二句</p>"), "父任务说明首句。")
+        self.assertEqual(deterministic_child_extra(), "常规事项")
+
+    def test_long_titles_keep_the_branch_visible(self):
+        from plane.orchestration.child_issues import CHILD_TITLE_MAX, compose_child_title
+        title = compose_child_title(parent_title="长" * 120, branch_label="分支节点")
+        self.assertEqual(len(title), CHILD_TITLE_MAX)
+        self.assertTrue(title.endswith("｜分支节点"), "父标题先被截断，分支节点完整")
+        title = compose_child_title(parent_title="父", branch_label="分支节点", custom="补" * 60)
+        self.assertEqual(title, "父｜分支节点｜" + "补" * 19 + "…", "第三段截断但始终保留")
+        title = compose_child_title(parent_title="父", branch_label="支" * 100, custom="补充")
+        self.assertLessEqual(len(title), CHILD_TITLE_MAX)
+        self.assertIn("支" * 39 + "…", title, "分支节点最多 40 字")
+        self.assertTrue(title.endswith("｜补充"))
 
 
 class ChildIssueTests(TestCase):
@@ -243,7 +276,7 @@ class ChildIssueTests(TestCase):
         child = link.issue
         self.assertEqual(child.parent_id, self.issue.id)
         self.assertEqual(child.project_id, self.project.id)
-        self.assertEqual(child.name, "provide")
+        self.assertEqual(child.name, "trade order｜provide｜please provide")
         self.assertTrue(child.created_by.is_bot)
         self.assertEqual(link.initiated_by_id, self.user.id)
         self.assertEqual(self.children().count(), 1)
@@ -257,15 +290,19 @@ class ChildIssueTests(TestCase):
         self.version.definition["edges"][0]["label"] = "部门资料补录"
         self.version.save(update_fields=["definition"])
         execution = self.start()
-        self.assertEqual(self.child(execution).issue.name, "部门资料补录")
+        self.assertEqual(self.child(execution).issue.name, "trade order｜部门资料补录｜please provide")
 
-    def test_long_branch_label_is_bounded_by_issue_title_limit(self):
+    def test_long_branch_label_is_bounded_by_display_limit(self):
         self.version.definition["edges"][0]["label"] = "长" * 300
         self.version.save(update_fields=["definition"])
         execution = self.start()
-        self.assertEqual(len(self.child(execution).issue.name), 255)
+        name = self.child(execution).issue.name
+        self.assertLessEqual(len(name), 80)
+        self.assertIn("长" * 39 + "…", name, "分支节点截到 40 字")
+        self.assertTrue(name.startswith("trade order｜"), "父标题完整保留")
+        self.assertTrue(name.endswith("｜please provide"), "第三段始终保留")
 
-    def test_ai_title_runs_once_and_preserves_prompt_context(self):
+    def test_ai_extra_runs_once_and_appends_the_third_segment(self):
         from unittest.mock import patch
         from plane.orchestration.child_titles import handle_child_title
         from plane.orchestration.tests.conftest import DEFERRED
@@ -273,14 +310,14 @@ class ChildIssueTests(TestCase):
         link = self.child(execution)
         self.assertEqual(DEFERRED[f"child_title:{link.id}"][0], "orchestration.child_title")
         self.assertEqual(DEFERRED[f"child_title:{link.id}"][2], "orchestration:child-title")
-        with patch("plane.orchestration.worker.invoke_agent_node", return_value="录入出口报关资料\n补充说明") as invoke:
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="SEAF-20261229-0002\n补充说明") as invoke:
             handle_child_title(
-                link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+                link_id=str(link.id), execution_id=str(execution.id), expected_title="trade order｜provide｜please provide")
         link.issue.refresh_from_db()
-        self.assertEqual(link.issue.name, "录入出口报关资料")
+        self.assertEqual(link.issue.name, "trade order｜provide｜SEAF-20261229-0002")
         self.assertIn("trade order", invoke.call_args.kwargs["prompt"])
 
-    def test_ai_title_never_overwrites_user_rename_or_falls_back_on_failure(self):
+    def test_ai_extra_never_overwrites_user_rename_or_falls_back_on_failure(self):
         from unittest.mock import patch
         from plane.orchestration.child_titles import handle_child_title
         execution = self.start()
@@ -289,18 +326,18 @@ class ChildIssueTests(TestCase):
         link.issue.save(update_fields=["name"])
         with patch("plane.orchestration.worker.invoke_agent_node") as invoke:
             handle_child_title(
-                link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+                link_id=str(link.id), execution_id=str(execution.id), expected_title="trade order｜provide｜please provide")
         invoke.assert_not_called()
-        link.issue.name = "provide"
+        link.issue.name = "trade order｜provide｜please provide"
         link.issue.save(update_fields=["name"])
         with patch("plane.orchestration.worker.invoke_agent_node", side_effect=RuntimeError("model down")):
             with self.assertRaises(RuntimeError):
                 handle_child_title(
-                    link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+                    link_id=str(link.id), execution_id=str(execution.id), expected_title="trade order｜provide｜please provide")
         link.issue.refresh_from_db()
-        self.assertEqual(link.issue.name, "provide")
+        self.assertEqual(link.issue.name, "trade order｜provide｜please provide")
 
-    def test_ai_title_empty_response_is_a_visible_task_failure(self):
+    def test_ai_extra_empty_response_is_a_visible_task_failure(self):
         from unittest.mock import patch
         from plane.orchestration.agent_turn import AgentTurnError
         from plane.orchestration.child_titles import handle_child_title
@@ -310,11 +347,27 @@ class ChildIssueTests(TestCase):
              self.assertLogs("plane.orchestration.child_titles", level="ERROR") as logs:
             with self.assertRaises(AgentTurnError) as raised:
                 handle_child_title(
-                    link_id=str(link.id), execution_id=str(execution.id), expected_title="provide")
+                    link_id=str(link.id), execution_id=str(execution.id), expected_title="trade order｜provide｜please provide")
         self.assertEqual(raised.exception.code, "empty_reply")
-        self.assertIn("响应为空或不可用", "\n".join(logs.output))
+        self.assertIn("响应为空", "\n".join(logs.output))
         link.issue.refresh_from_db()
-        self.assertEqual(link.issue.name, "provide")
+        self.assertEqual(link.issue.name, "trade order｜provide｜please provide")
+
+    def test_real_model_failure_keeps_all_three_segments(self):
+        """不 mock 模型调用：AI 归纳任务真实加载执行、组装提示词、向部署端发起调用，
+        以真实失败收场（本机无此部署）。三段标题必须原样保留，失败照常抛出可见。"""
+        from plane.orchestration.child_titles import handle_child_title
+        execution = self.start()
+        link = self.child(execution)
+        expected = link.issue.name
+        self.assertEqual(len(expected.split("｜")), 3, "建卡即三段")
+        with self.assertLogs("plane.orchestration.child_titles", level="ERROR") as logs:
+            with self.assertRaises(Exception):
+                handle_child_title(
+                    link_id=str(link.id), execution_id=str(execution.id), expected_title=expected)
+        self.assertIn("保留确定性归纳", "\n".join(logs.output))
+        link.issue.refresh_from_db()
+        self.assertEqual(link.issue.name, expected, "真实失败时三段标题一个字都不变")
 
     def test_a_later_step_of_the_branch_stays_on_the_same_card(self):
         """§8.2：后面的步骤不用再开开关，归这张子工作项；状态和负责人跟当前步骤。"""
@@ -328,7 +381,7 @@ class ChildIssueTests(TestCase):
         self.assertEqual(self.children().count(), 1, "one card for the whole branch")
         card = self.child(execution).issue
         card.refresh_from_db()
-        self.assertEqual(card.name, "provide", "the title is set once, when the card is created")
+        self.assertEqual(card.name, "trade order｜provide｜please provide", "the title is set once, when the card is created")
         self.assertEqual(card.state_id, self.running.id, "人工后续步骤未配置状态时保持默认执行中")
         self.handoff(execution, node_ref="confirm_3")
         card.refresh_from_db()

@@ -1,6 +1,11 @@
 # Copyright © 2026 agent-guide contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""执行子卡标题：确定性兜底 + 首次创建时一次 AI 优化。"""
+"""执行子卡标题的第三段：父任务｜分支节点 之外，由 AI 补一句关键信息（可空）。
+
+12-29 定案：标题骨架（父任务标题｜分支节点）在建卡时一次成型、永远稳定；
+AI 只生成第三段（业务单号、客户、核心事项），不合法或没有值得补的信息就只留
+两段。失败不影响业务，两段标题始终可用、风格一致。
+"""
 from __future__ import annotations
 
 import json
@@ -10,25 +15,32 @@ import re
 from django.db import transaction
 from django.utils.html import strip_tags
 
+from .child_issues import compose_child_title
 from .execution_context import frozen_definition
 from .models import ExecutionIssueLink
 from .node_runtime import NodeRuntimeRecord
 
 logger = logging.getLogger("plane.orchestration.child_titles")
 
+EXTRA_MAX = 20
 
-def clean_generated_title(raw: str, *, fallback: str) -> str:
-    """只接受单行、短、可展示的任务名称；无有效内容时不改名。"""
-    title = str(raw or "").strip().splitlines()[0].strip() if str(raw or "").strip() else ""
-    title = title.strip("\"'“”‘’`「」 ")
-    title = re.sub(r"^(?:标题|任务标题|子任务|分支任务)\s*[:：]\s*", "", title)
-    title = title.strip("\"'“”‘’`「」 ")
-    title = title[:80].strip()
-    return "" if not title or title == fallback else title
+
+def clean_generated_extra(raw: str, *, parent: str, branch: str) -> str:
+    """只接受单行、不超过 20 字、不与父标题/分支名重复的补充信息；否则放弃第三段。"""
+    text = str(raw or "").strip()
+    line = text.splitlines()[0].strip() if text else ""
+    line = line.strip("\"'“”‘’`「」 ")
+    line = re.sub(r"^(?:标题|任务标题|子任务|分支任务|补充信息|补充)\s*[:：]\s*", "", line)
+    line = " ".join(line.replace("｜", " ").split()).strip("\"'“”‘’`「」 ")
+    if not line or len(line) > EXTRA_MAX:
+        return ""
+    if line in (parent.strip(), branch.strip()):
+        return ""
+    return line
 
 
 def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) -> None:
-    """后台优化失败不影响业务；任务上浮失败，原确定性标题始终可用。"""
+    """后台生成第三段；失败保留两段标题。用户已改名或执行已终态就不再动。"""
     link = ExecutionIssueLink.objects.select_related(
         "issue", "execution__issue", "execution__binding__team").filter(id=link_id).first()
     if (link is None or str(link.execution_id) != execution_id or link.issue.name != expected_title
@@ -43,25 +55,33 @@ def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) 
         agent_id = str(member.agent_definition_id or "") if member else ""
     if not agent_id:
         return
+    branch_edge = next((edge for edge in (definition.get("edges") or [])
+                        if edge.get("target") == link.node_key), {})
+    branch_label = str(branch_edge.get("label") or "").strip()
+    node_name = str(node.get("name") or link.node_key)
+    parent = str(execution.issue.name or "")
+    branch = branch_label or node_name
     from .graph_utils import ancestors
     ancestor_keys = ancestors(definition, link.node_key)
     upstream = [record for record in execution.node_records.filter(
         node_key__in=ancestor_keys, status=NodeRuntimeRecord.Status.SUCCESS).order_by("created_at")]
     upstream_output = "\n".join(str((record.result or {}).get("output") or "") for record in upstream)[-4000:]
-    branch = next((edge for edge in definition.get("edges", []) if edge.get("target") == link.node_key), {})
     context = {
-        "主工作项": execution.issue.name,
-        "主工作项说明": strip_tags(execution.issue.description_html or "")[:2000],
-        "分支名称": expected_title,
-        "分支说明": str(branch.get("description") or "")[:1000],
-        "首个步骤": str(node.get("name") or link.node_key),
+        "父任务标题": parent,
+        "父任务说明": strip_tags(execution.issue.description_html or "")[:2000],
+        "分支名称": branch,
+        "分支说明": str(branch_edge.get("description") or "")[:1000],
+        "首个步骤": node_name,
         "首步工作": str(node.get("message") or node.get("prompt") or "")[:2000],
         "上游产出": upstream_output,
     }
     prompt = (
-        "请为一条并行工作分支创建具体、清晰的工作项标题。标题必须表达要完成的事情，"
-        "沿用输入语言，不要解释，不要引号，不要 Markdown，只输出一行，最多 40 个字符。"
-        "不要写“子任务”“分支”“Agent”等流程术语，不要虚构输入中没有的编号或事实。\n"
+        f"请为这条并行工作分支的标题生成第三段：一句不超过 {EXTRA_MAX} 字的关键信息归纳，"
+        "优先业务单号、客户名、核心事项，例如「SEAF-20261229-0002」「机械配件出口」。"
+        "必须给出一句，不允许输出空；信息少时就概括要做的事（如「核对并补录报关要素」）。"
+        "标题前两段（父任务标题、分支名称）已经确定，不要重复它们的内容。"
+        "只输出一行，不要解释，不要引号，不要 Markdown，不要写“子任务”“分支”“Agent”等流程术语，"
+        "不要虚构输入中没有的编号或事实。\n"
         + json.dumps(context, ensure_ascii=False))
     from .worker import invoke_agent_node
     try:
@@ -70,21 +90,26 @@ def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) 
             session_hint=f"child-title:{link.id}", idle_timeout=60.0, total_timeout=120.0,
             workspace_id=str(execution.issue.workspace_id), run_id=f"child-title:{link.id}")
     except Exception:
-        logger.exception("子卡 AI 标题生成失败，保留确定性标题 link=%s", link.id)
+        logger.exception("子卡标题第三段生成失败，保留确定性归纳 link=%s", link.id)
         raise
-    title = clean_generated_title(reply, fallback=expected_title)
-    if not title:
-        if clean_generated_title(reply, fallback="") == expected_title:
-            return  # 模型确认原标题已经合适，是有效完成而非空响应。
-        from .agent_turn import AgentTurnError
-        logger.error("子卡 AI 标题响应为空或不可用 link=%s", link.id)
-        raise AgentTurnError("empty_reply", "Child title generation returned no usable title")
+    extra = clean_generated_extra(reply, parent=parent, branch=branch)
+    if not extra:
+        if not str(reply or "").strip():
+            from .agent_turn import AgentTurnError
+            logger.error("子卡标题第三段响应为空 link=%s", link.id)
+            raise AgentTurnError("empty_reply", "Child title extra generation returned an empty reply")
+        logger.info("子卡标题第三段 AI 归纳不可用，保留确定性归纳 link=%s", link.id)
+        return
+    title = compose_child_title(
+        parent_title=parent, branch_label=branch_label, node_name=node_name, custom=extra)
+    if title == expected_title:
+        return
     with transaction.atomic():
         current = ExecutionIssueLink.objects.select_for_update().select_related("issue").get(id=link.id)
         if str(current.execution_id) != execution_id or current.issue.name != expected_title:
-            logger.info("子卡已被重做或用户改名，放弃 AI 标题覆盖 link=%s", link.id)
+            logger.info("子卡已被重做或用户改名，放弃第三段覆盖 link=%s", link.id)
             return
         from plane.db.models import Issue
         updated = Issue.objects.filter(id=current.issue_id, name=expected_title).update(name=title)
         if not updated:
-            logger.info("子卡标题并发变化，放弃 AI 标题覆盖 link=%s", link.id)
+            logger.info("子卡标题并发变化，放弃第三段覆盖 link=%s", link.id)

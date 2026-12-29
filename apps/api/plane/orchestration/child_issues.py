@@ -11,6 +11,8 @@
 托管期间（执行未结束且名下步骤未全部收口）子卡的状态、父项和所属项目由流程维护。
 """
 
+import re
+
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, IntegerField, OuterRef, Subquery
 from django.db.models.functions import Coalesce
@@ -141,8 +143,55 @@ def _bot_for(execution, node):
     return ensure_workflow_bot(workspace_id)
 
 
+CHILD_TITLE_MAX = 80
+CHILD_BRANCH_MAX = 40
+CHILD_EXTRA_MAX = 20
+
+
+def _title_line(value) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _title_clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def deterministic_child_extra(*, branch_description: str = "", step_work: str = "",
+                              parent_description: str = "") -> str:
+    """第三段的确定性归纳（AI 失败/不合法时的兜底）：分支描述 → 首步工作首句 →
+    父任务说明首句，取第一个有内容的；单行、20 字内。全空才用「常规事项」。
+    建卡即写入，保证任何情况下标题都是三段。"""
+    from django.utils.html import strip_tags
+    for raw in (branch_description, step_work, strip_tags(parent_description or "")):
+        line = _title_line(raw)
+        if line:
+            # 首句即可：完整句子比硬截断更可读；没有句读就按 20 字截。
+            first = re.split(r"(?<=[。！？；.!?;])", line)[0].strip() or line
+            return _title_clip(first, CHILD_EXTRA_MAX)
+    return "常规事项"
+
+
+def compose_child_title(*, parent_title: str, branch_label: str = "", node_name: str = "",
+                        custom: str = "") -> str:
+    """子卡标题 = 父任务标题｜分支节点｜自定义内容（12-29 定案，AI 只负责第三段）。
+
+    - 分支节点：分支标签，没配用起点步骤名；自定义内容：AI 归纳或确定性兜底，单行。
+    - 三段始终完整：分支节点最多 40 字、第三段最多 20 字、父标题占剩余（至少 18 字），
+      各自超长加省略号，不整段丢弃；父标题为空时只有后两段。
+    纯函数，单测锁定；标题骨架在建卡时一次成型，之后只有第三段可被 AI 归纳替换。
+    """
+    parent = _title_line(parent_title)
+    branch = _title_clip(_title_line(branch_label) or _title_line(node_name) or "分支任务", CHILD_BRANCH_MAX)
+    extra = _title_clip(_title_line(custom), CHILD_EXTRA_MAX)
+    if not parent:
+        return _title_clip("｜".join(seg for seg in (branch, extra) if seg), CHILD_TITLE_MAX)
+    budget = CHILD_TITLE_MAX - len(branch) - (len(extra) + 1 if extra else 0) - 1
+    parent = _title_clip(parent, max(budget, 1))
+    return "｜".join(seg for seg in (parent, branch, extra) if seg)
+
+
 def _create_child(execution, start, step_keys, node, record, by_key: dict, definition: dict) -> ExecutionIssueLink | None:
-    """首张卡使用分支名兜底，并通过独立队列任务做一次 AI 标题优化。"""
+    """首张卡标题按 compose_child_title 一次成型（父任务｜分支节点｜自定义内容）。"""
     from .issue_state_sync import CHILD_NODE_STATE_ROLES, _target_state
     from .signals import suppress_auto_start
     root = execution.issue
@@ -167,10 +216,21 @@ def _create_child(execution, start, step_keys, node, record, by_key: dict, defin
                 # created gets no card at all.
                 if record.status in SETTLED_NODE_STATUSES:
                     return None
-                branch_label = next((str(edge.get("label") or "").strip()
-                                     for edge in (definition.get("edges") or [])
-                                     if edge.get("target") == start["key"] and str(edge.get("label") or "").strip()), "")
-                title = (branch_label or str(start.get("name") or start["key"]))[:255]
+                # 多条入边时优先带标签的那条（与原行为一致），描述从同一条边取。
+                branch_edge = next((edge for edge in (definition.get("edges") or [])
+                                    if edge.get("target") == start["key"]
+                                    and str(edge.get("label") or "").strip()),
+                                   next((edge for edge in (definition.get("edges") or [])
+                                         if edge.get("target") == start["key"]), {}))
+                branch_label = str(branch_edge.get("label") or "").strip()
+                title = compose_child_title(
+                    parent_title=root.name, branch_label=branch_label,
+                    node_name=str(start.get("name") or start["key"]),
+                    # 建卡即写确定性归纳的第三段，任何时刻标题都是三段；
+                    # AI 归纳成功后只替换这一段（child_titles.handle_child_title）。
+                    custom=deterministic_child_extra(
+                        branch_description=str(branch_edge.get("description") or ""),
+                        step_work=text, parent_description=root.description_html))[:255]
                 child = Issue(
                     project=root.project, workspace=root.workspace, name=title,
                     description_html=f"<p>{escape(text)}</p>" if text else "<p></p>",
@@ -179,6 +239,8 @@ def _create_child(execution, start, step_keys, node, record, by_key: dict, defin
                 child.save(disable_auto_set_user=True)
                 link = ExecutionIssueLink.objects.create(
                     execution=execution, node_key=start["key"], issue=child, initiated_by_id=initiator_id)
+                # 第三段由后台 AI 归纳后替换为更精练的说法；失败保留确定性归纳，
+                # 标题始终是三段（child_titles.handle_child_title）。
                 from .tasks import defer_command
                 defer_command(
                     idempotency_key=f"child_title:{link.id}", task_name="orchestration.child_title",
