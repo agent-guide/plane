@@ -53,7 +53,7 @@ def _html_to_text_regex(raw: str) -> str:
 def parse_attachment_bytes(filename: str, data: bytes) -> str:
     """按扩展名解析附件字节为纯文本。
 
-    - 文本类（txt/md/csv/json/xml/log）：直接按文本读（utf-8 → gbk → latin-1 回退）
+    - 文本类（txt/md/csv/json/xml/log）：直接按文本读（utf-8（可带 BOM）→ gbk → latin-1 回退）
     - html/htm：抽正文文本（去 script/style/标签与资源 URL），不直接返源码
     - pdf：pypdf 提取文本（扫描件 pdf 提不出文本，返回空——由调用方标注「图片需人工」）
     - docx：python-docx 段落文本
@@ -65,22 +65,23 @@ def parse_attachment_bytes(filename: str, data: bytes) -> str:
         ValueError: 不支持的扩展名（图片/音频/未知类型）。
     """
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-
+    # utf-8-sig：兼容带 BOM 的 UTF-8（Excel 存的 CSV、upload_file 为 Excel 补的 BOM），
+    # BOM 不进正文；不带 BOM 时与 utf-8 等价
     if ext in {"html", "htm"}:
-        for enc in ("utf-8", "gbk", "latin-1"):
+        for enc in ("utf-8-sig", "gbk", "latin-1"):
             try:
                 return _html_to_text(data.decode(enc))
             except UnicodeDecodeError:
                 continue
-        return _html_to_text(data.decode("utf-8", errors="replace"))
+        return _html_to_text(data.decode("utf-8-sig", errors="replace"))
 
     if ext in {"txt", "md", "markdown", "csv", "json", "xml", "log", "yaml", "yml"}:
-        for enc in ("utf-8", "gbk", "latin-1"):
+        for enc in ("utf-8-sig", "gbk", "latin-1"):
             try:
                 return data.decode(enc)
             except UnicodeDecodeError:
                 continue
-        return data.decode("utf-8", errors="replace")
+        return data.decode("utf-8-sig", errors="replace")
 
     if ext == "pdf":
         from pypdf import PdfReader

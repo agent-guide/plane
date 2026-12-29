@@ -3090,10 +3090,28 @@ class PlatformSupplementsByTicketView(PlatformToolsAuthMixin, BaseAPIView):
 
 # ---------------------------------------------------------------- agent 产出文件（attachment-url-pipeline §三）
 
-# upload_file 服务端限制（§6.3）：大小/类型白名单在工具进程前置校验，
-# 服务端同规则复检——内部端点也不裸奔（票据泄露时止损面受限）。
+# upload_file 服务端限制（attachment-url-pipeline §6.2）：大小/类型/文本校验在
+# 工具进程前置，服务端同规则复检——内部端点也不裸奔（票据泄露时止损面受限）。
+# 文本类文件原样落盘；format=xlsx 时请求体是 CSV 文本，服务端转换成真正的
+# Excel（真正的 xlsx 是 zip 压缩包，模型产不出字节——内容由模型给、文件由
+# 程序生成，见 xlsx_convert 模块说明；复杂文件仍须沙箱方案，见 backlog）。
+#
+# 上限 5MB 与平台请求体上限（FILE_SIZE_LIMIT，默认 5MB）同值：工具原样传文件
+# 字节、不做 base64，所以文件上限就是请求体上限；若部署把 FILE_SIZE_LIMIT 调低，
+# 请求体上限先生效（中间件回 413 REQUEST_BODY_TOO_LARGE，工具原样回传原因）。
+# xlsx 转换结果同样复检 5MB（openpyxl 压缩后一般远小于源文本，但仍要防超限）。
 UPLOAD_MAX_BYTES = 5 * 1024 * 1024
-UPLOAD_EXT_WHITELIST = {"xlsx", "docx", "pdf", "csv", "txt", "png", "jpg", "json", "xml", "html"}
+UPLOAD_FILENAME_HEADER = "X-Orchestration-Filename"
+UPLOAD_TICKET_HEADER = "X-Orchestration-Ticket"
+UPLOAD_FORMAT_HEADER = "X-Orchestration-Format"
+UPLOAD_FORMAT_TEXT = "text"
+UPLOAD_FORMAT_XLSX = "xlsx"
+# 与 document_parsing 按文本读取的扩展名一致（上传与读取同一份类型口径）
+UPLOAD_EXT_WHITELIST = {"csv", "txt", "md", "markdown", "json", "xml", "html", "htm", "log", "yaml", "yml"}
+
+
+class UploadRejected(Exception):
+    """xlsx 转换路径的拒绝（message 即服务端拒绝原因码，经工具回传数字员工）。"""
 
 
 class PlatformAttachmentReadView(PlatformToolsAuthMixin, BaseAPIView):
@@ -3191,39 +3209,61 @@ class PlatformUploadView(PlatformToolsAuthMixin, BaseAPIView):
     +节点，fail-closed 过期拒），服务端落 minio `agent-output/` 前缀并建
     FileAsset（entity_type=ISSUE_ATTACHMENT，attributes 带 agent_generated
     元数据）——卡片附件区与登录态下载链路复用现有机制，不另开下载端点。
+
+    请求体就是文件的 UTF-8 字节（Content-Type: text/plain），文件名与票据走
+    请求头——不做 base64（膨胀 1/3，会被平台请求体上限先拦下）。
+    X-Orchestration-Format：text（默认，文本文件原样落盘）或 xlsx（请求体为
+    CSV 文本，服务端转换成 Excel 后落盘，文件名必须是 .xlsx）。内容必须是
+    合法 UTF-8 文本。
     """
 
     def post(self, request):
         if not self._auth(request):
             return Response({"error": "unauthorized"}, status=401)
-        grant = _load_grant(str(request.data.get("ticket") or ""))
+        if (request.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "text/plain":
+            return Response({"error": "content type must be text/plain"}, status=415)
+        from urllib.parse import unquote
+        grant = _load_grant(str(request.headers.get(UPLOAD_TICKET_HEADER) or "").strip())
         if grant is None:
             return Response({"error": "invalid or expired ticket"}, status=403)
         if _execution_ended(grant):
             return _ended_response()
 
-        import base64
-        import binascii
         from django.core.files.base import ContentFile
         from django.core.files.storage import default_storage
         from plane.db.models import FileAsset
         from plane.utils.path_validator import sanitize_filename
         from .execution_context import frozen_definition
 
-        filename = sanitize_filename(str(request.data.get("filename") or ""))
+        filename = sanitize_filename(unquote(str(request.headers.get(UPLOAD_FILENAME_HEADER) or "")))
         if not filename:
             return Response({"error": "filename required"}, status=400)
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-        if ext not in UPLOAD_EXT_WHITELIST:
+        fmt = (request.headers.get(UPLOAD_FORMAT_HEADER) or UPLOAD_FORMAT_TEXT).strip().lower()
+        if fmt == UPLOAD_FORMAT_XLSX:
+            if ext != "xlsx":
+                return Response({"error": "xlsx format requires a .xlsx filename"}, status=400)
+        elif fmt != UPLOAD_FORMAT_TEXT:
+            return Response({"error": "unsupported format"}, status=400)
+        if fmt == UPLOAD_FORMAT_TEXT and ext not in UPLOAD_EXT_WHITELIST:
             return Response({"error": "unsupported file type"}, status=400)
-        try:
-            data = base64.b64decode(str(request.data.get("content_base64") or ""), validate=True)
-        except (binascii.Error, ValueError):
-            return Response({"error": "invalid base64 payload"}, status=400)
+        # 超过平台请求体上限的请求到不了这里（中间件已回 413）；这里是端点自身的复检
+        data = request.body
         if not data:
             return Response({"error": "empty file"}, status=400)
         if len(data) > UPLOAD_MAX_BYTES:
             return Response({"error": "file too large"}, status=400)
+        # 内容必须是合法 UTF-8 文本——工具传的就是明文，正常必过；不过即调用方有误，
+        # 明确拒绝而不是落一个坏文件（原因经工具原样回传给数字员工）
+        try:
+            data.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            return Response({"error": "content is not utf-8 text"}, status=400)
+        if fmt == UPLOAD_FORMAT_XLSX:
+            try:
+                data = self._to_xlsx(data, filename)
+            except UploadRejected as e:
+                return Response({"error": str(e)}, status=400)
 
         execution = grant.execution
         # 存储路径（§3.3）：agent-output/{exec}/{node}/{filename}；同名追加序号
@@ -3256,3 +3296,23 @@ class PlatformUploadView(PlatformToolsAuthMixin, BaseAPIView):
         )
         return Response({"filename": filename, "size": len(data), "file_id": str(asset.id),
                          "download_path": asset.asset_url})
+
+    @staticmethod
+    def _to_xlsx(data: bytes, filename: str) -> bytes:
+        """CSV 文本 → Excel 字节；拒绝原因经工具原样回传给数字员工。"""
+        from .xlsx_convert import SheetTitleError, TableTooLarge, csv_to_xlsx_bytes
+
+        stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+        try:
+            converted = csv_to_xlsx_bytes(data.decode("utf-8"), stem)
+        except TableTooLarge as e:
+            raise UploadRejected(str(e)) from e
+        except SheetTitleError as e:
+            raise UploadRejected("invalid sheet title") from e
+        except ValueError as e:
+            if str(e) == "empty table":
+                raise UploadRejected("empty file") from e
+            raise UploadRejected("invalid csv content") from e
+        if len(converted) > UPLOAD_MAX_BYTES:
+            raise UploadRejected("file too large")
+        return converted

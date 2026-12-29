@@ -23,6 +23,23 @@ class ParseAttachmentBytesTest(TestCase):
         self.assertEqual(parse_attachment_bytes("a.md", "# 标题\n正文".encode("utf-8")), "# 标题\n正文")
         self.assertEqual(parse_attachment_bytes("a.csv", "a,b\n1,2\n".encode("utf-8")), "a,b\n1,2\n")
 
+    def test_utf8_bom_not_part_of_text(self):
+        # 带 BOM 的 UTF-8（Excel 存的 CSV、upload_file 为 Excel 补的 BOM）：BOM 不进正文，
+        # 否则下游读到的第一列名前面多一个不可见字符；GBK 回退不受影响
+        for name in ("a.csv", "a.txt", "a.json", "a.html"):
+            bom = "\ufeff".encode("utf-8")
+            body = "编号,金额\n1,2\n".encode("utf-8")
+            if name.endswith(".html"):
+                body = "<html><body>编号,金额</body></html>".encode("utf-8")
+                self.assertEqual(parse_attachment_bytes(name, bom + body), "编号,金额")
+            else:
+                self.assertEqual(parse_attachment_bytes(name, bom + body), "编号,金额\n1,2\n")
+        # BOM 字节后面不是 UTF-8 也不是 GBK（损坏件）：utf-8-sig 与原 utf-8 一样解码失败，
+        # 照旧回退到 latin-1，不抛错
+        bom_then_gbk = "\ufeff".encode("utf-8") + "毛重".encode("gbk")
+        self.assertEqual(parse_attachment_bytes("a.txt", bom_then_gbk), bom_then_gbk.decode("latin-1"))
+        self.assertEqual(parse_attachment_bytes("a.txt", "毛重".encode("gbk")), "毛重")
+
     def test_html_extracts_body_without_resource_urls(self):
         # 网页保存件带 <link>/<script> 资源 URL——须抽正文，否则 agent 误当链接去读
         html = (

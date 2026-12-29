@@ -56,14 +56,11 @@ test("read_supplements：执行已结束 → 停止指令，不是「补料查�
 
 test("upload_file：执行已结束 → 停止指令，不再引导「把内容写成文本」", async () => {
   await withFetch(endedResponse, async () => {
-    await assert.rejects(
-      uploadFile.run({ ticket: "t", filename: "a.csv", content_base64: "YSxiCg==" }),
-      (error: Error) => {
-        assert.equal(error.message, EXECUTION_ENDED_MESSAGE);
-        assert.doesNotMatch(error.message, /文本形式/);
-        return true;
-      }
-    );
+    await assert.rejects(uploadFile.run({ ticket: "t", filename: "a.csv", content: "a,b\n1,2" }), (error: Error) => {
+      assert.equal(error.message, EXECUTION_ENDED_MESSAGE);
+      assert.doesNotMatch(error.message, /文本形式/);
+      return true;
+    });
   });
 });
 

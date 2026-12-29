@@ -54,7 +54,7 @@ cat > "$WORK/manifest.json" << EOF
     },
     {
       "name": "upload_file",
-      "description": "上传生成的文件（如报表/单据/数据文件）供用户下载。产出文件时调用，上传成功后在回复中提及文件名即可，用户可在卡片附件区下载；上传失败时把内容以文本形式直接输出。"
+      "description": "上传生成的文件供用户下载。文本类文件（csv/txt/md/json/xml/html 等）传明文内容；需要 Excel 时传 format=xlsx、content 传 CSV 文本，平台生成真正的 Excel。上传成功后在回复中提及文件名即可，用户可在卡片附件区下载；上传失败时把内容以文本形式直接输出。"
     }
   ]
 }

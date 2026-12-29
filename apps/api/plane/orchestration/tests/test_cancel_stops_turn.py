@@ -171,13 +171,14 @@ class PlatformToolsRefuseAnEndedExecutionTests(_CancelledStepBase):
         self.assertEqual(response.json()["code"], "execution_already_terminal")
 
     def test_upload_endpoint_returns_409_for_a_cancelled_execution(self):
-        import base64
+        # 工具的实际发法：请求体是文件字节，文件名与票据走请求头
         execution = self._cancelled()
         ticket = worker._issue_tool_grant(str(execution.id), NODE)
         response = self.client.post(
-            "/api/internal/platform-tools/uploads/",
-            {"ticket": ticket, "filename": "报表.csv", "content_base64": base64.b64encode("a,b\n1,2".encode()).decode()},
-            content_type="application/json", **self._headers())
+            "/api/internal/platform-tools/uploads/", "a,b\n1,2".encode("utf-8"),
+            content_type="text/plain; charset=utf-8",
+            HTTP_X_ORCHESTRATION_FILENAME="report.csv", HTTP_X_ORCHESTRATION_TICKET=ticket,
+            **self._headers())
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(response.json()["code"], "execution_already_terminal")
 
