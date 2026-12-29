@@ -149,7 +149,7 @@ class ChildTitleTextTests(SimpleTestCase):
                                                parent="任务单29", branch="客服部-提供货代数据"), "SEAF-20261229-0002")
         self.assertEqual(clean_generated_extra("   \n", parent="p", branch="b"), "")
         self.assertEqual(clean_generated_extra("客服部-提供货代数据", parent="p", branch="客服部-提供货代数据"), "")
-        self.assertEqual(clean_generated_extra("任" * 21, parent="p", branch="b"), "", "超过 20 字自由发挥不收")
+        self.assertEqual(clean_generated_extra("任" * 21, parent="p", branch="b"), "任" * 19 + "…", "超长截断但保留信息")
         self.assertEqual(clean_generated_extra("a｜b", parent="p", branch="b"), "a b", "分隔符不进第三段")
 
     def test_title_is_parent_branch_and_optional_extra(self):
@@ -389,6 +389,21 @@ class ChildIssueTests(TestCase):
         self.assertIn("保留确定性归纳", "\n".join(logs.output))
         link.issue.refresh_from_db()
         self.assertEqual(link.issue.name, expected, "真实失败时三段标题一个字都不变")
+
+    def test_ai_extra_rejected_keeps_title_and_logs_the_reply(self):
+        """AI 复读被拒：标题保持三段确定性归纳，原话进日志，不改成两段。"""
+        from unittest.mock import patch
+        from plane.orchestration.child_titles import handle_child_title
+        execution = self.start()
+        link = self.child(execution)
+        expected = link.issue.name
+        with patch("plane.orchestration.worker.invoke_agent_node", return_value="provide"), \
+             self.assertLogs("plane.orchestration.child_titles", level="WARNING") as logs:
+            handle_child_title(link_id=str(link.id), execution_id=str(execution.id), expected_title=expected)
+        self.assertIn("原话", "\n".join(logs.output))
+        link.issue.refresh_from_db()
+        self.assertEqual(link.issue.name, expected)
+        self.assertEqual(len(expected.split("｜")), 3)
 
     def test_a_later_step_of_the_branch_stays_on_the_same_card(self):
         """§8.2：后面的步骤不用再开开关，归这张子工作项；状态和负责人跟当前步骤。"""

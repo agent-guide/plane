@@ -32,11 +32,12 @@ def clean_generated_extra(raw: str, *, parent: str, branch: str) -> str:
     line = line.strip("\"'“”‘’`「」 ")
     line = re.sub(r"^(?:标题|任务标题|子任务|分支任务|补充信息|补充)\s*[:：]\s*", "", line)
     line = " ".join(line.replace("｜", " ").split()).strip("\"'“”‘’`「」 ")
-    if not line or len(line) > EXTRA_MAX:
+    if not line:
         return ""
     if is_redundant_extra(line, parent=parent, branch=branch):
         return ""
-    return line
+    # 超长不整段丢弃：按上限截断（带省略号），仍保留业务信息；复读才拒收。
+    return line if len(line) <= EXTRA_MAX else line[:EXTRA_MAX - 1] + "…"
 
 
 def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) -> None:
@@ -76,11 +77,13 @@ def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) 
         "上游产出": upstream_output,
     }
     prompt = (
-        f"请为这条并行工作分支的标题生成第三段：一句不超过 {EXTRA_MAX} 字的关键信息归纳，"
-        "优先业务单号、客户名、核心事项，例如「SEAF-20261229-0002」「机械配件出口」。"
-        "必须给出一句，不允许输出空；信息少时就概括要做的事（如「核对并补录报关要素」）。"
-        "标题前两段（父任务标题、分支名称）已经确定，不要重复它们的内容。"
-        "只输出一行，不要解释，不要引号，不要 Markdown，不要写“子任务”“分支”“Agent”等流程术语，"
+        f"请为这条并行工作分支的标题生成第三段：一句不超过 {EXTRA_MAX} 字的关键信息归纳。"
+        "这是纯文字任务：只输出一行纯文本，**不要调用任何工具**（输入里已经给你需要的全部信息），"
+        "不要解释，不要引号，不要 Markdown，不要写“子任务”“分支”“Agent”等流程术语。"
+        "优先业务单号、客户名、核心事项，必须给出一句，不允许输出空。"
+        "标题前两段（父任务标题、分支名称）已经确定，不要重复或复述它们。"
+        "正例：「SEAF-20261229-0002」「先导微电子进口清关」「核对并补录报关要素」。"
+        "反例（不得这样输出）：把分支名称换个说法再写一遍、把整段任务说明抄进来、输出多句话。"
         "不要虚构输入中没有的编号或事实。\n"
         + json.dumps(context, ensure_ascii=False))
     from .worker import invoke_agent_node
@@ -98,7 +101,8 @@ def handle_child_title(*, link_id: str, execution_id: str, expected_title: str) 
             from .agent_turn import AgentTurnError
             logger.error("子卡标题第三段响应为空 link=%s", link.id)
             raise AgentTurnError("empty_reply", "Child title extra generation returned an empty reply")
-        logger.info("子卡标题第三段 AI 归纳不可用，保留确定性归纳 link=%s", link.id)
+        # 被拒的原话留痕（截断）：调提示词要看真实输出，不靠猜。保留确定性归纳，不改标题。
+        logger.warning("子卡标题第三段被拒，保留确定性归纳 link=%s 原话：%s", link.id, str(reply).strip()[:120])
         return
     title = compose_child_title(
         parent_title=parent, branch_label=branch_label, node_name=node_name, custom=extra)
