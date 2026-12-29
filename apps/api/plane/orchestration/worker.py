@@ -1105,6 +1105,32 @@ def handle_agent_invoke(*, execution_id: str, node_key: str, attempt: int = 1,
                 "步骤已跳过或执行已取消，忽略这一轮的结束方式 execution=%s node=%s reason=%s (%s)",
                 execution_id, node_key, _why, str(exc)[:120])
             return
+        # 等待人工答复不是失败（12-29 生产实证 IMP-97 / IMP-81）：数字员工答复后
+        # 又以提问收尾，节点已 waiting_human、确认卡待人答；这一轮若以错误结束
+        # （网关偶发 502 等），绝不能改写状态、更不能让引擎重试——重试会在等待
+        # 期间重复执行业务操作，且几步后被网关拒绝、把等待中的步骤误标为失败。
+        # 保留等待与确认卡：用户答复即开新一轮，这就是恢复路径。
+        # 保护判断自身出错（DB 抖动）时不得掩盖原始失败——照常走失败处置。
+        try:
+            _waiting = NodeRuntimeRecord.objects.filter(
+                execution_id=execution_id, node_key=node_key,
+                status=NodeRuntimeRecord.Status.WAITING_HUMAN).exists()
+            if _waiting:
+                from .models import BusinessApproval
+                _waiting = BusinessApproval.objects.filter(
+                    execution_id=execution_id, node_ref=node_key,
+                    answered_at__isnull=True).exists()
+        except Exception as guard_exc:  # noqa: BLE001 —— 见上：保护判断失败不掩盖原始错误
+            _waiting = False
+            logging.getLogger("plane.orchestration.worker").warning(
+                "等待人工答复的保护判断失败，按原失败处置 execution=%s node=%s: %s",
+                execution_id, node_key, guard_exc)
+        if _waiting:
+                logging.getLogger("plane.orchestration.worker").info(
+                    "这一轮结束时已在等待人工答复，保留等待、不进入失败重试 "
+                    "execution=%s node=%s attempt=%s (%s)",
+                    execution_id, node_key, attempt, str(exc)[:160])
+                return
         logging.getLogger("plane.orchestration").warning(
             "agent invoke failed (engine retry ladder takes over): execution=%s node=%s attempt=%s "
             "dispatch=%s thread=%s code=%s err=%s",

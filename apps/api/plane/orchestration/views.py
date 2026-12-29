@@ -2737,6 +2737,18 @@ class DagNodeStartView(DagNodeRuntimeBase):
         if record.status in (NodeRuntimeRecord.Status.SUCCESS,
                              NodeRuntimeRecord.Status.CANCELLED):
             return Response({"accepted": True, "status": record.status})
+        # 等待人工答复同样不可重驱（12-29 生产实证 IMP-97）：节点 waiting_human
+        # 且确认卡未答时，引擎重打 start（Airflow 任务重试、sensor 重 poke）必须
+        # 原样返回等待——否则会为等待中的步骤再派一轮数字员工，在等待期间重复
+        # 执行业务操作，被网关拒绝后还把等待中的步骤误标成失败。答复由作答路径
+        # 推进，不依赖 start。没有未答确认卡的 waiting_human 是历史脏状态，
+        # 不挡：照常重驱，给它恢复出路。
+        if record.status == NodeRuntimeRecord.Status.WAITING_HUMAN:
+            from .models import BusinessApproval
+            if BusinessApproval.objects.filter(
+                    execution=execution, node_ref=node_key,
+                    answered_at__isnull=True).exists():
+                return Response({"accepted": True, "status": record.status})
         definition = _frozen_definition(execution)
         # 重试上限（B1 2026-11-14 语义分离）：上限只看 failure_retries（失败
         # 自动重派的专用预算）；attempt 是总运行序号（幂等键/线程保鲜），
