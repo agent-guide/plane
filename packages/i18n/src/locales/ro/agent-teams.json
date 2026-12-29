@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Alege o cale de mai jos pentru a continua fără a reexecuta întregul element de lucru.",
   "agent_teams_dispatch_terminal_action": "Reexecută elementul; dacă problema persistă, cere unui administrator să verifice configurația de repartizare.",
   "agent_teams_error_connection_verification_failed": "Verificarea conexiunii a eșuat. Un administrator trebuie să verifice implementarea și acreditarea de acces",
-  "agent_teams_workflows_publish_forbidden": "Publicarea necesită drepturi de administrator al proiectului. Contactați un administrator."
+  "agent_teams_workflows_publish_forbidden": "Publicarea necesită drepturi de administrator al proiectului. Contactați un administrator.",
+  "agent_teams_action_read_file": "Citit {name}",
+  "agent_teams_action_read_files": "Citite {count} fișiere",
+  "agent_teams_action_read_supplements": "Verificare suplimente",
+  "agent_teams_action_ask": "V-a adresat o întrebare",
+  "agent_teams_action_upload_file": "Încărcat {name}",
+  "agent_teams_action_upload_files": "Încărcate {count} fișiere",
+  "agent_teams_action_bash": "Rulate {count} comenzi",
+  "agent_teams_action_tool": "Apelat {name}",
+  "agent_teams_action_tool_count": "Apelat {name} ×{count}",
+  "agent_teams_action_more": "{count} acțiuni în total"
 }

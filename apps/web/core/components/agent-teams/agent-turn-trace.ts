@@ -232,3 +232,70 @@ export function failureIsWeak(segments: TraceSeg[], index: number, roundStatus?:
   const name = segments[index]?.startName ?? "";
   return segments.slice(index + 1).some((sg) => sg.kind === "tool" && sg.ended && !sg.failed && sg.startName === name);
 }
+
+/* ---------------------------------------------------------------- 一轮动作的归纳（收起行用）
+
+面向读的人，不堆技术细节（12-29 定案）：
+- 「查看补充资料」几乎每轮开头都有，是噪音——除非它是唯一动作，否则不进归纳；
+- 同类合并计数：读 3 个附件 = 读取 3 个文件；只有一个且文件名可考就写文件名；
+- 业务工具说名字，多次标 ×N；执行命令合并计数；提问也是一个动作（向你提问）；
+- 最多三条，超出以「等 N 个动作」收尾；没有工具动作返回空（收起行只显示耗时）。
+归纳只由留痕生成，不截模型的句子。 */
+export type RoundActionItem = {
+  kind: "read_files" | "read_supplements" | "ask" | "upload_files" | "bash" | "tool" | "more";
+  count: number;
+  name: string | null;
+};
+
+function uploadFileName(seg: TraceSeg): string | null {
+  try {
+    const parsed = JSON.parse(seg.out || "{}");
+    const inner = JSON.parse(String(parsed?.content?.[0]?.text || "null"));
+    return inner?.filename ? String(inner.filename) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSupplementTool(name: string): boolean {
+  return name === "read_supplements" || name === "request_supplements";
+}
+
+export function actionSummaryItems(segments: TraceSeg[]): RoundActionItem[] {
+  const tools = segments.filter((sg) => sg.kind === "tool");
+  if (!tools.length) return [];
+  const noisy = isSupplementTool;
+  const substantial = tools.some((sg) => !noisy(sg.startName));
+  const items: RoundActionItem[] = [];
+  const groupIndex = new Map<string, number>();
+  const push = (key: string, item: RoundActionItem) => {
+    const at = groupIndex.get(key);
+    if (at !== undefined) {
+      items[at].count += item.count;
+      return;
+    }
+    groupIndex.set(key, items.length);
+    items.push(item);
+  };
+  for (const sg of tools) {
+    const name = sg.startName;
+    const lower = name.toLowerCase();
+    if (noisy(lower)) {
+      if (!substantial) push("read_supplements", { kind: "read_supplements", count: 1, name: null });
+    } else if (lower === "read_attachment") {
+      push("read_files", { kind: "read_files", count: 1, name: readAttachmentFileName(sg) });
+    } else if (lower.startsWith("request_human_input")) {
+      push("ask", { kind: "ask", count: 1, name: null });
+    } else if (lower.startsWith("upload_file")) {
+      push("upload_files", { kind: "upload_files", count: 1, name: uploadFileName(sg) });
+    } else if (lower === "bash" || lower === "shell" || lower === "run_command") {
+      push("bash", { kind: "bash", count: 1, name: null });
+    } else {
+      push(`tool:${name}`, { kind: "tool", count: 1, name });
+    }
+  }
+  // 单次的读取/上传且文件名可考：名字替换计数，更有信息量（由调用方按 count===1 选用 name）。
+  if (items.length <= 3) return items;
+  const total = items.reduce((sum, item) => sum + item.count, 0);
+  return [...items.slice(0, 2), { kind: "more", count: total, name: null }];
+}

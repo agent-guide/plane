@@ -12,6 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  actionSummaryItems,
   failureIsWeak,
   groupTraceItems,
   narrationPlan,
@@ -445,5 +446,52 @@ describe("parallel tool calls share one start", () => {
       { t: 6, k: "tool", s: "end", name: "read", ms: 5 },
     ]);
     expect(segs.map((sg) => `${sg.startName}:${sg.ms}`)).toEqual(["read:5", "grep:4"]);
+  });
+});
+
+describe("actionSummaryItems", () => {
+  const summaryTool = (name: string, extra: Partial<TraceSeg> = {}) => ({
+    ...makeToolSeg(name, 1),
+    startName: name,
+    ended: true,
+    ...extra,
+  });
+  it("同类读取合并计数，查看补充资料是噪音", () => {
+    const segs = [summaryTool("read_supplements"), ...pairTraceSegments(parallelReads())];
+    const items = actionSummaryItems(segs);
+    expect(items).toEqual([{ kind: "read_files", count: 5, name: "合同-1201.xls" }]);
+  });
+  it("提问是一个动作；业务工具按名字归并", () => {
+    const items = actionSummaryItems([
+      summaryTool("read_supplements"),
+      summaryTool("list_drafts"),
+      summaryTool("list_drafts"),
+      summaryTool("stage_draft"),
+      summaryTool("request_human_input"),
+    ]);
+    expect(items.map((i) => `${i.kind}:${i.count}:${i.name}`)).toEqual([
+      "tool:2:list_drafts",
+      "tool:1:stage_draft",
+      "ask:1:null",
+    ]);
+  });
+  it("查看补充资料是唯一动作时也归纳", () => {
+    expect(actionSummaryItems([summaryTool("read_supplements"), summaryTool("read_supplements")])).toEqual([
+      { kind: "read_supplements", count: 2, name: null },
+    ]);
+  });
+  it("超过三组时前两条加等 N 个动作", () => {
+    const items = actionSummaryItems([
+      summaryTool("read_attachment"),
+      summaryTool("list_drafts"),
+      summaryTool("stage_draft"),
+      summaryTool("bash"),
+      summaryTool("request_human_input"),
+    ]);
+    expect(items.at(-1)).toEqual({ kind: "more", count: 5, name: null });
+    expect(items).toHaveLength(3);
+  });
+  it("没有工具动作返回空", () => {
+    expect(actionSummaryItems([])).toEqual([]);
   });
 });

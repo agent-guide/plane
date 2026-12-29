@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Изберете път по-долу, за да продължите без повторно изпълнение на целия работен елемент.",
   "agent_teams_dispatch_terminal_action": "Изпълнете отново; ако проблемът продължава, помолете администратор да провери конфигурацията на разпределянето.",
   "agent_teams_error_connection_verification_failed": "Проверката на връзката е неуспешна. Администраторът трябва да провери разполагането и данните за достъп",
-  "agent_teams_workflows_publish_forbidden": "Публикуването изисква права на администратор на проекта. Моля, свържете се с администратор."
+  "agent_teams_workflows_publish_forbidden": "Публикуването изисква права на администратор на проекта. Моля, свържете се с администратор.",
+  "agent_teams_action_read_file": "Прочетен {name}",
+  "agent_teams_action_read_files": "Прочетени {count} файла",
+  "agent_teams_action_read_supplements": "Проверка за допълнения",
+  "agent_teams_action_ask": "Зададе ви въпрос",
+  "agent_teams_action_upload_file": "Качен {name}",
+  "agent_teams_action_upload_files": "Качени {count} файла",
+  "agent_teams_action_bash": "Изпълнени {count} команди",
+  "agent_teams_action_tool": "Извикване на {name}",
+  "agent_teams_action_tool_count": "Извикване на {name} ×{count}",
+  "agent_teams_action_more": "общо {count} действия"
 }

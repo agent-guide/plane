@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Оберіть шлях нижче, щоб продовжити без повторного запуску всього робочого елемента.",
   "agent_teams_dispatch_terminal_action": "Перезапустіть елемент; якщо проблема повториться, попросіть адміністратора перевірити конфігурацію розподілення.",
   "agent_teams_error_connection_verification_failed": "Перевірка з’єднання не пройшла. Адміністратор має перевірити розгортання та облікові дані доступу",
-  "agent_teams_workflows_publish_forbidden": "Для публікації потрібні права адміністратора проєкту. Зверніться до адміністратора."
+  "agent_teams_workflows_publish_forbidden": "Для публікації потрібні права адміністратора проєкту. Зверніться до адміністратора.",
+  "agent_teams_action_read_file": "Прочитано {name}",
+  "agent_teams_action_read_files": "Прочитано {count} файлів",
+  "agent_teams_action_read_supplements": "Перевірка доповнень",
+  "agent_teams_action_ask": "Поставив вам питання",
+  "agent_teams_action_upload_file": "Завантажено {name}",
+  "agent_teams_action_upload_files": "Завантажено {count} файлів",
+  "agent_teams_action_bash": "Виконано {count} команд",
+  "agent_teams_action_tool": "Виклик {name}",
+  "agent_teams_action_tool_count": "Виклик {name} ×{count}",
+  "agent_teams_action_more": "усього {count} дій"
 }

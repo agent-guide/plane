@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "请直接选择下方路径继续，无需重新执行整个工作项。",
   "agent_teams_dispatch_terminal_action": "请重新执行；若持续出现，请联系管理员检查分派配置。",
   "agent_teams_error_connection_verification_failed": "连接检查未通过，请联系管理员检查部署和调用凭证",
-  "agent_teams_workflows_publish_forbidden": "发布需要项目管理员权限，请联系管理员操作"
+  "agent_teams_workflows_publish_forbidden": "发布需要项目管理员权限，请联系管理员操作",
+  "agent_teams_action_read_file": "读取文件 {name}",
+  "agent_teams_action_read_files": "读取 {count} 个文件",
+  "agent_teams_action_read_supplements": "查看补充资料",
+  "agent_teams_action_ask": "向你提问",
+  "agent_teams_action_upload_file": "上传文件 {name}",
+  "agent_teams_action_upload_files": "上传 {count} 个文件",
+  "agent_teams_action_bash": "执行 {count} 次命令",
+  "agent_teams_action_tool": "调用 {name}",
+  "agent_teams_action_tool_count": "调用 {name} ×{count}",
+  "agent_teams_action_more": "等 {count} 个动作"
 }

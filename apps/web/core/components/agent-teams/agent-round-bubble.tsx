@@ -22,6 +22,7 @@ import {
   pairTraceSegments,
   roundConclusionBody,
   roundDurationMs,
+  actionSummaryItems,
 } from "@/components/agent-teams/agent-turn-trace";
 import { AgentTurnStream } from "@/components/agent-teams/agent-turn-stream";
 import { ContextFileList } from "@/components/agent-teams/context-file-list";
@@ -120,7 +121,7 @@ export function InlineClampText({ content, className }: { content: string; class
 }
 
 export function AgentRoundBubble(props: AgentRoundBubbleProps) {
-  const { t } = useTranslation();
+  const { t, currentLocale } = useTranslation();
   const { agentTeamDetailPath } = useAgentTeamsLinks();
   const {
     nodeKey,
@@ -180,7 +181,8 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
 
   // 过程默认收起成一行「用时」，结论始终在外面（参照 Codex）：
   // - 进行中：过程实时展开，行首显示当前动作，本轮完成后自动收起；
-  // - 没有结论的轮（求助、空产出）：不收起，不能把话收没；
+  // - 已结束的轮一律收起，不要求有结论（对齐 Codex/Claude Code：过程默认折叠，
+  //   状态由确认单/横幅承担）；无结论的轮在收起行带动作归纳，不是光秃秃的耗时；
   // - 没有留痕的旧数据：没有过程行。
   const [processOpen, setProcessOpen] = useState(false);
   const hasTrace = (round.trace ?? []).length > 0;
@@ -188,14 +190,48 @@ export function AgentRoundBubble(props: AgentRoundBubbleProps) {
   const roundSegments = pairTraceSegments(round.trace ?? []);
   const { narratedKeys } = narrationPlan(roundSegments, isCurrentRound, round.output);
   const hasProcess = narratedKeys.size > 0 || roundSegments.some((sg) => sg.kind === "tool" || sg.kind === "think");
-  const collapsible = hasProcess && !isCurrentRound && !!(body || errorCopy);
+  const collapsible = hasProcess && !isCurrentRound;
   const showProcess = hasTrace && (isCurrentRound || !collapsible || processOpen);
   const durationMs = hasTrace ? roundDurationMs(round.trace, isCurrentRound ? nowTick : undefined) : null;
-  const processLabel = !collapsible
-    ? null
-    : durationMs != null && durationMs >= 1000
+  // 动作归纳：确定性生成（读取 N 个文件 / 调用 xxx / 向你提问），无动作则只显示耗时。
+  const actionText = (() => {
+    const items = actionSummaryItems(roundSegments);
+    if (!items.length) return "";
+    const parts = items.map((item) => {
+      switch (item.kind) {
+        case "read_files":
+          return item.count === 1 && item.name
+            ? t("agent_teams_action_read_file", { name: item.name })
+            : t("agent_teams_action_read_files", { count: item.count });
+        case "read_supplements":
+          return t("agent_teams_action_read_supplements");
+        case "ask":
+          return t("agent_teams_action_ask");
+        case "upload_files":
+          return item.count === 1 && item.name
+            ? t("agent_teams_action_upload_file", { name: item.name })
+            : t("agent_teams_action_upload_files", { count: item.count });
+        case "bash":
+          return t("agent_teams_action_bash", { count: item.count });
+        case "more":
+          return t("agent_teams_action_more", { count: item.count });
+        default:
+          return item.count > 1
+            ? t("agent_teams_action_tool_count", { name: item.name, count: item.count })
+            : t("agent_teams_action_tool", { name: item.name });
+      }
+    });
+    try {
+      return new Intl.ListFormat(currentLocale, { style: "narrow", type: "unit" }).format(parts);
+    } catch {
+      return parts.join("、");
+    }
+  })();
+  const baseLabel =
+    durationMs != null && durationMs >= 1000
       ? t("agent_teams_round_duration", { duration: durationText(durationMs / 1000) })
       : t("agent_teams_round_process");
+  const processLabel = !collapsible ? null : actionText ? `${baseLabel} · ${actionText}` : baseLabel;
   const runningSeg = isCurrentRound
     ? pairTraceSegments(round.trace ?? []).find((sg) => !sg.ended && sg.ms === null)
     : undefined;

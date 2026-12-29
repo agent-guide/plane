@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Scegli un percorso qui sotto per continuare senza rieseguire l’intero elemento di lavoro.",
   "agent_teams_dispatch_terminal_action": "Riprova l’esecuzione; se il problema persiste, chiedi a un amministratore di controllare la configurazione di assegnazione.",
   "agent_teams_error_connection_verification_failed": "La verifica della connessione non è riuscita. Un amministratore deve controllare distribuzione e credenziali di accesso",
-  "agent_teams_workflows_publish_forbidden": "La pubblicazione richiede i permessi di amministratore del progetto. Contatta un amministratore."
+  "agent_teams_workflows_publish_forbidden": "La pubblicazione richiede i permessi di amministratore del progetto. Contatta un amministratore.",
+  "agent_teams_action_read_file": "Letto {name}",
+  "agent_teams_action_read_files": "Letti {count} file",
+  "agent_teams_action_read_supplements": "Controllo dei supplementi",
+  "agent_teams_action_ask": "Ti ha posto una domanda",
+  "agent_teams_action_upload_file": "Caricato {name}",
+  "agent_teams_action_upload_files": "Caricati {count} file",
+  "agent_teams_action_bash": "Eseguiti {count} comandi",
+  "agent_teams_action_tool": "Chiamata a {name}",
+  "agent_teams_action_tool_count": "Chiamata a {name} ×{count}",
+  "agent_teams_action_more": "{count} azioni in totale"
 }

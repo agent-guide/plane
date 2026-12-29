@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Vyberte cestu nižšie a pokračujte bez opätovného spustenia celej pracovnej položky.",
   "agent_teams_dispatch_terminal_action": "Spustite položku znova; ak problém pretrváva, požiadajte administrátora o kontrolu konfigurácie priradenia.",
   "agent_teams_error_connection_verification_failed": "Kontrola pripojenia zlyhala. Administrátor by mal skontrolovať nasadenie a prístupové údaje",
-  "agent_teams_workflows_publish_forbidden": "Publikovanie vyžaduje oprávnenia správcu projektu. Obráťte sa na správcu."
+  "agent_teams_workflows_publish_forbidden": "Publikovanie vyžaduje oprávnenia správcu projektu. Obráťte sa na správcu.",
+  "agent_teams_action_read_file": "Prečítané {name}",
+  "agent_teams_action_read_files": "Prečítaných {count} súborov",
+  "agent_teams_action_read_supplements": "Kontrola doplnkov",
+  "agent_teams_action_ask": "Položil vám otázku",
+  "agent_teams_action_upload_file": "Nahraný {name}",
+  "agent_teams_action_upload_files": "Nahraných {count} súborov",
+  "agent_teams_action_bash": "Spustených {count} príkazov",
+  "agent_teams_action_tool": "Volanie {name}",
+  "agent_teams_action_tool_count": "Volanie {name} ×{count}",
+  "agent_teams_action_more": "spolu {count} akcií"
 }

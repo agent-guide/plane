@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "請直接選擇下方路徑繼續，無需重新執行整個工作項。",
   "agent_teams_dispatch_terminal_action": "請重新執行；若持續發生，請聯絡管理員檢查分派設定。",
   "agent_teams_error_connection_verification_failed": "連線檢查未通過，請聯絡管理員檢查部署和呼叫憑證",
-  "agent_teams_workflows_publish_forbidden": "發佈需要專案管理員權限，請聯絡管理員操作"
+  "agent_teams_workflows_publish_forbidden": "發佈需要專案管理員權限，請聯絡管理員操作",
+  "agent_teams_action_read_file": "讀取檔案 {name}",
+  "agent_teams_action_read_files": "讀取 {count} 個檔案",
+  "agent_teams_action_read_supplements": "檢視補充資料",
+  "agent_teams_action_ask": "向你提問",
+  "agent_teams_action_upload_file": "上傳檔案 {name}",
+  "agent_teams_action_upload_files": "上傳 {count} 個檔案",
+  "agent_teams_action_bash": "執行 {count} 次命令",
+  "agent_teams_action_tool": "呼叫 {name}",
+  "agent_teams_action_tool_count": "呼叫 {name} ×{count}",
+  "agent_teams_action_more": "等 {count} 個動作"
 }

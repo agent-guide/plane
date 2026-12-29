@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Choose a path below to continue without rerunning the work item.",
   "agent_teams_dispatch_terminal_action": "Retry the work item; if the problem persists, ask an administrator to check the dispatch configuration.",
   "agent_teams_error_connection_verification_failed": "The connection check failed. Ask an administrator to check the deployment and access credential",
-  "agent_teams_workflows_publish_forbidden": "Publishing requires project admin permission. Please contact an administrator."
+  "agent_teams_workflows_publish_forbidden": "Publishing requires project admin permission. Please contact an administrator.",
+  "agent_teams_action_read_file": "Read {name}",
+  "agent_teams_action_read_files": "Read {count} files",
+  "agent_teams_action_read_supplements": "Checked for supplements",
+  "agent_teams_action_ask": "Asked you a question",
+  "agent_teams_action_upload_file": "Uploaded {name}",
+  "agent_teams_action_upload_files": "Uploaded {count} files",
+  "agent_teams_action_bash": "Ran {count} commands",
+  "agent_teams_action_tool": "Called {name}",
+  "agent_teams_action_tool_count": "Called {name} ×{count}",
+  "agent_teams_action_more": "and {count} actions in total"
 }

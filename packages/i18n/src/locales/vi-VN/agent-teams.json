@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Hãy chọn một đường bên dưới để tiếp tục mà không cần chạy lại toàn bộ mục công việc.",
   "agent_teams_dispatch_terminal_action": "Hãy chạy lại; nếu vẫn xảy ra, hãy nhờ quản trị viên kiểm tra cấu hình phân nhánh.",
   "agent_teams_error_connection_verification_failed": "Kiểm tra kết nối không thành công. Quản trị viên cần kiểm tra triển khai và thông tin xác thực truy cập",
-  "agent_teams_workflows_publish_forbidden": "Xuất bản yêu cầu quyền quản trị viên dự án. Vui lòng liên hệ quản trị viên."
+  "agent_teams_workflows_publish_forbidden": "Xuất bản yêu cầu quyền quản trị viên dự án. Vui lòng liên hệ quản trị viên.",
+  "agent_teams_action_read_file": "Đã đọc {name}",
+  "agent_teams_action_read_files": "Đã đọc {count} tệp",
+  "agent_teams_action_read_supplements": "Kiểm tra bổ sung",
+  "agent_teams_action_ask": "Đã hỏi bạn",
+  "agent_teams_action_upload_file": "Đã tải lên {name}",
+  "agent_teams_action_upload_files": "Đã tải lên {count} tệp",
+  "agent_teams_action_bash": "Đã chạy {count} lệnh",
+  "agent_teams_action_tool": "Gọi {name}",
+  "agent_teams_action_tool_count": "Gọi {name} ×{count}",
+  "agent_teams_action_more": "tổng {count} thao tác"
 }

@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Выберите путь ниже, чтобы продолжить без повторного запуска всего рабочего элемента.",
   "agent_teams_dispatch_terminal_action": "Перезапустите элемент; если проблема повторится, попросите администратора проверить конфигурацию распределения.",
   "agent_teams_error_connection_verification_failed": "Проверка подключения не удалась. Администратору следует проверить развёртывание и учётные данные доступа",
-  "agent_teams_workflows_publish_forbidden": "Для публикации требуются права администратора проекта. Обратитесь к администратору."
+  "agent_teams_workflows_publish_forbidden": "Для публикации требуются права администратора проекта. Обратитесь к администратору.",
+  "agent_teams_action_read_file": "Прочитан {name}",
+  "agent_teams_action_read_files": "Прочитано {count} файлов",
+  "agent_teams_action_read_supplements": "Проверка дополнений",
+  "agent_teams_action_ask": "Задал вам вопрос",
+  "agent_teams_action_upload_file": "Загружен {name}",
+  "agent_teams_action_upload_files": "Загружено {count} файлов",
+  "agent_teams_action_bash": "Выполнено {count} команд",
+  "agent_teams_action_tool": "Вызов {name}",
+  "agent_teams_action_tool_count": "Вызов {name} ×{count}",
+  "agent_teams_action_more": "всего {count} действий"
 }

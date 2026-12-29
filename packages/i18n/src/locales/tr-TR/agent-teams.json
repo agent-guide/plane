@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Tüm iş öğesini yeniden çalıştırmadan devam etmek için aşağıdan bir yol seçin.",
   "agent_teams_dispatch_terminal_action": "Yeniden çalıştırın; sorun sürerse yöneticiden yönlendirme yapılandırmasını kontrol etmesini isteyin.",
   "agent_teams_error_connection_verification_failed": "Bağlantı kontrolü başarısız oldu. Bir yönetici dağıtımı ve erişim kimlik bilgilerini kontrol etmeli",
-  "agent_teams_workflows_publish_forbidden": "Yayınlamak için proje yöneticisi izni gerekir. Lütfen bir yöneticiyle iletişime geçin."
+  "agent_teams_workflows_publish_forbidden": "Yayınlamak için proje yöneticisi izni gerekir. Lütfen bir yöneticiyle iletişime geçin.",
+  "agent_teams_action_read_file": "{name} okundu",
+  "agent_teams_action_read_files": "{count} dosya okundu",
+  "agent_teams_action_read_supplements": "Ekler kontrol edildi",
+  "agent_teams_action_ask": "Size bir soru sordu",
+  "agent_teams_action_upload_file": "{name} yüklendi",
+  "agent_teams_action_upload_files": "{count} dosya yüklendi",
+  "agent_teams_action_bash": "{count} komut çalıştırıldı",
+  "agent_teams_action_tool": "{name} çağrıldı",
+  "agent_teams_action_tool_count": "{name} ×{count} çağrıldı",
+  "agent_teams_action_more": "toplam {count} işlem"
 }

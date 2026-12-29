@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "以下の経路を選択すれば、ワークアイテム全体を再実行せずに続行できます。",
   "agent_teams_dispatch_terminal_action": "再実行してください。解消しない場合は、管理者に振り分け設定の確認を依頼してください。",
   "agent_teams_error_connection_verification_failed": "接続確認に失敗しました。管理者がデプロイとアクセス認証情報を確認してください",
-  "agent_teams_workflows_publish_forbidden": "公開にはプロジェクト管理者権限が必要です。管理者に連絡してください。"
+  "agent_teams_workflows_publish_forbidden": "公開にはプロジェクト管理者権限が必要です。管理者に連絡してください。",
+  "agent_teams_action_read_file": "{name} を読み取り",
+  "agent_teams_action_read_files": "{count} 件のファイルを読み取り",
+  "agent_teams_action_read_supplements": "補足資料を確認",
+  "agent_teams_action_ask": "あなたに質問",
+  "agent_teams_action_upload_file": "{name} をアップロード",
+  "agent_teams_action_upload_files": "{count} 件のファイルをアップロード",
+  "agent_teams_action_bash": "{count} 件のコマンドを実行",
+  "agent_teams_action_tool": "{name} を呼び出し",
+  "agent_teams_action_tool_count": "{name} を ×{count} 呼び出し",
+  "agent_teams_action_more": "など {count} 件の操作"
 }

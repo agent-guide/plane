@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "აირჩიეთ ქვემოთ მოცემული გზა და განაგრძეთ მთელი სამუშაო ელემენტის ხელახლა გაშვების გარეშე.",
   "agent_teams_dispatch_terminal_action": "გაუშვით ხელახლა; თუ პრობლემა გრძელდება, სთხოვეთ ადმინისტრატორს შეამოწმოს განაწილების კონფიგურაცია.",
   "agent_teams_error_connection_verification_failed": "კავშირის შემოწმება ვერ შესრულდა. ადმინისტრატორმა უნდა შეამოწმოს განთავსება და წვდომის მონაცემები",
-  "agent_teams_workflows_publish_forbidden": "გამოქვეყნება საჭიროებს პროექტის ადმინისტრატორის უფლებებს. გთხოვთ, დაუკავშირდეთ ადმინისტრატორს."
+  "agent_teams_workflows_publish_forbidden": "გამოქვეყნება საჭიროებს პროექტის ადმინისტრატორის უფლებებს. გთხოვთ, დაუკავშირდეთ ადმინისტრატორს.",
+  "agent_teams_action_read_file": "წაკითხულია {name}",
+  "agent_teams_action_read_files": "წაკითხულია {count} ფაილი",
+  "agent_teams_action_read_supplements": "დამატებების შემოწმება",
+  "agent_teams_action_ask": "კითხვა დაგისვათ",
+  "agent_teams_action_upload_file": "ატვირთულია {name}",
+  "agent_teams_action_upload_files": "ატვირთულია {count} ფაილი",
+  "agent_teams_action_bash": "შესრულებულია {count} ბრძანება",
+  "agent_teams_action_tool": "გამოძახება {name}",
+  "agent_teams_action_tool_count": "გამოძახება {name} ×{count}",
+  "agent_teams_action_more": "სულ {count} მოქმედება"
 }

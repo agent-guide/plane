@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Elige una ruta abajo para continuar sin volver a ejecutar todo el elemento de trabajo.",
   "agent_teams_dispatch_terminal_action": "Vuelve a ejecutarlo; si el problema persiste, pide a un administrador que revise la configuración de asignación.",
   "agent_teams_error_connection_verification_failed": "La comprobación de conexión falló. Un administrador debe revisar la implementación y la credencial de acceso",
-  "agent_teams_workflows_publish_forbidden": "Publicar requiere permisos de administrador del proyecto. Ponte en contacto con un administrador."
+  "agent_teams_workflows_publish_forbidden": "Publicar requiere permisos de administrador del proyecto. Ponte en contacto con un administrador.",
+  "agent_teams_action_read_file": "Leído {name}",
+  "agent_teams_action_read_files": "Leídos {count} archivos",
+  "agent_teams_action_read_supplements": "Comprobación de suplementos",
+  "agent_teams_action_ask": "Te hizo una pregunta",
+  "agent_teams_action_upload_file": "Subido {name}",
+  "agent_teams_action_upload_files": "Subidos {count} archivos",
+  "agent_teams_action_bash": "Ejecutados {count} comandos",
+  "agent_teams_action_tool": "Llamada a {name}",
+  "agent_teams_action_tool_count": "Llamada a {name} ×{count}",
+  "agent_teams_action_more": "{count} acciones en total"
 }

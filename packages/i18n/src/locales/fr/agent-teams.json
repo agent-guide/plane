@@ -908,5 +908,15 @@
   "agent_teams_dispatch_handoff_action": "Choisissez un chemin ci-dessous pour continuer sans relancer tout l’élément de travail.",
   "agent_teams_dispatch_terminal_action": "Relancez l’élément. Si le problème persiste, demandez à un administrateur de vérifier la configuration de répartition.",
   "agent_teams_error_connection_verification_failed": "La vérification de la connexion a échoué. Un administrateur doit vérifier le déploiement et les identifiants d’accès",
-  "agent_teams_workflows_publish_forbidden": "La publication nécessite les droits d’administrateur du projet. Veuillez contacter un administrateur."
+  "agent_teams_workflows_publish_forbidden": "La publication nécessite les droits d’administrateur du projet. Veuillez contacter un administrateur.",
+  "agent_teams_action_read_file": "Lecture de {name}",
+  "agent_teams_action_read_files": "Lecture de {count} fichiers",
+  "agent_teams_action_read_supplements": "Vérification des compléments",
+  "agent_teams_action_ask": "Vous a posé une question",
+  "agent_teams_action_upload_file": "Téléversé {name}",
+  "agent_teams_action_upload_files": "Téléversé {count} fichiers",
+  "agent_teams_action_bash": "Exécution de {count} commandes",
+  "agent_teams_action_tool": "Appel de {name}",
+  "agent_teams_action_tool_count": "Appel de {name} ×{count}",
+  "agent_teams_action_more": "{count} actions au total"
 }
