@@ -15,7 +15,7 @@ import re
 from django.db import transaction
 from django.utils.html import strip_tags
 
-from .child_issues import compose_child_title
+from .child_issues import compose_child_title, is_redundant_extra
 from .execution_context import frozen_definition
 from .models import ExecutionIssueLink
 from .node_runtime import NodeRuntimeRecord
@@ -34,7 +34,7 @@ def clean_generated_extra(raw: str, *, parent: str, branch: str) -> str:
     line = " ".join(line.replace("｜", " ").split()).strip("\"'“”‘’`「」 ")
     if not line or len(line) > EXTRA_MAX:
         return ""
-    if line in (parent.strip(), branch.strip()):
+    if is_redundant_extra(line, parent=parent, branch=branch):
         return ""
     return line
 

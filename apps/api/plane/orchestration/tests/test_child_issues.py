@@ -171,6 +171,27 @@ class ChildTitleTextTests(SimpleTestCase):
         self.assertEqual(deterministic_child_extra(parent_description="<p>父任务说明首句。第二句</p>"), "父任务说明首句。")
         self.assertEqual(deterministic_child_extra(), "常规事项")
 
+    def test_third_segment_never_repeats_parent_or_branch(self):
+        from plane.orchestration.child_issues import deterministic_child_extra, is_redundant_extra
+        from plane.orchestration.child_titles import clean_generated_extra
+        # 12-29 用户实证：第三段把首步工作抄了一遍，与分支名重复
+        self.assertTrue(is_redundant_extra("提供货代数据", branch="客服部-提供货代数据"))
+        self.assertTrue(is_redundant_extra("请提供货代数据", branch="客服部-提供货代数据"))
+        self.assertTrue(is_redundant_extra("任务单37", parent_title="任务单37", branch="b") if False else
+                        is_redundant_extra("任务单37", parent="任务单37", branch="b"))
+        self.assertFalse(is_redundant_extra("SEAF-20261229-0002", branch="客服部-提供货代数据"))
+        self.assertFalse(is_redundant_extra("核对发票与合同差额", branch="客服部-提供货代数据"))
+        # 首步工作重复 → 落到父任务说明里的业务内容，不再重复第二段
+        landed = deterministic_child_extra(step_work="提供货代数据", parent_description="<p>运单 WB-2026-1201，品名机械配件。</p>",
+                                           parent_title="任务单37", branch="客服部-提供货代数据")
+        self.assertTrue(landed.startswith("运单 WB-2026-1201"), landed)
+        self.assertNotEqual(landed, "提供货代数据")
+        # 全部重复 → 通用兜底，也绝不复读第二段
+        self.assertEqual(deterministic_child_extra(step_work="提供货代数据", parent_title="任务单37",
+                                                   branch="客服部-提供货代数据"), "常规事项")
+        # AI 给了近乎复读的第三段：拒收
+        self.assertEqual(clean_generated_extra("提供货代数据", parent="任务单37", branch="客服部-提供货代数据"), "")
+
     def test_long_titles_keep_the_branch_visible(self):
         from plane.orchestration.child_issues import CHILD_TITLE_MAX, compose_child_title
         title = compose_child_title(parent_title="长" * 120, branch_label="分支节点")

@@ -156,18 +156,45 @@ def _title_clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+def _norm_extra(text: str) -> str:
+    return re.sub(r"[\s\-—–_·/／|｜，。、：:；;（）()「」《》]", "", str(text or "")).lower()
+
+
+def is_redundant_extra(extra: str, *, parent: str = "", branch: str = "") -> bool:
+    """第三段必须带来新信息（12-29 用户实证「任务单37｜客服部-提供货代数据｜提供货代数据」）：
+    与父标题/分支名相同、或就是分支名的子串（含去掉部门前缀后的核心动作，如「提供货代数据」），
+    都算重复，不能当第三段。仅多一两个字包装的（「请提供货代数据」）同样算重复。"""
+    extra_n = _norm_extra(extra)
+    if not extra_n:
+        return True
+    for seg in (parent, branch):
+        seg_n = _norm_extra(seg)
+        if seg_n and (extra_n == seg_n or (len(extra_n) >= 4 and seg_n.find(extra_n) >= 0)):
+            return True
+    core = _norm_extra(re.split(r"[-—–]", branch)[-1])
+    # 子串判重只对有意义的长度生效，短分支名（如「b」）不能把正常归纳误杀。
+    if len(core) >= 4 and (extra_n == core or (extra_n.find(core) >= 0 and len(extra_n) - len(core) <= 4)):
+        return True
+    return False
+
+
 def deterministic_child_extra(*, branch_description: str = "", step_work: str = "",
-                              parent_description: str = "") -> str:
+                              parent_description: str = "", parent_title: str = "",
+                              branch: str = "") -> str:
     """第三段的确定性归纳（AI 失败/不合法时的兜底）：分支描述 → 首步工作首句 →
-    父任务说明首句，取第一个有内容的；单行、20 字内。全空才用「常规事项」。
-    建卡即写入，保证任何情况下标题都是三段。"""
+    父任务说明首句，取第一个**不与前两段重复**的；单行、20 字内。
+    都重复或全空才用「常规事项」。建卡即写入，任何情况下标题都是三段。"""
     from django.utils.html import strip_tags
     for raw in (branch_description, step_work, strip_tags(parent_description or "")):
         line = _title_line(raw)
-        if line:
-            # 首句即可：完整句子比硬截断更可读；没有句读就按 20 字截。
-            first = re.split(r"(?<=[。！？；.!?;])", line)[0].strip() or line
-            return _title_clip(first, CHILD_EXTRA_MAX)
+        if not line:
+            continue
+        # 首句即可：完整句子比硬截断更可读；没有句读就按 20 字截。
+        first = re.split(r"(?<=[。！？；.!?;])", line)[0].strip() or line
+        candidate = _title_clip(first, CHILD_EXTRA_MAX)
+        if is_redundant_extra(candidate, parent=parent_title, branch=branch):
+            continue
+        return candidate
     return "常规事项"
 
 
@@ -230,7 +257,8 @@ def _create_child(execution, start, step_keys, node, record, by_key: dict, defin
                     # AI 归纳成功后只替换这一段（child_titles.handle_child_title）。
                     custom=deterministic_child_extra(
                         branch_description=str(branch_edge.get("description") or ""),
-                        step_work=text, parent_description=root.description_html))[:255]
+                        step_work=text, parent_description=root.description_html,
+                        parent_title=root.name, branch=branch_label or str(start.get("name") or start["key"])))[:255]
                 child = Issue(
                     project=root.project, workspace=root.workspace, name=title,
                     description_html=f"<p>{escape(text)}</p>" if text else "<p></p>",
