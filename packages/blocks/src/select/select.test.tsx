@@ -63,6 +63,13 @@ async function openSelect(user: ReturnType<typeof userEvent.setup>, name?: strin
   await popup().findByRole("combobox", { name: /search options/i });
 }
 
+/** The innermost span carrying the option's text. */
+function rowLabel(row: HTMLElement, name: string) {
+  return (
+    [...row.querySelectorAll("span")].find((span) => span.textContent === name && span.children.length === 0) ?? null
+  );
+}
+
 describe("Select on Propel combobox", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
@@ -1309,12 +1316,28 @@ describe("Select on Propel combobox", () => {
     expect(document.querySelector("[data-select-popup]")?.className).toContain("min-w-(--anchor-width)");
   });
 
-  it("defaults the panel to the content-hugging auto sizing", async () => {
+  it("defaults the panel to the trigger's width, never under the floor", async () => {
+    // The list is virtualized: its absolutely positioned rows give the panel no content width, so
+    // `auto` collapsed to the floor whatever the trigger or labels measured (a 902px control got a
+    // 204px panel with truncated labels).
     const user = userEvent.setup();
     renderSelect();
 
     await openSelect(user);
-    expect(document.querySelector("[data-select-popup]")?.className).toContain("--popup-width-min");
+    const panel = document.querySelector("[data-select-popup]");
+    expect(panel?.className).toContain("min-w-(--anchor-width)");
+    // `anchor` on its own has no floor: a 24px icon trigger would get a 24px panel.
+    expect(panel?.getAttribute("style")).toContain("min-width: max(var(--anchor-width), var(--popup-width-min))");
+  });
+
+  it("lets a caller hug the content with auto sizing", async () => {
+    const user = userEvent.setup();
+    renderSelect({ contentSizing: "auto" });
+
+    await openSelect(user);
+    const panel = document.querySelector("[data-select-popup]");
+    expect(panel?.className).toContain("--popup-width-min");
+    expect(panel?.getAttribute("style") ?? "").not.toContain("min-width");
   });
 
   it("puts the trigger id on the search-input variant's own field", () => {
@@ -1538,6 +1561,30 @@ describe("Select on Propel combobox", () => {
       const row = await popup().findByRole("option", { name: "Option 0" });
       expect(row.tagName).toBe("A");
       expect(row.getAttribute("href")).toBe("/somewhere");
+    });
+
+    it("puts the full label on hover for a cut-off label only", async () => {
+      const user = userEvent.setup();
+      // jsdom has no layout: size the labels by hand. "Option 1" overflows its box; the rest fit.
+      const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(60);
+      const scrollWidth = vi
+        .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+        .mockImplementation(function (this: HTMLElement) {
+          return this.textContent === "Option 1" ? 200 : 40;
+        });
+      try {
+        renderSelect();
+
+        await openSelect(user);
+        const cut = await popup().findByRole("option", { name: "Option 1" });
+        const fits = await popup().findByRole("option", { name: "Option 0" });
+        // The label is the innermost span carrying the option's text.
+        expect(rowLabel(cut, "Option 1")?.getAttribute("title")).toBe("Option 1");
+        expect(rowLabel(fits, "Option 0")?.getAttribute("title")).toBeNull();
+      } finally {
+        clientWidth.mockRestore();
+        scrollWidth.mockRestore();
+      }
     });
 
     it("shows the selection's icon and label in Select.Value, without the list's mark", () => {

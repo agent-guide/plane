@@ -5,10 +5,10 @@
  */
 
 import type { ReactElement, Ref, ReactNode } from "react";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { TickOutline } from "@makeplane/propel/icons";
-import { ComboboxItem, ComboboxItemIndicator, ComboboxList } from "@makeplane/propel/components/combobox";
+import { ComboboxItemIndicator, ComboboxList } from "@makeplane/propel/components/combobox";
 import {
   ComboboxCheckboxItemIndicator,
   ComboboxItem as ComboboxItemRow,
@@ -65,31 +65,41 @@ type SelectOptionRowProps = {
   href?: string;
 };
 
+/** A row's label. The row clips rather than wraps; when the text is cut short, the full text goes on
+ * the element's `title` so hovering reads it. A label that fits gets no tooltip. */
+function OptionTitle({ label }: { label: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return undefined;
+    const measure = () => setIsTruncated(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    // The panel's width follows its trigger, and a filter can swap the rows: re-measure on resize.
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [label]);
+  return (
+    <ComboboxItemTitle ref={ref} title={isTruncated ? label : undefined}>
+      {label}
+    </ComboboxItemTitle>
+  );
+}
+
 /**
  * The standard option row: `[checkbox] icon label [check] [trailing]`, with the mark read from
  * base-ui's selection rather than decided per picker.
  *
- * Propel's ready-made `ComboboxItem` draws it, except for a row with a description or an `href` —
- * it takes a `label` string only and sets its own `render`, so those are assembled from the same
- * `elements` parts, in the same order, for the same mark.
+ * Assembled from propel's `elements` parts in the same order as its ready-made `ComboboxItem`
+ * (the same chrome, the same mark) because that takes a `label` string only: the label here is
+ * the truncation-aware `OptionTitle`, and a row may also carry a description or an `href`.
  */
 function SelectOptionRow(props: SelectOptionRowProps) {
   const { value, index, setSize, disabled, multiple, label, icon, trailing, description, href } = props;
   const itemProps = { value, index, disabled, "aria-setsize": setSize, "aria-posinset": index + 1 };
   const rowStyle = description === undefined ? undefined : TWO_LINE_ROW_STYLE;
-
-  if (description === undefined && href === undefined) {
-    return (
-      <ComboboxItem
-        {...itemProps}
-        variant="neutral"
-        selection={multiple ? "checkbox" : "check"}
-        icon={icon}
-        label={label}
-        trailing={trailing}
-      />
-    );
-  }
 
   return (
     <BaseCombobox.Item
@@ -121,7 +131,7 @@ function SelectOptionRow(props: SelectOptionRowProps) {
       ) : null}
       {icon}
       <ComboboxItemContent>
-        <ComboboxItemTitle>{label}</ComboboxItemTitle>
+        <OptionTitle label={label} />
         {description === undefined ? null : <span className={DESCRIPTION_CLASSNAME}>{description}</span>}
       </ComboboxItemContent>
       {multiple ? null : <ComboboxItemIndicator />}

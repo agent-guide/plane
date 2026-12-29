@@ -204,7 +204,12 @@ type SelectBaseProps<T> = {
   pinSelected?: boolean;
   /**
    * Panel width — propel's `ComboboxContent` sizing axis (`auto` hugs the content between 12rem and
-   * 24rem, `anchor` matches the trigger). Defaults to `auto`.
+   * 24rem, `anchor` matches the trigger). Defaults to `anchor`, never narrower than the floor.
+   *
+   * This list is virtualized: its rows are absolutely positioned and give the panel no content
+   * width, so `auto` always collapsed to the floor (204px) no matter how wide the trigger or the
+   * labels were. A dropdown at least as wide as its control is the rule everywhere else
+   * (propel's own default included), so `Select` follows it; pass `auto` to hug the content.
    */
   contentSizing?: ComboboxContentSizing;
   /**

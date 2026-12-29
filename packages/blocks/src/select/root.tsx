@@ -95,7 +95,8 @@ export function SelectRoot<T>(props: SelectProps<T>) {
     lazyMount = true,
     modal = false,
     pinSelected: shouldPinSelected = true,
-    contentSizing = "auto",
+    // 默认与触发器同宽（见 types.ts contentSizing 注释）。
+    contentSizing = "anchor",
     defaultOpen = false,
     open: controlledOpen,
     onOpenChange,
@@ -484,6 +485,13 @@ export function SelectRoot<T>(props: SelectProps<T>) {
         data-select-popup=""
         aria-label={popupLabel}
         sizing={contentSizing}
+        /* 同宽规则本身没有下限：窄触发器（属性下拉的图标按钮只有几十像素）会把
+           弹层压得比一行文字还窄。这里保住设计系统的最小宽度作为下限。写成
+           行内样式而不是类名：面板上的 min-w 类由设计系统按 sizing 生成，
+           两个 min-w 类并存时谁生效取决于样式表顺序。 */
+        style={
+          contentSizing === "anchor" ? { minWidth: "max(var(--anchor-width), var(--popup-width-min))" } : undefined
+        }
         side={dropdownPlacement?.side}
         align={dropdownPlacement?.align}
         data-prevent-outside-click
