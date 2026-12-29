@@ -245,9 +245,11 @@ function HumanBubble({
           {timeText && <span className="ml-auto flex-shrink-0 tabular-nums">{timeText}</span>}
         </div>
         {/* 第一行是谁、哪一步（与数字员工气泡同构）；第二行是这个人在这一步做了什么。 */}
-        <div className={danger ? "text-danger-primary" : "text-tertiary"}>{label}</div>
+        <div className={`text-body-xs-regular ${danger ? "text-danger-primary" : "text-tertiary"}`}>{label}</div>
         {body && (
-          <div className={`mt-0.5 break-words whitespace-pre-wrap ${danger ? "text-danger-primary" : "text-primary"}`}>
+          <div
+            className={`mt-0.5 text-body-xs-regular break-words whitespace-pre-wrap ${danger ? "text-danger-primary" : "text-primary"}`}
+          >
             {body}
           </div>
         )}
