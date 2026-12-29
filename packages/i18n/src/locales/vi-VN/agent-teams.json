@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Hệ thống đã phán đoán tự động thất bại nhiều lần liên tiếp.",
   "agent_teams_dispatch_handoff_action": "Hãy chọn một đường bên dưới để tiếp tục mà không cần chạy lại toàn bộ mục công việc.",
   "agent_teams_dispatch_terminal_action": "Hãy chạy lại; nếu vẫn xảy ra, hãy nhờ quản trị viên kiểm tra cấu hình phân nhánh.",
-  "agent_teams_error_connection_verification_failed": "Kiểm tra kết nối không thành công. Quản trị viên cần kiểm tra triển khai và thông tin xác thực truy cập"
+  "agent_teams_error_connection_verification_failed": "Kiểm tra kết nối không thành công. Quản trị viên cần kiểm tra triển khai và thông tin xác thực truy cập",
+  "agent_teams_workflows_publish_forbidden": "Xuất bản yêu cầu quyền quản trị viên dự án. Vui lòng liên hệ quản trị viên."
 }

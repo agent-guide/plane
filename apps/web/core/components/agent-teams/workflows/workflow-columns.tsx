@@ -18,6 +18,7 @@ type Params = {
   canvasPath: (workflowId: string) => string;
   publishingId: string;
   busy: boolean;
+  canPublish: boolean;
   onOpenHistory: (workflow: OrchestrationWorkflow) => void;
   onOpenEdit: (workflow: OrchestrationWorkflow) => void;
   onPublish: (workflow: OrchestrationWorkflow) => void;
@@ -28,6 +29,7 @@ export function useWorkflowColumns({
   canvasPath,
   publishingId,
   busy,
+  canPublish,
   onOpenHistory,
   onOpenEdit,
   onPublish,
@@ -89,7 +91,8 @@ export function useWorkflowColumns({
             </CustomMenu.MenuItem>
             <CustomMenu.MenuItem
               onClick={() => onPublish(workflow)}
-              disabled={busy}
+              disabled={busy || !canPublish}
+              title={canPublish ? undefined : t("agent_teams_workflows_publish_forbidden")}
               className="flex items-center gap-2"
             >
               <Rocket className="size-3.5" aria-hidden />

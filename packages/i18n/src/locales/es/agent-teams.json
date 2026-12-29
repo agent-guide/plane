@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "El juicio automático falló varias veces seguidas.",
   "agent_teams_dispatch_handoff_action": "Elige una ruta abajo para continuar sin volver a ejecutar todo el elemento de trabajo.",
   "agent_teams_dispatch_terminal_action": "Vuelve a ejecutarlo; si el problema persiste, pide a un administrador que revise la configuración de asignación.",
-  "agent_teams_error_connection_verification_failed": "La comprobación de conexión falló. Un administrador debe revisar la implementación y la credencial de acceso"
+  "agent_teams_error_connection_verification_failed": "La comprobación de conexión falló. Un administrador debe revisar la implementación y la credencial de acceso",
+  "agent_teams_workflows_publish_forbidden": "Publicar requiere permisos de administrador del proyecto. Ponte en contacto con un administrador."
 }

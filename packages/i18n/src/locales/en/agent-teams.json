@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Automatic dispatch failed several times.",
   "agent_teams_dispatch_handoff_action": "Choose a path below to continue without rerunning the work item.",
   "agent_teams_dispatch_terminal_action": "Retry the work item; if the problem persists, ask an administrator to check the dispatch configuration.",
-  "agent_teams_error_connection_verification_failed": "The connection check failed. Ask an administrator to check the deployment and access credential"
+  "agent_teams_error_connection_verification_failed": "The connection check failed. Ask an administrator to check the deployment and access credential",
+  "agent_teams_workflows_publish_forbidden": "Publishing requires project admin permission. Please contact an administrator."
 }

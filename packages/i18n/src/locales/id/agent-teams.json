@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Penilaian otomatis gagal beberapa kali berturut-turut.",
   "agent_teams_dispatch_handoff_action": "Pilih jalur di bawah untuk melanjutkan tanpa menjalankan ulang seluruh item kerja.",
   "agent_teams_dispatch_terminal_action": "Jalankan ulang item; jika masalah berlanjut, minta administrator memeriksa konfigurasi distribusi.",
-  "agent_teams_error_connection_verification_failed": "Pemeriksaan koneksi gagal. Minta administrator memeriksa deployment dan kredensial akses"
+  "agent_teams_error_connection_verification_failed": "Pemeriksaan koneksi gagal. Minta administrator memeriksa deployment dan kredensial akses",
+  "agent_teams_workflows_publish_forbidden": "Penerbitan memerlukan izin admin proyek. Silakan hubungi administrator."
 }

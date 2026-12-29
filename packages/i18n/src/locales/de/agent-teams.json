@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Die automatische Entscheidung ist mehrfach fehlgeschlagen.",
   "agent_teams_dispatch_handoff_action": "Wähle unten einen Pfad, um fortzufahren, ohne das gesamte Arbeitselement erneut auszuführen.",
   "agent_teams_dispatch_terminal_action": "Führe das Arbeitselement erneut aus. Bleibt das Problem bestehen, soll ein Administrator die Zuweisungskonfiguration prüfen.",
-  "agent_teams_error_connection_verification_failed": "Die Verbindungsprüfung ist fehlgeschlagen. Ein Administrator sollte Bereitstellung und Zugangsdaten prüfen"
+  "agent_teams_error_connection_verification_failed": "Die Verbindungsprüfung ist fehlgeschlagen. Ein Administrator sollte Bereitstellung und Zugangsdaten prüfen",
+  "agent_teams_workflows_publish_forbidden": "Zum Veröffentlichen ist die Projektadministrator-Berechtigung erforderlich. Bitte wenden Sie sich an einen Administrator."
 }

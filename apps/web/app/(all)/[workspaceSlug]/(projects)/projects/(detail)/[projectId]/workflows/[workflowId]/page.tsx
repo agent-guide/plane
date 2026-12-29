@@ -30,7 +30,9 @@ import { unownedStatusSteps, type BranchEdge, type BranchNode } from "@/componen
 // 画布 graph 形状（编辑态契约）仍在 workflow.service 导出——纯类型引用，不触发旧数据链
 import type { WorkflowGraph } from "@/services/agent-teams/workflow.service";
 // hooks
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useProject } from "@/hooks/store/use-project";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useProjectState } from "@/hooks/store/use-project-state";
 
 /** 发布终态轮询：publish 接口是"启动发布"语义——引擎就绪在请求外完成，
@@ -93,6 +95,12 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
   const [form, setForm] = useState({ name: "", description: "" });
   const [savingInfo, setSavingInfo] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  // 发布=写操作，要求项目管理员或工作区管理员（后端 default-deny 同口径）：
+  // 不够权限时按钮禁用并说明原因，不让人点了才吃一个英文 403。
+  const { allowPermissions } = useUserPermissions();
+  const canPublish =
+    allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE) ||
+    allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
   const [actionMessage, setActionMessage] = useState("");
   const [actionError, setActionError] = useState("");
 
@@ -254,6 +262,10 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
     } catch (err) {
       // 错误面契约：按结构化 code 匹配（不再正则解析消息文本）
       const code = (err as { code?: string }).code;
+      if ((err as { status?: number }).status === 403) {
+        setActionError(t("agent_teams_workflows_publish_forbidden"));
+        return;
+      }
       if (code === "workflow_graph_invalid" && unownedBranchSteps().length > 0) {
         // 并行分支里设了看板状态的步骤必须属于子工作项：画布上这些步骤已标红并说明怎么改。
         setActionError(t("agent_teams_workflows_publish_branch_status"));
@@ -350,6 +362,8 @@ function ProjectWorkflowCanvasPage({ params }: { params: { projectId: string; wo
                   variant="primary"
                   size="lg"
                   onClick={() => void publish()}
+                  disabled={!canPublish}
+                  title={canPublish ? undefined : t("agent_teams_workflows_publish_forbidden")}
                   loading={publishing || loading}
                   icon={<Rocket className="size-4" aria-hidden />}
                   label={publishing ? t("agent_teams_workflows_publishing") : t("agent_teams_workflows_publish")}

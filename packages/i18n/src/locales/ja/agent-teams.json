@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "自動判断が連続して失敗しました。",
   "agent_teams_dispatch_handoff_action": "以下の経路を選択すれば、ワークアイテム全体を再実行せずに続行できます。",
   "agent_teams_dispatch_terminal_action": "再実行してください。解消しない場合は、管理者に振り分け設定の確認を依頼してください。",
-  "agent_teams_error_connection_verification_failed": "接続確認に失敗しました。管理者がデプロイとアクセス認証情報を確認してください"
+  "agent_teams_error_connection_verification_failed": "接続確認に失敗しました。管理者がデプロイとアクセス認証情報を確認してください",
+  "agent_teams_workflows_publish_forbidden": "公開にはプロジェクト管理者権限が必要です。管理者に連絡してください。"
 }

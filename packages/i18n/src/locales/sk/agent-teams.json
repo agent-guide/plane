@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Automatické posúdenie zlyhalo niekoľkokrát za sebou.",
   "agent_teams_dispatch_handoff_action": "Vyberte cestu nižšie a pokračujte bez opätovného spustenia celej pracovnej položky.",
   "agent_teams_dispatch_terminal_action": "Spustite položku znova; ak problém pretrváva, požiadajte administrátora o kontrolu konfigurácie priradenia.",
-  "agent_teams_error_connection_verification_failed": "Kontrola pripojenia zlyhala. Administrátor by mal skontrolovať nasadenie a prístupové údaje"
+  "agent_teams_error_connection_verification_failed": "Kontrola pripojenia zlyhala. Administrátor by mal skontrolovať nasadenie a prístupové údaje",
+  "agent_teams_workflows_publish_forbidden": "Publikovanie vyžaduje oprávnenia správcu projektu. Obráťte sa na správcu."
 }

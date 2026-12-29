@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Automatické posouzení několikrát za sebou selhalo.",
   "agent_teams_dispatch_handoff_action": "Vyberte níže cestu a pokračujte bez opětovného spuštění celé pracovní položky.",
   "agent_teams_dispatch_terminal_action": "Spusťte položku znovu; pokud problém přetrvává, požádejte administrátora o kontrolu konfigurace přiřazení.",
-  "agent_teams_error_connection_verification_failed": "Kontrola připojení selhala. Administrátor by měl zkontrolovat nasazení a přihlašovací údaje"
+  "agent_teams_error_connection_verification_failed": "Kontrola připojení selhala. Administrátor by měl zkontrolovat nasazení a přihlašovací údaje",
+  "agent_teams_workflows_publish_forbidden": "Publikování vyžaduje oprávnění správce projektu. Obraťte se na správce."
 }

@@ -8,6 +8,7 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
+import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { enableBranchCards, unownedStatusSteps, type BranchEdge, type BranchNode } from "../workflow-parallel";
 import { useParams } from "react-router";
 import { EmptyStateDetailed } from "@/plane-compat/empty-state";
@@ -21,6 +22,7 @@ import {
 import { classifyRuntimeFailure, type RuntimeFailureKind } from "@/services/agent-teams/runtime-errors";
 // components
 import { useWorkflowColumns } from "./workflow-columns";
+import { useUserPermissions } from "@/hooks/store/user";
 import { WorkflowFormModal, EMPTY_WORKFLOW_FORM, type WorkflowForm } from "./workflow-form-modal";
 import { WorkflowHistoryModal } from "./workflow-history-modal";
 import { WorkflowDeleteModal } from "./workflow-delete-modal";
@@ -38,6 +40,7 @@ function draftOf(workflow: OrchestrationWorkflow) {
 export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { projectId: string }>(
   function ProjectWorkflowsManager({ projectId }, ref) {
     const { t } = useTranslation();
+    const { allowPermissions } = useUserPermissions();
     const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
 
     const [workflows, setWorkflows] = useState<OrchestrationWorkflow[]>([]);
@@ -179,6 +182,10 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
       } catch (err) {
         // 错误面契约：按结构化 code 匹配（不再正则解析消息文本）
         const code = (err as { code?: string }).code;
+        if ((err as { status?: number }).status === 403) {
+          setMessage(t("agent_teams_workflows_publish_forbidden"));
+          return;
+        }
         if (code === "workflow_graph_invalid") {
           // 并行分支里设了看板状态的步骤必须属于子工作项：用用户的语言说明，并给一键修复。
           const { nodes: draftNodes, edges: draftEdges } = draftOf(workflow);
@@ -238,10 +245,15 @@ export const ProjectWorkflowsManager = forwardRef<WorkflowsManagerHandle, { proj
 
     const busy = submitting || publishingId !== "";
 
+    // 发布=写操作，要求项目管理员或工作区管理员（与后端同口径）；不够权限禁用入口。
+    const canPublish =
+      allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE) ||
+      allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
     const columns = useWorkflowColumns({
       canvasPath,
       publishingId,
       busy,
+      canPublish,
       onOpenHistory: openHistory,
       onOpenEdit: openEdit,
       onPublish: (workflow) => void handlePublish(workflow),

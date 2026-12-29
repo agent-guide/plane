@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Otomatik karar art arda birkaç kez başarısız oldu.",
   "agent_teams_dispatch_handoff_action": "Tüm iş öğesini yeniden çalıştırmadan devam etmek için aşağıdan bir yol seçin.",
   "agent_teams_dispatch_terminal_action": "Yeniden çalıştırın; sorun sürerse yöneticiden yönlendirme yapılandırmasını kontrol etmesini isteyin.",
-  "agent_teams_error_connection_verification_failed": "Bağlantı kontrolü başarısız oldu. Bir yönetici dağıtımı ve erişim kimlik bilgilerini kontrol etmeli"
+  "agent_teams_error_connection_verification_failed": "Bağlantı kontrolü başarısız oldu. Bir yönetici dağıtımı ve erişim kimlik bilgilerini kontrol etmeli",
+  "agent_teams_workflows_publish_forbidden": "Yayınlamak için proje yöneticisi izni gerekir. Lütfen bir yöneticiyle iletişime geçin."
 }

@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "系统自动判断连续多次未成功。",
   "agent_teams_dispatch_handoff_action": "请直接选择下方路径继续，无需重新执行整个工作项。",
   "agent_teams_dispatch_terminal_action": "请重新执行；若持续出现，请联系管理员检查分派配置。",
-  "agent_teams_error_connection_verification_failed": "连接检查未通过，请联系管理员检查部署和调用凭证"
+  "agent_teams_error_connection_verification_failed": "连接检查未通过，请联系管理员检查部署和调用凭证",
+  "agent_teams_workflows_publish_forbidden": "发布需要项目管理员权限，请联系管理员操作"
 }

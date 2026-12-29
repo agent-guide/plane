@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Le jugement automatique a échoué plusieurs fois de suite.",
   "agent_teams_dispatch_handoff_action": "Choisissez un chemin ci-dessous pour continuer sans relancer tout l’élément de travail.",
   "agent_teams_dispatch_terminal_action": "Relancez l’élément. Si le problème persiste, demandez à un administrateur de vérifier la configuration de répartition.",
-  "agent_teams_error_connection_verification_failed": "La vérification de la connexion a échoué. Un administrateur doit vérifier le déploiement et les identifiants d’accès"
+  "agent_teams_error_connection_verification_failed": "La vérification de la connexion a échoué. Un administrateur doit vérifier le déploiement et les identifiants d’accès",
+  "agent_teams_workflows_publish_forbidden": "La publication nécessite les droits d’administrateur du projet. Veuillez contacter un administrateur."
 }

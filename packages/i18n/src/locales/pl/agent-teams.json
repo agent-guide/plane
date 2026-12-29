@@ -907,5 +907,6 @@
   "agent_teams_dispatch_reason_generic": "Automatyczna ocena nie powiodła się kilka razy z rzędu.",
   "agent_teams_dispatch_handoff_action": "Wybierz ścieżkę poniżej, aby kontynuować bez ponownego uruchamiania całego elementu pracy.",
   "agent_teams_dispatch_terminal_action": "Uruchom element ponownie; jeśli problem będzie się powtarzał, poproś administratora o sprawdzenie konfiguracji przydzielania.",
-  "agent_teams_error_connection_verification_failed": "Sprawdzenie połączenia nie powiodło się. Administrator powinien sprawdzić wdrożenie i dane dostępu"
+  "agent_teams_error_connection_verification_failed": "Sprawdzenie połączenia nie powiodło się. Administrator powinien sprawdzić wdrożenie i dane dostępu",
+  "agent_teams_workflows_publish_forbidden": "Publikowanie wymaga uprawnień administratora projektu. Skontaktuj się z administratorem."
 }
