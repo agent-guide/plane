@@ -141,15 +141,15 @@ build() { # $1=tag名 $2=dockerfile路径
     --build-arg PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://8.130.36.59:19100}" \
     || fail "镜像 $1 构建失败"
 }
+# 三个 HTTP 形态 MCP 容器（url-mcp/doc-mcp/platform-tools-mcp）已于 12-29 退役：
+# 工具全部走 Stdio 包（网关 hostd 启动），容器零流量实证（72h 各 1 行启动日志）
+# 且 agwmngr 注册表零引用——不再构建/启动/探活，quadlet 随下方目录镜像逻辑自动清理
 build plane-api        apps/api/Dockerfile
 build plane-web        apps/web/Dockerfile
-build plane-url-mcp    services/url-mcp/Dockerfile
-build plane-doc-mcp    services/doc-mcp/Dockerfile
-build plane-platform-tools services/platform-tools-mcp/Dockerfile
 # 官方镜像直用（airflow 三容器/redis），只确保在场
 podman pull --quiet docker.io/apache/airflow:3.3.2-python3.11 >/dev/null 2>&1 || true
 podman pull --quiet docker.io/library/redis:7-alpine >/dev/null 2>&1 || true
-ok "五自建镜像 + 两官方镜像就绪"
+ok "两自建镜像 + 两官方镜像就绪"
 
 # ── [3.5] 数据安全：维护窗口 + 快照 + 数据/结构迁移 ──────────────────
 step "3.5" "维护窗口与数据迁移"
@@ -265,11 +265,11 @@ start_unit() {  # $1=单元名
   systemctl --user enable --now "$1" >/dev/null 2>&1 || true
   systemctl --user restart "$1" || fail "$1 启动失败（journalctl --user -u $1 -n 30）"
 }
-# 顺序：redis → api(migrate 内含首启) → worker → web → airflow → MCP
+# 顺序：redis → api(migrate 内含首启) → worker → web → airflow
+# （url-mcp/doc-mcp/platform-tools-mcp 已退役，见 [3] 构建段说明）
 # LocalExecutor 下 scheduler 内部自孵化任务子进程（测试服 ps 实证），无独立 worker
 for u in redis plane-api plane-worker plane-celery-worker plane-web \
-         airflow-api airflow-scheduler airflow-dag-processor \
-         url-mcp doc-mcp platform-tools-mcp; do
+         airflow-api airflow-scheduler airflow-dag-processor; do
   start_unit "$u"; echo "  ✔ $u 已启动"
 done
 TARGET_UNITS_READY=1
@@ -301,8 +301,6 @@ else
 fi
 probe "plane-web 19100"  "curl -sf -o /dev/null http://127.0.0.1:19100/"
 probe "airflow 18090"    "curl -sf -o /dev/null http://127.0.0.1:18090/api/v2/monitor/health"
-probe "url-mcp 8624"     "curl -sf http://127.0.0.1:8624/health | grep -q url_reader"
-probe "doc-mcp 8625"     "curl -sf http://127.0.0.1:8625/health | grep -q read_url"
 podman exec plane-api python manage.py republish_orchestration_dags \
   || fail "published DAG 重发布失败"
 IMPORT_ERRORS="pending"
@@ -329,7 +327,7 @@ fi
 printf '%s\n' "$COMMIT" > "$REPO_DIR/DEPLOYED"
 mark_stage "completed"
 MAINTENANCE_ACTIVE=0
-echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 'plane|airflow|redis|url-mcp|doc-mcp|platform-tools')"
+echo "  版本: $COMMIT    容器: $(podman ps --format '{{.Names}}' | grep -cE 'plane|airflow|redis')"
 echo "  下一步（runbook §七 8-14）: 平台链注册 → 发布流程验证 → 端到端验收"
 # 镜像卫生：当前 + 独立记录的上一成功版本。重复部署且历史缺失时无法确定
 # 哪个旧 tag 真正成功过，此时保留全部版本，绝不靠猜测清理回滚资产。
